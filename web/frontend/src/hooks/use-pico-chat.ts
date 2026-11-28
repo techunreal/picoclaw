@@ -3,6 +3,7 @@ import { useAtomValue } from "jotai"
 import { useEffect } from "react"
 
 import {
+  editLastUserMessage,
   newChatSession,
   newIncognitoChatSession,
   regenerateLastAnswer,
@@ -76,6 +77,7 @@ export function usePicoChat(agentId?: string) {
     sendMessage: sendChatMessage,
     stopActiveTurn,
     regenerateLast: regenerateLastAnswer,
+    editLast: editLastUserMessage,
     switchSession: switchChatSession,
     newChat: newChatSession,
     newIncognitoChat: newIncognitoChatSession,

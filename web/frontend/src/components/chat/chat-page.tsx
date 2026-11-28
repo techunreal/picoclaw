@@ -27,6 +27,7 @@ import {
 } from "@/components/chat/chat-composer"
 import { ChatEmptyState } from "@/components/chat/chat-empty-state"
 import { ChatMemoryToggle } from "@/components/chat/chat-memory-toggle"
+import { EditUserMessageDialog } from "@/components/chat/edit-user-message-dialog"
 import { ModelSelector } from "@/components/chat/model-selector"
 import { TypingIndicator } from "@/components/chat/typing-indicator"
 import { UserMessage } from "@/components/chat/user-message"
@@ -45,6 +46,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { stripAttachmentBlocks } from "@/features/chat/attachment-blocks"
 import {
   CHAT_ATTACHMENT_ACCEPT,
   MAX_CHAT_ATTACHMENTS,
@@ -67,6 +69,8 @@ import {
   shouldShowAssistantMessage,
 } from "@/store/chat"
 import type { GatewayState } from "@/store/gateway"
+
+const EMPTY_ATTACHMENTS: ChatAttachment[] = []
 
 function stripLeakedToolText(text: string): string {
   let value = text.replace(/<think:[^>]+>[\s\S]*?<\/think:[^>]+>/g, "")
@@ -141,6 +145,7 @@ export function ChatPage() {
   const [hasScrolled, setHasScrolled] = useState(false)
   const [input, setInput] = useState("")
   const [attachments, setAttachments] = useState<ChatAttachment[]>([])
+  const [editMessageId, setEditMessageId] = useState<string | null>(null)
   const [isDragActive, setIsDragActive] = useState(false)
   const [assistantDetailVisibility, setAssistantDetailVisibility] = useAtom(
     assistantDetailVisibilityAtom,
@@ -187,6 +192,7 @@ export function ChatPage() {
     sendMessage,
     stopActiveTurn,
     regenerateLast,
+    editLast,
     switchSession,
     newChat,
     newIncognitoChat,
@@ -212,6 +218,10 @@ export function ChatPage() {
                 message.kind,
               ),
           )?.id ?? "")
+  const editMessage =
+    editMessageId === null
+      ? null
+      : (messages.find((message) => message.id === editMessageId) ?? null)
 
   const queryClient = useQueryClient()
   const agentsQuery = useQuery({
@@ -712,6 +722,12 @@ export function ChatPage() {
                     content={msg.content}
                     attachments={msg.attachments}
                     timestamp={msg.timestamp}
+                    canEdit={
+                      !isTyping &&
+                      lastUserIndex >= 0 &&
+                      msg.id === messages[lastUserIndex]?.id
+                    }
+                    onEdit={() => setEditMessageId(msg.id)}
                   />
                 )}
               </div>
@@ -729,6 +745,20 @@ export function ChatPage() {
         multiple
         className="hidden"
         onChange={handleFileSelection}
+      />
+
+      <EditUserMessageDialog
+        open={editMessage !== null}
+        onOpenChange={(open) => {
+          if (!open) setEditMessageId(null)
+        }}
+        initialContent={
+          editMessage ? stripAttachmentBlocks(editMessage.content) : ""
+        }
+        initialAttachments={editMessage?.attachments ?? EMPTY_ATTACHMENTS}
+        onSave={(content, nextAttachments) =>
+          editLast(content, nextAttachments)
+        }
       />
 
       <ChatComposer

@@ -1283,6 +1283,9 @@ func (c *PicoChannel) handleMessageSend(pc *picoConn, msg PicoMessage) {
 	if regenerate, _ := msg.Payload["regenerate"].(bool); regenerate {
 		metadata["regenerate"] = "true"
 	}
+	if editLast, _ := msg.Payload["edit_last"].(bool); editLast {
+		metadata["edit_last"] = "true"
+	}
 	if pc.agentID != "" {
 		metadata["agent_id"] = pc.agentID
 	}

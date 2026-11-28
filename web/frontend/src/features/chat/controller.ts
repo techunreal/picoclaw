@@ -595,6 +595,86 @@ export function regenerateLastAnswer() {
   }
 }
 
+export function editLastUserMessage(
+  content: string,
+  attachments: ChatAttachment[] = [],
+) {
+  const connection = connections.get(activeSessionIdRef)
+  const socket = connection?.socket
+  if (!socket || socket.readyState !== WebSocket.OPEN) {
+    return false
+  }
+
+  const current = getChatState()
+  let lastUserIndex = -1
+  for (let index = current.messages.length - 1; index >= 0; index -= 1) {
+    if (current.messages[index].role === "user") {
+      lastUserIndex = index
+      break
+    }
+  }
+  if (lastUserIndex < 0) return false
+
+  const trimmed = content.trim()
+  if (trimmed === "" && attachments.length === 0) return false
+
+  const imageAttachments = attachments
+    .filter((attachment) => attachment.type === "image" && attachment.url)
+    .map((attachment) => attachment.url)
+  const fileAttachments = attachments
+    .filter(
+      (attachment) =>
+        attachment.type !== "image" &&
+        Boolean(attachment.text?.trim()) &&
+        Boolean(attachment.filename?.trim()),
+    )
+    .map((attachment) => ({
+      type: "file",
+      filename: attachment.filename,
+      content_type: attachment.contentType,
+      text: attachment.text,
+    }))
+
+  const payload: Record<string, unknown> = {
+    content: trimmed,
+    media: imageAttachments,
+    edit_last: true,
+  }
+  if (fileAttachments.length > 0) {
+    payload.attachments = fileAttachments
+  }
+
+  const previousMessages = current.messages
+  const editedMessage = {
+    ...current.messages[lastUserIndex],
+    content: trimmed,
+    attachments: attachments.length > 0 ? attachments : undefined,
+  }
+  const id = `msg-${++msgIdCounter}-${Date.now()}`
+  updateChatStore((prev) => ({
+    messages: [...prev.messages.slice(0, lastUserIndex), editedMessage],
+    isTyping: true,
+  }))
+  try {
+    socket.send(
+      JSON.stringify({
+        type: "message.send",
+        id,
+        session_id: activeSessionIdRef,
+        payload,
+      }),
+    )
+    return true
+  } catch (error) {
+    console.error("Failed to edit the last message:", error)
+    updateChatStore(() => ({
+      messages: previousMessages,
+      isTyping: false,
+    }))
+    return false
+  }
+}
+
 export async function switchChatSession(sessionId: string, agentId?: string) {
   if (sessionId === activeSessionIdRef) {
     if (agentId !== undefined && agentId.trim() !== chatAgentIdRef) {

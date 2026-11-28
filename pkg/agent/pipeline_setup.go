@@ -20,8 +20,13 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 	var history []providers.Message
 	var summary string
 	if !ts.opts.NoHistory {
-		if regenerateRequested(ts.opts) {
-			if prefix, ok := ts.prepareRegenerate(); ok {
+		if regenerateRequested(ts.opts) || editLastRequested(ts.opts) {
+			replacement := ""
+			useIncomingMedia := editLastRequested(ts.opts)
+			if useIncomingMedia {
+				replacement = ts.opts.UserMessage
+			}
+			if prefix, ok := ts.prepareRewind(replacement, useIncomingMedia); ok {
 				if rewinder, canRewind := p.ContextManager.(interface {
 					Rewind(context.Context, string, []providers.Message) error
 				}); canRewind {
@@ -196,10 +201,20 @@ func regenerateRequested(opts processOptions) bool {
 	)
 }
 
-// prepareRegenerate rewinds the session to just before the last user message,
-// then reuses that message as the current turn. Without this, the failed
-// assistant reply (or leaked tool markup) would stay in history.
-func (ts *turnState) prepareRegenerate() ([]providers.Message, bool) {
+func editLastRequested(opts processOptions) bool {
+	if opts.Dispatch.InboundContext == nil {
+		return false
+	}
+	return strings.EqualFold(
+		strings.TrimSpace(opts.Dispatch.InboundContext.Raw["edit_last"]),
+		"true",
+	)
+}
+
+// prepareRewind rewinds the session to just before the last user message.
+// Regenerate reuses the stored message; edit replaces its text and media with
+// the new inbound values. The old answer never reaches the model again.
+func (ts *turnState) prepareRewind(replacement string, useIncomingMedia bool) ([]providers.Message, bool) {
 	if ts.session == nil {
 		return nil, false
 	}
@@ -224,7 +239,14 @@ func (ts *turnState) prepareRegenerate() ([]providers.Message, bool) {
 		})
 	}
 	ts.userMessage = message.Content
-	ts.media = append([]string(nil), message.Media...)
+	if strings.TrimSpace(replacement) != "" {
+		ts.userMessage = replacement
+	}
+	if useIncomingMedia {
+		ts.media = append([]string(nil), ts.opts.Media...)
+	} else {
+		ts.media = append([]string(nil), message.Media...)
+	}
 	ts.initialHistoryLength = len(prefix)
 	return prefix, true
 }

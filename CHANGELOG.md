@@ -6,6 +6,16 @@ All notable changes to this fork of PicoClaw. Versions use the
 Earlier versions up to `0.1.27` are recorded as git tags. This file starts
 with the first batch that was built locally before tagging.
 
+## [0.1.63] - 2026-11-28
+
+### Added
+- **Edit last user message:** the newest user bubble has a pencil icon that
+  opens an edit dialog for its text and attachments.
+- Saving replaces the message, removes the previous answer, rewinds the JSONL
+  session and the seahorse SQLite context, and regenerates the answer.
+- Attachment add/remove is supported in the edit dialog up to the usual limit.
+- Only the last user message is editable.
+
 ## [0.1.62.4] - 2026-11-27
 
 ### Fixed

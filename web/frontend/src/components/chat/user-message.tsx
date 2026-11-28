@@ -1,4 +1,9 @@
-import { IconCheck, IconCopy, IconPaperclip } from "@tabler/icons-react"
+import {
+  IconCheck,
+  IconCopy,
+  IconPaperclip,
+  IconPencil,
+} from "@tabler/icons-react"
 import { useTranslation } from "react-i18next"
 
 import { Button } from "@/components/ui/button"
@@ -12,12 +17,16 @@ interface UserMessageProps {
   content: string
   attachments?: ChatAttachment[]
   timestamp?: string | number
+  canEdit?: boolean
+  onEdit?: () => void
 }
 
 export function UserMessage({
   content,
   attachments = [],
   timestamp = "",
+  canEdit = false,
+  onEdit,
 }: UserMessageProps) {
   const { t } = useTranslation()
   const { copy, isCopied } = useCopyToClipboard()
@@ -33,6 +42,7 @@ export function UserMessage({
   const copyMessageLabel = isCopied
     ? t("chat.copiedLabel")
     : t("chat.copyMessage")
+  const editMessageLabel = t("chat.editLastMessage", "Edit last message")
   const formattedTimestamp =
     timestamp !== "" ? formatMessageTime(timestamp) : ""
 
@@ -117,10 +127,27 @@ export function UserMessage({
         </div>
       )}
 
-      {formattedTimestamp && (
-        <span className="px-1 text-[12px] text-zinc-400">
-          {formattedTimestamp}
-        </span>
+      {(formattedTimestamp || canEdit) && (
+        <div className="flex items-center gap-1 px-1">
+          {canEdit && onEdit && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="text-muted-foreground hover:text-foreground h-6 w-6 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+              onClick={onEdit}
+              aria-label={editMessageLabel}
+              title={editMessageLabel}
+            >
+              <IconPencil className="h-3.5 w-3.5" />
+            </Button>
+          )}
+          {formattedTimestamp && (
+            <span className="text-[12px] text-zinc-400">
+              {formattedTimestamp}
+            </span>
+          )}
+        </div>
       )}
     </div>
   )
