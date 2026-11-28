@@ -444,6 +444,50 @@ func TestProviderToCompleteFn(t *testing.T) {
 	}
 }
 
+func TestSeahorseRewindRemovesTail(t *testing.T) {
+	engine, err := seahorse.NewEngine(seahorse.Config{
+		DBPath: t.TempDir() + "/test.db",
+	}, nil)
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+	defer engine.Close()
+
+	ctx := context.Background()
+	mgr := &seahorseContextManager{engine: engine}
+	key := "rewind-session"
+	for _, message := range []protocoltypes.Message{
+		{Role: "user", Content: "first"},
+		{Role: "assistant", Content: "first answer"},
+		{Role: "user", Content: "second"},
+		{Role: "assistant", Content: "bad answer"},
+	} {
+		if err := mgr.Ingest(ctx, &IngestRequest{SessionKey: key, Message: message}); err != nil {
+			t.Fatalf("Ingest: %v", err)
+		}
+	}
+
+	prefix := []providers.Message{
+		{Role: "user", Content: "first"},
+		{Role: "assistant", Content: "first answer"},
+	}
+	if err := mgr.Rewind(ctx, key, prefix); err != nil {
+		t.Fatalf("Rewind: %v", err)
+	}
+	resp, err := mgr.Assemble(ctx, &AssembleRequest{SessionKey: key, Budget: 10000, MaxTokens: 1000})
+	if err != nil {
+		t.Fatalf("Assemble: %v", err)
+	}
+	if len(resp.History) != 2 {
+		t.Fatalf("history = %#v, want two messages", resp.History)
+	}
+	for _, message := range resp.History {
+		if strings.Contains(message.Content, "bad answer") {
+			t.Fatalf("rewound history still contains the bad answer: %#v", resp.History)
+		}
+	}
+}
+
 func TestSeahorseIgnoreHeartbeat(t *testing.T) {
 	// Verify that "heartbeat" sessions are ignored by default
 	// This tests the hardcoded ignore pattern from spec lines 1326-1328

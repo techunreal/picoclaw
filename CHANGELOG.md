@@ -6,6 +6,15 @@ All notable changes to this fork of PicoClaw. Versions use the
 Earlier versions up to `0.1.27` are recorded as git tags. This file starts
 with the first batch that was built locally before tagging.
 
+## [0.1.62.4] - 2026-11-27
+
+### Fixed
+- Regenerate now rewinds the `seahorse` SQLite context store, not only the JSONL
+  session. The previous answer is removed from the model's assembled history.
+- The old summary is cleared during the rewind.
+- Regression test: ingest a good turn and a bad answer, rewind, and verify the
+  bad answer is absent from the assembled context.
+
 ## [0.1.62.3] - 2026-11-27
 
 ### Added

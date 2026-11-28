@@ -21,7 +21,18 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 	var summary string
 	if !ts.opts.NoHistory {
 		if regenerateRequested(ts.opts) {
-			ts.prepareRegenerate()
+			if prefix, ok := ts.prepareRegenerate(); ok {
+				if rewinder, canRewind := p.ContextManager.(interface {
+					Rewind(context.Context, string, []providers.Message) error
+				}); canRewind {
+					if err := rewinder.Rewind(ctx, ts.sessionKey, prefix); err != nil {
+						logger.WarnCF("agent", "regenerate: could not rewind context store", map[string]any{
+							"session_key": ts.sessionKey,
+							"error":       err.Error(),
+						})
+					}
+				}
+			}
 		}
 		if resp, err := p.ContextManager.Assemble(ctx, &AssembleRequest{
 			SessionKey: ts.sessionKey,
@@ -188,9 +199,9 @@ func regenerateRequested(opts processOptions) bool {
 // prepareRegenerate rewinds the session to just before the last user message,
 // then reuses that message as the current turn. Without this, the failed
 // assistant reply (or leaked tool markup) would stay in history.
-func (ts *turnState) prepareRegenerate() bool {
+func (ts *turnState) prepareRegenerate() ([]providers.Message, bool) {
 	if ts.session == nil {
-		return false
+		return nil, false
 	}
 	history := ts.session.GetHistory(ts.sessionKey)
 	lastUser := -1
@@ -201,7 +212,7 @@ func (ts *turnState) prepareRegenerate() bool {
 		}
 	}
 	if lastUser < 0 {
-		return false
+		return nil, false
 	}
 	message := history[lastUser]
 	prefix := append([]providers.Message(nil), history[:lastUser]...)
@@ -215,5 +226,5 @@ func (ts *turnState) prepareRegenerate() bool {
 	ts.userMessage = message.Content
 	ts.media = append([]string(nil), message.Media...)
 	ts.initialHistoryLength = len(prefix)
-	return true
+	return prefix, true
 }

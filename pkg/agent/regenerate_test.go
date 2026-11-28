@@ -35,8 +35,12 @@ func TestPrepareRegenerateRewindsToLastUser(t *testing.T) {
 			Raw: map[string]string{"regenerate": "true"},
 		}}},
 	}
-	if !ts.prepareRegenerate() {
+	prefix, ok := ts.prepareRegenerate()
+	if !ok {
 		t.Fatal("prepareRegenerate returned false")
+	}
+	if len(prefix) != 2 || prefix[0].Content != "first" || prefix[1].Content != "first answer" {
+		t.Fatalf("prefix = %#v", prefix)
 	}
 	if ts.userMessage != "second" {
 		t.Fatalf("userMessage = %q, want second", ts.userMessage)
