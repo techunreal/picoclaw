@@ -34,6 +34,10 @@ export interface WebSearchProviderConfig {
   api_keys?: string[]
   model?: string
   api_key_set?: boolean
+  /** DuckDuckGo only. */
+  min_interval_seconds?: number
+  /** DuckDuckGo only. */
+  max_wait_seconds?: number
 }
 
 export interface WebSearchConfigResponse {

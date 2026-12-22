@@ -6,6 +6,30 @@ All notable changes to this fork of PicoClaw. Versions use the
 Earlier versions up to `0.1.27` are recorded as git tags. This file starts
 with the first batch that was built locally before tagging.
 
+## [0.1.64.1] - 2026-12-22
+
+### Changed
+- **Fewer DuckDuckGo requests, fewer blocks.** Two seconds between requests was
+  not enough: a real session was blocked on the seventh search. Requests are now
+  eight seconds apart, and a search that would wait longer than 30 seconds uses
+  the next provider. Both limits are in the config (`min_interval_seconds`,
+  `max_wait_seconds`) and on the Web Search settings page.
+- After a block the same request is never repeated, and searches waiting in the
+  queue go to the next provider at once. The cooldown starts at 60 seconds and
+  doubles up to 10 minutes while blocks repeat. The pause between requests also
+  doubles, up to 30 seconds, and shrinks by 2 seconds per successful search.
+- The `web_search` description asks the model to combine similar queries and to
+  avoid unnecessary parallel searches.
+
+### Added
+- DuckDuckGo results are kept for 10 minutes, in memory only, for the same query,
+  date filter and result count. The cache holds at most 128 results. Errors and
+  empty results are not kept.
+
+### Fixed
+- Stopping a turn cancels a search that is waiting in the queue. It no longer
+  goes on to the next provider or uses up a place in the queue.
+
 ## [0.1.64] - 2026-12-22
 
 ### Fixed

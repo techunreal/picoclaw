@@ -1098,6 +1098,33 @@ func (c *KagiConfig) SetAPIKeys(keys []string) {
 type DuckDuckGoConfig struct {
 	Enabled    bool `json:"enabled"     env:"PICOCLAW_TOOLS_WEB_DUCKDUCKGO_ENABLED"`
 	MaxResults int  `json:"max_results" env:"PICOCLAW_TOOLS_WEB_DUCKDUCKGO_MAX_RESULTS"`
+	// MinIntervalSeconds is the pause between two requests.
+	MinIntervalSeconds int `json:"min_interval_seconds" env:"PICOCLAW_TOOLS_WEB_DUCKDUCKGO_MIN_INTERVAL_SECONDS"`
+	// MaxWaitSeconds is how long a search may wait for its turn before the next
+	// provider is used.
+	MaxWaitSeconds int `json:"max_wait_seconds" env:"PICOCLAW_TOOLS_WEB_DUCKDUCKGO_MAX_WAIT_SECONDS"`
+}
+
+const (
+	DefaultDuckDuckGoMinIntervalSeconds = 8
+	DefaultDuckDuckGoMaxWaitSeconds     = 30
+	// MaxDuckDuckGoWaitSettingSeconds is the upper limit of both settings.
+	MaxDuckDuckGoWaitSettingSeconds = 120
+)
+
+func duckDuckGoSeconds(value, fallback int) int {
+	if value <= 0 {
+		return fallback
+	}
+	return min(value, MaxDuckDuckGoWaitSettingSeconds)
+}
+
+func (c DuckDuckGoConfig) GetMinIntervalSeconds() int {
+	return duckDuckGoSeconds(c.MinIntervalSeconds, DefaultDuckDuckGoMinIntervalSeconds)
+}
+
+func (c DuckDuckGoConfig) GetMaxWaitSeconds() int {
+	return duckDuckGoSeconds(c.MaxWaitSeconds, DefaultDuckDuckGoMaxWaitSeconds)
 }
 
 type SogouConfig struct {

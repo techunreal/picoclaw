@@ -65,6 +65,8 @@ General settings for fetching and processing webpage content.
 |---------------|------|---------|---------------------------|
 | `enabled`     | bool | true    | Enable DuckDuckGo search  |
 | `max_results` | int  | 5       | Maximum number of results |
+| `min_interval_seconds` | int | 8 | Pause between two requests (1-120). Doubles after a block, up to 30, and recovers slowly |
+| `max_wait_seconds` | int | 30 | Longest wait in the queue (1-120). A search that would wait longer uses the next provider |
 
 ### Gemini Google Search
 

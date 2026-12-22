@@ -236,10 +236,13 @@ tools.
   stream is refreshed after every tool batch, so the context ring moves while a
   turn is still running.
 
-- **DuckDuckGo resilience:** requests are spaced two seconds apart through a
-  process-wide gate. A 202/403/429 response or a challenge page is reported as a
-  block, logged with its status, and skipped for 60 seconds, so the tool falls
-  through to the next provider instead of wasting turns.
+- **DuckDuckGo resilience:** requests are spaced eight seconds apart through a
+  process-wide queue, and a search that would wait longer than 30 seconds uses
+  the next provider. Both limits can be changed on the Web Search settings page.
+  A 202/403/429 response or a challenge page is never retried: DuckDuckGo is
+  skipped for 60 seconds, up to 10 minutes when blocks repeat, and the pause
+  between requests doubles for a while. Repeated searches are answered from an
+  in-memory cache for 10 minutes.
 - **Cleaner DuckDuckGo results:** result URLs are unwrapped through the `uddg`
   parameter (`&rut=...` tracking tails are gone), and titles/snippets are parsed
   from their own result block instead of being paired by index.

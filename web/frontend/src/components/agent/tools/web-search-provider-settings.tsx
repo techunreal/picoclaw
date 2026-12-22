@@ -39,6 +39,21 @@ const apiKeyProviders = new Set([
 
 const modelProviders = new Set(["gemini"])
 
+const waitFields = [
+  {
+    key: "min_interval_seconds",
+    fallback: 8,
+    label: "Seconds between requests",
+    hint: "A longer pause lowers the risk of being blocked. It doubles after a block (up to 30 s) and recovers slowly.",
+  },
+  {
+    key: "max_wait_seconds",
+    fallback: 30,
+    label: "Longest wait in queue (seconds)",
+    hint: "A search that would have to wait longer uses the next provider.",
+  },
+] as const
+
 export function WebSearchProviderSettings({
   providerLabelMap,
   settings,
@@ -188,6 +203,32 @@ function ProviderCard({
                 className="bg-muted/40 hover:bg-muted/60 focus:bg-background focus:ring-primary/20 h-10 rounded-xl border-transparent shadow-none transition-colors"
               />
             </ProviderField>
+
+            {providerId === "duckduckgo" &&
+              waitFields.map(({ key, fallback, label, hint }) => (
+                <ProviderField
+                  key={key}
+                  label={t(`pages.agent.tools.web_search.${key}`, label)}
+                >
+                  <Input
+                    type="number"
+                    min={1}
+                    max={120}
+                    aria-label={t(`pages.agent.tools.web_search.${key}`, label)}
+                    value={(settings[key] ?? fallback) || ""}
+                    onChange={(event) =>
+                      updateSettings((current) => ({
+                        ...current,
+                        [key]: Number(event.target.value) || 0,
+                      }))
+                    }
+                    className="bg-muted/40 hover:bg-muted/60 focus:bg-background focus:ring-primary/20 h-10 rounded-xl border-transparent shadow-none transition-colors"
+                  />
+                  <p className="text-muted-foreground text-xs">
+                    {t(`pages.agent.tools.web_search.${key}_hint`, hint)}
+                  </p>
+                </ProviderField>
+              ))}
 
             {baseUrlProviders.has(providerId) && (
               <ProviderField

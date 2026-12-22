@@ -2621,18 +2621,12 @@ func TestWebTool_WebFetch_ClampsRequestedMaxChars(t *testing.T) {
 	}
 }
 
+// resetDDGForTest gives the test its own DuckDuckGo limits and cache.
 func resetDDGForTest(t *testing.T) {
 	t.Helper()
-	oldInterval := ddgGate.minInterval
-	oldCooldown := ddgBlockCooldown
-	ddgState.reset()
-	ddgGate.reset()
-	t.Cleanup(func() {
-		ddgState.reset()
-		ddgGate.reset()
-		ddgGate.minInterval = oldInterval
-		ddgBlockCooldown = oldCooldown
-	})
+	oldLimits, oldCache := ddgLimits, ddgCache
+	ddgLimits, ddgCache = newDDGLimiter(), &ddgResultCache{}
+	t.Cleanup(func() { ddgLimits, ddgCache = oldLimits, oldCache })
 }
 
 const ddgFixture = `<!doctype html><html><body>
@@ -2653,7 +2647,6 @@ const ddgFixture = `<!doctype html><html><body>
 
 func TestDuckDuckGoSearch_ExtractsAndCleansURLs(t *testing.T) {
 	resetDDGForTest(t)
-	ddgGate.minInterval = 0
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
@@ -2688,8 +2681,6 @@ func TestDuckDuckGoSearch_ExtractsAndCleansURLs(t *testing.T) {
 
 func TestDuckDuckGoSearch_BlockStatusSetsCooldown(t *testing.T) {
 	resetDDGForTest(t)
-	ddgGate.minInterval = 0
-	ddgBlockCooldown = time.Minute
 
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -2713,8 +2704,6 @@ func TestDuckDuckGoSearch_BlockStatusSetsCooldown(t *testing.T) {
 
 func TestDuckDuckGoSearch_ChallengePageSetsCooldown(t *testing.T) {
 	resetDDGForTest(t)
-	ddgGate.minInterval = 0
-	ddgBlockCooldown = time.Minute
 
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -2744,8 +2733,8 @@ func TestDuckDuckGoSearch_SkipsWhenGateSaturated(t *testing.T) {
 	defer server.Close()
 
 	provider := &DuckDuckGoSearchProvider{client: server.Client(), endpoint: server.URL}
-	ddgGate.minInterval = time.Hour
-	ddgGate.last = time.Now()
+	ddgLimits.interval = time.Hour
+	ddgLimits.last = time.Now()
 
 	if _, err := provider.Search(context.Background(), "q", 5, ""); !errors.Is(err, errSearchProviderBusy) {
 		t.Fatalf("Search() error = %v, want errSearchProviderBusy", err)

@@ -14,7 +14,6 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 	"unicode"
@@ -998,9 +997,11 @@ func (p *SogouSearchProvider) Search(
 }
 
 type DuckDuckGoSearchProvider struct {
-	proxy    string
-	client   *http.Client
-	endpoint string
+	proxy       string
+	client      *http.Client
+	endpoint    string
+	minInterval time.Duration
+	maxWait     time.Duration
 }
 
 var (
@@ -1008,96 +1009,7 @@ var (
 	errSearchProviderBusy    = errors.New("search provider busy")
 )
 
-const (
-	ddgDefaultEndpoint = "https://html.duckduckgo.com/html/"
-	ddgGateMaxWait     = 2 * time.Second
-	ddgMinInterval     = 2 * time.Second
-)
-
-var (
-	// ddgBlockCooldown is a variable so tests can shorten it.
-	ddgBlockCooldown = 60 * time.Second
-	ddgState         = &providerBlockState{}
-	ddgGate          = &providerGate{minInterval: ddgMinInterval}
-)
-
-// providerBlockState keeps one cooldown per provider for the whole process.
-// Web search tools are created per agent, so per-instance state would let
-// concurrent agents keep hammering a blocked provider.
-type providerBlockState struct {
-	mu           sync.Mutex
-	blockedUntil time.Time
-}
-
-func (s *providerBlockState) remaining() time.Duration {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if wait := time.Until(s.blockedUntil); wait > 0 {
-		return wait
-	}
-	return 0
-}
-
-func (s *providerBlockState) block(d time.Duration) {
-	if d <= 0 {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	until := time.Now().Add(d)
-	if until.After(s.blockedUntil) {
-		s.blockedUntil = until
-	}
-}
-
-func (s *providerBlockState) reset() {
-	s.mu.Lock()
-	s.blockedUntil = time.Time{}
-	s.mu.Unlock()
-}
-
-// providerGate spaces requests to one endpoint. A caller that would have to
-// wait longer than ddgGateMaxWait gets errSearchProviderBusy so the tool can
-// fall through to the next provider instead of stalling the turn.
-type providerGate struct {
-	mu          sync.Mutex
-	last        time.Time
-	minInterval time.Duration
-}
-
-func (g *providerGate) acquire(ctx context.Context) error {
-	g.mu.Lock()
-	now := time.Now()
-	slot := g.last.Add(g.minInterval)
-	if slot.Before(now) {
-		slot = now
-	}
-	wait := time.Until(slot)
-	if wait > ddgGateMaxWait {
-		g.mu.Unlock()
-		return errSearchProviderBusy
-	}
-	g.last = slot
-	g.mu.Unlock()
-
-	if wait <= 0 {
-		return nil
-	}
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
-	}
-}
-
-func (g *providerGate) reset() {
-	g.mu.Lock()
-	g.last = time.Time{}
-	g.mu.Unlock()
-}
+const ddgDefaultEndpoint = "https://html.duckduckgo.com/html/"
 
 func (p *DuckDuckGoSearchProvider) Search(
 	ctx context.Context,
@@ -1105,17 +1017,42 @@ func (p *DuckDuckGoSearchProvider) Search(
 	count int,
 	rangeCode string,
 ) (string, error) {
-	if wait := ddgState.remaining(); wait > 0 {
-		return "", fmt.Errorf("%w: cooling down for %s", errSearchProviderBlocked, wait.Round(time.Second))
-	}
-	if err := ddgGate.acquire(ctx); err != nil {
-		return "", err
-	}
-
 	endpoint := strings.TrimSpace(p.endpoint)
 	if endpoint == "" {
 		endpoint = ddgDefaultEndpoint
 	}
+	key := newDDGCacheKey(endpoint, query, rangeCode, count)
+	output, found := ddgCache.get(key)
+	if found {
+		return output, nil
+	}
+
+	ddgLimits.configure(p.minInterval, p.maxWait)
+	send, err := ddgLimits.acquire(ctx, func() bool {
+		output, found = ddgCache.get(key)
+		return found
+	})
+	if err != nil {
+		return "", err
+	}
+	if !send {
+		return output, nil
+	}
+
+	output, err = p.request(ctx, endpoint, query, count, rangeCode)
+	if err == nil && !searchOutputEmpty(output) {
+		ddgLimits.reportSuccess()
+		ddgCache.put(key, output)
+	}
+	return output, err
+}
+
+func (p *DuckDuckGoSearchProvider) request(
+	ctx context.Context,
+	endpoint, query string,
+	count int,
+	rangeCode string,
+) (string, error) {
 	searchURL, err := url.Parse(endpoint)
 	if err != nil {
 		return "", fmt.Errorf("invalid DuckDuckGo endpoint: %w", err)
@@ -1147,10 +1084,10 @@ func (p *DuckDuckGoSearchProvider) Search(
 	}
 
 	if isDDGBlockStatus(resp.StatusCode) {
-		ddgState.block(ddgBlockCooldown)
+		cooldown := ddgLimits.reportBlock()
 		logger.WarnCF("web_search", "DuckDuckGo blocked; cooling down", map[string]any{
 			"status":   resp.StatusCode,
-			"cooldown": ddgBlockCooldown.String(),
+			"cooldown": cooldown.String(),
 		})
 		return "", fmt.Errorf("%w: status %d", errSearchProviderBlocked, resp.StatusCode)
 	}
@@ -1169,9 +1106,9 @@ func (p *DuckDuckGoSearchProvider) extractResults(
 	results := parseDDGResults(body, count)
 	if len(results) == 0 {
 		if hasDDGChallengeMarker(body) {
-			ddgState.block(ddgBlockCooldown)
+			cooldown := ddgLimits.reportBlock()
 			logger.WarnCF("web_search", "DuckDuckGo challenge page; cooling down", map[string]any{
-				"cooldown": ddgBlockCooldown.String(),
+				"cooldown": cooldown.String(),
 			})
 			return "", fmt.Errorf("%w: challenge page", errSearchProviderBlocked)
 		}
@@ -1781,6 +1718,8 @@ type WebSearchToolOptions struct {
 	SogouEnabled          bool
 	DuckDuckGoMaxResults  int
 	DuckDuckGoEnabled     bool
+	DuckDuckGoMinInterval time.Duration
+	DuckDuckGoMaxWait     time.Duration
 	GeminiAPIKey          string
 	GeminiModel           string
 	GeminiMaxResults      int
@@ -1825,6 +1764,8 @@ func WebSearchToolOptionsFromConfig(cfg *config.Config) WebSearchToolOptions {
 		SogouEnabled:          cfg.Tools.Web.Sogou.Enabled,
 		DuckDuckGoMaxResults:  cfg.Tools.Web.DuckDuckGo.MaxResults,
 		DuckDuckGoEnabled:     cfg.Tools.Web.DuckDuckGo.Enabled,
+		DuckDuckGoMinInterval: time.Duration(cfg.Tools.Web.DuckDuckGo.GetMinIntervalSeconds()) * time.Second,
+		DuckDuckGoMaxWait:     time.Duration(cfg.Tools.Web.DuckDuckGo.GetMaxWaitSeconds()) * time.Second,
 		GeminiAPIKey:          cfg.Tools.Web.Gemini.APIKey.String(),
 		GeminiModel:           cfg.Tools.Web.Gemini.Model,
 		GeminiMaxResults:      cfg.Tools.Web.Gemini.MaxResults,
@@ -2092,8 +2033,10 @@ func (opts WebSearchToolOptions) providerByName(name string) (SearchProvider, in
 			maxResults = min(opts.DuckDuckGoMaxResults, 10)
 		}
 		return &DuckDuckGoSearchProvider{
-			proxy:  opts.Proxy,
-			client: client,
+			proxy:       opts.Proxy,
+			client:      client,
+			minInterval: opts.DuckDuckGoMinInterval,
+			maxWait:     opts.DuckDuckGoMaxWait,
 		}, maxResults, nil
 	case "baidu_search":
 		if !opts.providerReady("baidu_search") {
@@ -2293,7 +2236,8 @@ func (t *WebSearchTool) Name() string {
 }
 
 func (t *WebSearchTool) Description() string {
-	return "Search the web for current information. Supports query, count, and an optional temporal range filter. Returns titles, URLs, and snippets from search results."
+	return "Search the web for current information. Supports query, count, and an optional temporal range filter. Returns titles, URLs, and snippets from search results. " +
+		"Combine similar queries into one search and avoid unnecessary parallel searches."
 }
 
 func (t *WebSearchTool) Parameters() map[string]any {
@@ -2373,6 +2317,10 @@ func (t *WebSearchTool) Execute(ctx context.Context, args map[string]any) *ToolR
 			count = min(int(count64), candidate.maxResults)
 		}
 		result, searchErr := candidate.provider.Search(ctx, query, count, rangeCode)
+		if ctx.Err() != nil {
+			// The turn was stopped; do not go on to the next provider.
+			return ErrorResult(fmt.Sprintf("search canceled: %v", ctx.Err()))
+		}
 		if searchErr != nil {
 			lastErr = searchErr
 			logger.WarnCF("web_search", "Provider failed; trying the next one", map[string]any{

@@ -351,8 +351,10 @@ func DefaultConfig() *Config {
 					MaxResults: 5,
 				},
 				DuckDuckGo: DuckDuckGoConfig{
-					Enabled:    true,
-					MaxResults: 5,
+					Enabled:            true,
+					MaxResults:         5,
+					MinIntervalSeconds: DefaultDuckDuckGoMinIntervalSeconds,
+					MaxWaitSeconds:     DefaultDuckDuckGoMaxWaitSeconds,
 				},
 				Gemini: GeminiSearchConfig{
 					Enabled:    false,

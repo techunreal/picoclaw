@@ -52,6 +52,10 @@ type webSearchProviderConfig struct {
 	APIKeys    []string `json:"api_keys,omitempty"`
 	Model      string   `json:"model,omitempty"`
 	APIKeySet  bool     `json:"api_key_set,omitempty"`
+
+	// DuckDuckGo only. A request that leaves them out keeps the saved values.
+	MinIntervalSeconds *int `json:"min_interval_seconds,omitempty"`
+	MaxWaitSeconds     *int `json:"max_wait_seconds,omitempty"`
 }
 
 type webSearchConfigResponse struct {
@@ -508,6 +512,24 @@ func (h *Handler) handleUpdateWebSearchConfig(w http.ResponseWriter, r *http.Req
 	if settings, ok := req.Settings["duckduckgo"]; ok {
 		cfg.Tools.Web.DuckDuckGo.Enabled = settings.Enabled
 		cfg.Tools.Web.DuckDuckGo.MaxResults = settings.MaxResults
+		for _, field := range []struct {
+			name  string
+			value *int
+			dst   *int
+		}{
+			{"min_interval_seconds", settings.MinIntervalSeconds, &cfg.Tools.Web.DuckDuckGo.MinIntervalSeconds},
+			{"max_wait_seconds", settings.MaxWaitSeconds, &cfg.Tools.Web.DuckDuckGo.MaxWaitSeconds},
+		} {
+			if field.value == nil {
+				continue
+			}
+			if *field.value < 1 || *field.value > config.MaxDuckDuckGoWaitSettingSeconds {
+				http.Error(w, fmt.Sprintf("DuckDuckGo %s must be between 1 and %d",
+					field.name, config.MaxDuckDuckGoWaitSettingSeconds), http.StatusBadRequest)
+				return
+			}
+			*field.dst = *field.value
+		}
 	}
 	if settings, ok := req.Settings["gemini"]; ok {
 		cfg.Tools.Web.Gemini.Enabled = settings.Enabled
@@ -628,6 +650,8 @@ func normalizeWebSearchAPIKeys(apiKeys []string, apiKey string) ([]string, bool)
 func buildWebSearchConfigResponse(cfg *config.Config) webSearchConfigResponse {
 	opts := picotools.WebSearchToolOptionsFromConfig(cfg)
 	current := resolveCurrentWebSearchProvider(cfg)
+	ddgMinInterval := cfg.Tools.Web.DuckDuckGo.GetMinIntervalSeconds()
+	ddgMaxWait := cfg.Tools.Web.DuckDuckGo.GetMaxWaitSeconds()
 	settings := map[string]webSearchProviderConfig{
 		"sogou": {
 			Enabled:    cfg.Tools.Web.Sogou.Enabled,
@@ -636,6 +660,9 @@ func buildWebSearchConfigResponse(cfg *config.Config) webSearchConfigResponse {
 		"duckduckgo": {
 			Enabled:    cfg.Tools.Web.DuckDuckGo.Enabled,
 			MaxResults: cfg.Tools.Web.DuckDuckGo.MaxResults,
+
+			MinIntervalSeconds: &ddgMinInterval,
+			MaxWaitSeconds:     &ddgMaxWait,
 		},
 		"gemini": {
 			Enabled:    cfg.Tools.Web.Gemini.Enabled,
