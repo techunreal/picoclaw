@@ -15,6 +15,11 @@ with the first batch that was built locally before tagging.
   which can read Go 1.27, and only keeps the rules that find mistakes.
 
 ### Changed
+- One GitHub Actions workflow, `ci.yml`, replaces the nine from upstream. On every
+  push to `main` and every pull request it runs the Linux tests with the race
+  detector, the Windows build and tests, lint, govulncheck and the Web UI checks.
+  It needs no secrets and can only read the repository. The Docker-backed
+  integration suites are now run by hand.
 - Every text file uses LF line endings on all systems, and the files that did not
   match the formatters were formatted once. Nothing else changed: the built Web UI
   is the same line by line, apart from the order of CSS class names.

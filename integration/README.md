@@ -26,15 +26,15 @@ If a test should actively protect merges between PRs, it should be reachable fro
 
 Some integration-tagged tests are intentionally opt-in and not part of the Docker suites. For example, real CLI smoke tests under `pkg/providers/cli/` depend on external binaries being installed locally. Those are useful for manual verification, but they do not gate PR merges.
 
-## What CI Runs
+## Running the Suites
 
-The integration jobs in [`.github/workflows/pr.yml`](../.github/workflows/pr.yml) and [`.github/workflows/build.yml`](../.github/workflows/build.yml) both execute:
+The Docker suites are not part of [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) in this fork. Run them by hand:
 
 ```bash
 bash ./scripts/run-integration-tests.sh
 ```
 
-The runner auto-discovers every suite under `integration/suites/`, so adding a suite does not require editing the GitHub Actions workflow.
+The runner auto-discovers every suite under `integration/suites/`, so adding a suite does not require editing the script.
 
 ## How the Runner Works
 
@@ -98,7 +98,7 @@ TEST_COMMAND='go test ./pkg/mcp -run TestIntegration_RealConfiguredServer -v'
 ### Prerequisites
 
 - Docker with the `docker compose` plugin for Docker-backed suites
-- Go 1.25+ only if you want to run tagged integration tests directly on your host instead of through Docker
+- Go 1.26+ only if you want to run tagged integration tests directly on your host instead of through Docker
 
 ### Run Everything That CI Runs
 

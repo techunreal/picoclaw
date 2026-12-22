@@ -1,0 +1,106 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# No job needs a secret or writes to the repository.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GO_TAGS: goolm,stdjson
+  # Keep these in step with scripts/check-all.ps1.
+  GOLANGCI_VERSION: v2.16.0
+  GOVULNCHECK_VERSION: v1.11.0
+
+jobs:
+  linux:
+    name: Linux tests with the race detector
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Test
+        run: go test -race -tags "$GO_TAGS" ./...
+
+  windows:
+    name: Windows build and tests
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Build, vet and test
+        shell: pwsh
+        run: scripts/check-all.ps1 -Only build,vet,test
+
+  go-checks:
+    name: Lint and known vulnerabilities
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: golangci-lint
+        run: go run "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$GOLANGCI_VERSION" run ./...
+      - name: govulncheck
+        if: always()
+        run: go run "golang.org/x/vuln/cmd/govulncheck@$GOVULNCHECK_VERSION" -tags "$GO_TAGS" ./...
+
+  frontend:
+    name: Web UI and encoding
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: web/frontend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Install
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+      - name: Types and build
+        run: pnpm run build
+      - name: ESLint
+        if: always()
+        run: pnpm run lint
+      - name: Prettier
+        if: always()
+        run: pnpm run format
+      - name: Tests
+        if: always()
+        run: pnpm run test
+      - name: Encoding
+        if: always()
+        shell: pwsh
+        working-directory: .
+        run: scripts/check-encoding.ps1
