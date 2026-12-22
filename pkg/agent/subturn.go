@@ -135,7 +135,7 @@ type SubTurnConfig struct {
 	// running even after the parent turn finishes gracefully.
 	//
 	// When parent finishes gracefully (Finish(false)):
-	//   - Critical=true: SubTurn continues running, delivers result as orphan
+	//   - Critical=true: SubTurn continues running, its result is reported as an orphan
 	//   - Critical=false: SubTurn exits gracefully without error
 	//
 	// When parent finishes with hard abort (Finish(true)):
@@ -466,7 +466,11 @@ func spawnSubTurn(
 
 		// Result Delivery Strategy (Async vs Sync)
 		if cfg.Async {
-			deliverSubTurnResult(al, parentTS, childID, result)
+			delivery := result
+			if delivery == nil { // panicked before it had a result
+				delivery = failedSubTurnResult(err)
+			}
+			deliverSubTurnResult(al, parentTS, childID, delivery)
 		}
 
 		status := "completed"
@@ -506,10 +510,7 @@ func spawnSubTurn(
 	// Convert turnResult to tools.ToolResult
 	if turnErr != nil {
 		err = turnErr
-		result = &tools.ToolResult{
-			Err:    turnErr,
-			ForLLM: fmt.Sprintf("SubTurn failed: %v", turnErr),
-		}
+		result = failedSubTurnResult(turnErr)
 	} else {
 		result = &tools.ToolResult{
 			ForLLM:  turnRes.finalContent,
@@ -520,93 +521,99 @@ func spawnSubTurn(
 	return result, err
 }
 
+func failedSubTurnResult(err error) *tools.ToolResult {
+	return &tools.ToolResult{Err: err, ForLLM: fmt.Sprintf("SubTurn failed: %v", err)}
+}
+
 // ====================== Result Delivery ======================
 
-// deliverSubTurnResult delivers a sub-turn result to the parent turn's pendingResults channel.
+// Reasons of SubTurnOrphanPayload.
+const (
+	orphanParentFinished        = "parent_finished"         // the parent had already ended
+	orphanParentFinishedWaiting = "parent_finished_waiting" // it ended while its queue was full
+	orphanParentFinishedUnread  = "parent_finished_unread"  // it ended without reading the queued result
+)
+
+// queuedResult remembers where a result in pendingResults came from, so that it
+// can be reported when the parent ends without reading it.
+type queuedResult struct {
+	al      *AgentLoop
+	childID string
+}
+
+// deliverSubTurnResult puts a sub-turn result into the parent turn's
+// pendingResults channel.
 //
 // IMPORTANT: This function is ONLY called for asynchronous sub-turns (Async=true).
 // For synchronous sub-turns (Async=false), results are returned directly via the function
 // return value to avoid double delivery.
 //
-// Delivery behavior:
-//   - If parent turn is still running: attempts to deliver to pendingResults channel
-//   - If channel is full: emits agent.subturn.orphan (result is lost from channel but tracked)
-//   - If parent turn has finished: emits agent.subturn.orphan (late arrival)
-//
-// Thread safety:
-//   - Reads parent state under lock, then releases lock before channel send
-//   - Small race window exists but is acceptable (worst case: result becomes orphan)
+// While the parent runs, the call waits for a free place in the channel. No result
+// is lost silently: the parent reads it, or agent.subturn.orphan reports it. The
+// channel is never closed; the end of the parent is signaled by Finished(), which
+// is closed before the parent looks for unread results. A result that is queued
+// after that is therefore found here.
 //
 // Event emissions:
-//   - agent.subturn.result_delivered: successful delivery to channel
-//   - agent.subturn.orphan: delivery failed (parent finished or channel full)
+//   - agent.subturn.result_delivered: the result was queued for the parent
+//   - agent.subturn.orphan: the parent ended without reading the result. It can
+//     follow result_delivered when the parent ends later.
 func deliverSubTurnResult(al *AgentLoop, parentTS *turnState, childID string, result *tools.ToolResult) {
-	// Let GC clean up the pendingResults channel; parent Finish will no longer close it.
-	// We use defer/recover to catch any unlikely channel panics if it were ever closed.
-	defer func() {
-		if r := recover(); r != nil {
-			logger.RecoverPanicNoExit(r)
-			logger.WarnCF("subturn", "recovered panic sending to pendingResults", map[string]any{
-				"parent_id": parentTS.turnID,
-				"child_id":  childID,
-				"recover":   r,
-			})
-			if result != nil && al != nil {
-				al.emitEvent(runtimeevents.KindAgentSubTurnOrphan,
-					parentTS.eventMeta("deliverSubTurnResult", "subturn.orphan"),
-					SubTurnOrphanPayload{ParentTurnID: parentTS.turnID, ChildTurnID: childID, Reason: "panic"},
-				)
-			}
-		}
-	}()
-	parentTS.mu.Lock()
-	isFinished := parentTS.isFinished.Load()
-	resultChan := parentTS.pendingResults
-	parentTS.mu.Unlock()
+	finished := parentTS.Finished()
+	select {
+	case <-finished:
+		reportOrphanResult(al, parentTS, childID, orphanParentFinished)
+		return
+	default:
+	}
 
-	// If parent turn has already finished, treat this as an orphan result
-	if isFinished || resultChan == nil {
-		if result != nil && al != nil {
-			al.emitEvent(runtimeevents.KindAgentSubTurnOrphan,
-				parentTS.eventMeta("deliverSubTurnResult", "subturn.orphan"),
-				SubTurnOrphanPayload{ParentTurnID: parentTS.turnID, ChildTurnID: childID, Reason: "parent_finished"},
-			)
+	parentTS.mu.Lock()
+	resultChan := parentTS.pendingResults
+	if resultChan != nil {
+		if parentTS.queuedResults == nil {
+			parentTS.queuedResults = make(map[*tools.ToolResult]queuedResult)
 		}
+		parentTS.queuedResults[result] = queuedResult{al: al, childID: childID}
+	}
+	parentTS.mu.Unlock()
+	if resultChan == nil {
+		reportOrphanResult(al, parentTS, childID, orphanParentFinished)
 		return
 	}
 
-	// Parent Turn is still running → attempt to deliver result
-	// We use a select statement with parentTS.Finished() to ensure that if the
-	// parent turn finishes while we are waiting to send the result (e.g. channel
-	// is full), we don't leak this goroutine by blocking forever.
 	select {
 	case resultChan <- result:
-		// Successfully delivered
-		if al != nil {
-			al.emitEvent(runtimeevents.KindAgentSubTurnResultDelivered,
-				parentTS.eventMeta("deliverSubTurnResult", "subturn.result_delivered"),
-				SubTurnResultDeliveredPayload{ContentLen: len(result.ForLLM)},
-			)
-		}
-	case <-parentTS.Finished():
-		// Parent finished while we were waiting to deliver.
-		// The result cannot be delivered to the LLM, so it becomes an orphan.
-		logger.WarnCF("subturn", "parent finished before result could be delivered", map[string]any{
-			"parent_id": parentTS.turnID,
-			"child_id":  childID,
-		})
-		if result != nil && al != nil {
-			al.emitEvent(
-				runtimeevents.KindAgentSubTurnOrphan,
-				parentTS.eventMeta("deliverSubTurnResult", "subturn.orphan"),
-				SubTurnOrphanPayload{
-					ParentTurnID: parentTS.turnID,
-					ChildTurnID:  childID,
-					Reason:       "parent_finished_waiting",
-				},
-			)
-		}
+	case <-finished:
+		parentTS.takeQueuedResult(result)
+		reportOrphanResult(al, parentTS, childID, orphanParentFinishedWaiting)
+		return
 	}
+
+	select {
+	case <-finished:
+		// The parent may have looked for unread results before this one arrived.
+		parentTS.reportUnreadResults()
+		if _, read := parentTS.takeQueuedResult(result); !read {
+			return // reported as an orphan
+		}
+	default:
+	}
+	if al != nil {
+		al.emitEvent(runtimeevents.KindAgentSubTurnResultDelivered,
+			parentTS.eventMeta("deliverSubTurnResult", "subturn.result_delivered"),
+			SubTurnResultDeliveredPayload{ContentLen: len(result.ForLLM)},
+		)
+	}
+}
+
+func reportOrphanResult(al *AgentLoop, parentTS *turnState, childID, reason string) {
+	if al == nil {
+		return
+	}
+	al.emitEvent(runtimeevents.KindAgentSubTurnOrphan,
+		parentTS.eventMeta("deliverSubTurnResult", "subturn.orphan"),
+		SubTurnOrphanPayload{ParentTurnID: parentTS.turnID, ChildTurnID: childID, Reason: reason},
+	)
 }
 
 // ====================== Other Types ======================

@@ -26,6 +26,19 @@ with the first batch that was built locally before tagging.
 - `go.mod` names Go 1.27.5 as the toolchain, so every build uses it. The minimum
   language version went from 1.25 to 1.26 because `golang.org/x/net` requires it.
 
+### Fixed
+- **Results of background sub-agents are not lost when the parent turn ends.** A
+  result that arrived at that moment could be written to a channel that was just
+  being closed, and results that were already queued disappeared without a trace.
+  Now the parent either reads a result or it is reported with an
+  `agent.subturn.orphan` event. A sub-agent that crashes reports the failure to
+  its parent instead of an empty result.
+- Three tests had data races of their own, and a text-to-speech test only passed
+  on Windows. The tests now pass on Linux with the race detector.
+
+### Removed
+- Nine functions that nothing called.
+
 ### Security
 - Updated `golang.org/x/net`, `brotli`, `klauspost/compress` and `gomarkdown`.
   govulncheck found 12 vulnerabilities in them that this code can reach; now it

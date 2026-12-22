@@ -143,8 +143,8 @@ SubTurns emit runtime events through `pkg/events` for observability and debuggin
 |:------|:-------------|:--------|
 | `agent.subturn.spawn` | Sub-turn successfully initialized | `SubTurnSpawnPayload{AgentID, Label, ParentTurnID}` |
 | `agent.subturn.end` | Sub-turn finishes (success or error) | `SubTurnEndPayload{AgentID, Status}` |
-| `agent.subturn.result_delivered` | Async result successfully delivered to parent | `SubTurnResultDeliveredPayload{TargetChannel, TargetChatID, ContentLen}` |
-| `agent.subturn.orphan` | Result cannot be delivered (parent finished or channel full) | `SubTurnOrphanPayload{ParentTurnID, ChildTurnID, Reason}` |
+| `agent.subturn.result_delivered` | Async result queued for the parent | `SubTurnResultDeliveredPayload{TargetChannel, TargetChatID, ContentLen}` |
+| `agent.subturn.orphan` | The parent ended without reading the result | `SubTurnOrphanPayload{ParentTurnID, ChildTurnID, Reason}` |
 
 ## API Reference
 
@@ -231,13 +231,16 @@ SubTurns are designed for concurrent execution:
 - **Parent-child relationships**: Managed under mutex (`parentTS.mu.Lock()`)
 - **Active turn tracking**: Uses `sync.Map` for concurrent access to `activeTurnStates`
 - **ID generation**: Uses `atomic.Int64` for unique SubTurn IDs (format: `subturn-N`, globally monotonic per `AgentLoop` instance)
-- **Result delivery**: Reads parent state under lock, releases before channel send (small race window acceptable)
+- **Result delivery**: The `pendingResults` channel is never closed. The end of the parent is signaled by a separate channel, `Finished()`; whoever runs last, the parent or the SubTurn, reports a result that nobody read
 
 ## Orphan Results
 
 An orphan result occurs when:
-1. Parent turn finishes before the SubTurn completes
-2. The `pendingResults` channel is full (buffer size: 16)
+1. The parent turn ends before the SubTurn completes (`parent_finished`)
+2. The parent turn ends while the SubTurn waits for a place in the full `pendingResults` channel, buffer size 16 (`parent_finished_waiting`)
+3. The parent turn ends without reading a result that was already queued (`parent_finished_unread`). `agent.subturn.result_delivered` was emitted for it before, unless both happened at the same time
+
+A full channel alone does not make a result an orphan: the SubTurn waits while the parent runs.
 
 When a result becomes orphan:
 - `agent.subturn.orphan` is emitted to the runtime event bus

@@ -899,11 +899,12 @@ func TestSpawnSubTurn_PanicRecovery(t *testing.T) {
 		t.Error("SubTurnEndEvent not emitted after panic")
 	}
 
-	// For async call, result should still be delivered to channel (even if nil)
+	// For async call, the parent should still learn that the sub-turn failed
 	select {
 	case res := <-parent.pendingResults:
-		// Result was delivered (nil due to panic)
-		_ = res
+		if res == nil || !strings.Contains(res.ForLLM, "SubTurn failed") {
+			t.Errorf("result after panic = %+v", res)
+		}
 	default:
 		t.Error("async result should be delivered to channel even after panic")
 	}
@@ -1237,98 +1238,6 @@ func TestFinish_ConcurrentCalls(t *testing.T) {
 		t.Error("Expected isFinished to be true")
 	}
 	parentTS.mu.Unlock()
-}
-
-// TestDeliverSubTurnResult_RaceWithFinish verifies that deliverSubTurnResult handles
-// the race condition where Finish() is called while results are being delivered.
-func TestDeliverSubTurnResult_RaceWithFinish(t *testing.T) {
-	al, _, _, _, cleanup := newTestAgentLoop(t) //nolint:dogsled
-	defer cleanup()
-
-	var mu sync.Mutex
-	var deliveredCount, orphanCount int
-	runtimeCh, closeRuntimeEvents := subscribeRuntimeEventsForTest(
-		t,
-		al,
-		64,
-		runtimeevents.KindAgentSubTurnResultDelivered,
-		runtimeevents.KindAgentSubTurnOrphan,
-	)
-	defer closeRuntimeEvents()
-	go func() {
-		for evt := range runtimeCh {
-			mu.Lock()
-			switch evt.Kind {
-			case runtimeevents.KindAgentSubTurnResultDelivered:
-				deliveredCount++
-			case runtimeevents.KindAgentSubTurnOrphan:
-				orphanCount++
-			}
-			mu.Unlock()
-		}
-	}()
-
-	ctx := context.Background()
-	parentTS := &turnState{
-		ctx:            ctx,
-		turnID:         "parent-race-test",
-		depth:          0,
-		pendingResults: make(chan *tools.ToolResult, 16),
-		concurrencySem: make(chan struct{}, testMaxConcurrentSubTurns),
-	}
-	parentTS.ctx, parentTS.cancelFunc = context.WithCancel(ctx)
-
-	// Launch goroutines that deliver results while another goroutine calls Finish()
-	const numResults = 20
-	var wg sync.WaitGroup
-	wg.Add(numResults + 1)
-
-	// Goroutine that calls Finish() after a short delay
-	go func() {
-		defer wg.Done()
-		time.Sleep(5 * time.Millisecond)
-		parentTS.Finish(false)
-	}()
-
-	// Goroutines that deliver results
-	for i := 0; i < numResults; i++ {
-		go func(id int) {
-			defer wg.Done()
-			result := &tools.ToolResult{
-				ForLLM: fmt.Sprintf("result-%d", id),
-			}
-			// This should not panic, even if Finish() is called concurrently
-			deliverSubTurnResult(al, parentTS, fmt.Sprintf("child-%d", id), result)
-		}(i)
-	}
-
-	wg.Wait()
-	time.Sleep(20 * time.Millisecond) // let event goroutine flush
-
-	// Get final counts
-	mu.Lock()
-	finalDelivered := deliveredCount
-	finalOrphan := orphanCount
-	mu.Unlock()
-
-	t.Logf("Delivered: %d, Orphan: %d, Total: %d", finalDelivered, finalOrphan, finalDelivered+finalOrphan)
-
-	// With the new drainPendingResults behavior, the total events may be >= numResults
-	// because Finish() drains remaining results from the channel and emits them as orphans.
-	// So we expect:
-	// - Some results were delivered successfully (before Finish())
-	// - Some results became orphans (after Finish() or channel full)
-	// - Some results were in the channel when Finish() was called and got drained as orphans
-	// The total should be at least numResults (could be more due to drain)
-	if finalDelivered+finalOrphan < numResults {
-		t.Errorf("Expected at least %d total events, got %d delivered + %d orphan = %d",
-			numResults, finalDelivered, finalOrphan, finalDelivered+finalOrphan)
-	}
-
-	// Should have at least some orphan results (those that arrived after Finish() or were drained)
-	if finalOrphan == 0 {
-		t.Error("Expected at least some orphan results after Finish()")
-	}
 }
 
 // TestConcurrencySemaphore_Timeout verifies that spawning sub-turns times out

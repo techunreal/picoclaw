@@ -237,7 +237,7 @@ type turnState struct {
 	depth                int                    // SubTurn depth (0 for root turn)
 	parentTurnID         string                 // Parent turn ID (empty for root turn)
 	childTurnIDs         []string               // Child turn IDs
-	pendingResults       chan *tools.ToolResult // Channel for SubTurn results
+	pendingResults       chan *tools.ToolResult // Channel for SubTurn results; never closed
 	concurrencySem       chan struct{}          // Semaphore for limiting concurrent SubTurns
 	isFinished           atomic.Bool            // Whether this turn has finished
 	session              session.SessionStore   // Session store reference
@@ -249,8 +249,11 @@ type turnState struct {
 	critical        bool               // Whether this SubTurn should continue after parent ends
 	parentTurnState *turnState         // Reference to parent turnState
 	parentEnded     atomic.Bool        // Whether parent has ended
-	closeOnce       sync.Once          // Ensures pendingResults channel is closed once
-	finishedChan    chan struct{}      // Closed when turn finishes
+	finishOnce      sync.Once          // Ensures finishedChan is closed once
+	finishedChan    chan struct{}      // Closed when the turn ends and reads no more results
+
+	// queuedResults has the origin of every result that was sent to pendingResults.
+	queuedResults map[*tools.ToolResult]queuedResult
 
 	// Token budget tracking
 	tokenBudget      *atomic.Int64        // Shared token budget counter
@@ -814,22 +817,13 @@ func (ts *turnState) interruptHintMessage() providers.Message {
 // SubTurn-related methods
 // =============================================================================
 
-// Finish marks the turn as finished and closes the pendingResults channel
+// Finish marks the turn as finished and stops it together with its sub-turns. It is
+// used for aborts; a turn that ends normally only calls endResultDelivery, because
+// its background sub-turns may go on.
 func (ts *turnState) Finish(isHardAbort bool) {
 	ts.isFinished.Store(true)
 
-	// Close pendingResults channel exactly once
-	ts.closeOnce.Do(func() {
-		if ts.pendingResults != nil {
-			close(ts.pendingResults)
-		}
-		ts.mu.Lock()
-		if ts.finishedChan == nil {
-			ts.finishedChan = make(chan struct{})
-		}
-		close(ts.finishedChan)
-		ts.mu.Unlock()
-	})
+	ts.endResultDelivery()
 
 	// Any graceful finish must signal direct children so nested SubTurns can
 	// observe parent completion and decide whether to stop or continue.
@@ -857,7 +851,50 @@ func (ts *turnState) Finish(isHardAbort bool) {
 	}
 }
 
-// Finished returns whether the turn has finished
+// endResultDelivery tells sub-turns that nobody reads their results any more and
+// reports the unread ones. pendingResults stays open, because a sub-turn may be
+// writing to it at this moment.
+func (ts *turnState) endResultDelivery() {
+	ts.finishOnce.Do(func() { close(ts.Finished()) })
+	ts.reportUnreadResults()
+}
+
+// reportUnreadResults empties pendingResults after the turn has ended.
+func (ts *turnState) reportUnreadResults() {
+	for {
+		origin, ok := ts.nextUnreadResult()
+		if !ok {
+			return
+		}
+		reportOrphanResult(origin.al, ts, origin.childID, orphanParentFinishedUnread)
+	}
+}
+
+// nextUnreadResult holds the lock for both steps. Otherwise a sub-turn could see
+// its result gone from the channel but still listed, and take it for read.
+func (ts *turnState) nextUnreadResult() (queuedResult, bool) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	select {
+	case result := <-ts.pendingResults:
+		origin := ts.queuedResults[result]
+		delete(ts.queuedResults, result)
+		return origin, true
+	default:
+		return queuedResult{}, false
+	}
+}
+
+// takeQueuedResult returns the origin of a result once.
+func (ts *turnState) takeQueuedResult(result *tools.ToolResult) (queuedResult, bool) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	origin, ok := ts.queuedResults[result]
+	delete(ts.queuedResults, result)
+	return origin, ok
+}
+
+// Finished returns a channel that is closed when the turn has ended
 func (ts *turnState) Finished() chan struct{} {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()

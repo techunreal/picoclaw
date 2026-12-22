@@ -486,10 +486,7 @@ func (al *AgentLoop) dequeuePendingSubTurnResults(sessionKey string) []*tools.To
 	var results []*tools.ToolResult
 	for {
 		select {
-		case result, ok := <-ts.pendingResults:
-			if !ok {
-				return results
-			}
+		case result := <-ts.pendingResults:
 			if result != nil {
 				results = append(results, result)
 			}

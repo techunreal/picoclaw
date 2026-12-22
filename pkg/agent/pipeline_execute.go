@@ -385,8 +385,8 @@ toolLoop:
 
 					if ts.pendingResults != nil {
 						select {
-						case result, ok := <-ts.pendingResults:
-							if ok && result != nil && result.ForLLM != "" {
+						case result := <-ts.pendingResults:
+							if result != nil && result.ForLLM != "" {
 								content := al.cfg.FilterSensitiveData(result.ForLLM)
 								msg := subTurnResultPromptMessage(content)
 								messages = append(messages, msg)
@@ -777,8 +777,8 @@ toolLoop:
 
 		if ts.pendingResults != nil {
 			select {
-			case result, ok := <-ts.pendingResults:
-				if ok && result != nil && result.ForLLM != "" {
+			case result := <-ts.pendingResults:
+				if result != nil && result.ForLLM != "" {
 					content := al.cfg.FilterSensitiveData(result.ForLLM)
 					msg := subTurnResultPromptMessage(content)
 					messages = append(messages, msg)
