@@ -10,7 +10,6 @@ import {
   IconTool,
   IconVolume,
 } from "@tabler/icons-react"
-import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import ReactMarkdown from "react-markdown"
 import rehypeHighlight from "rehype-highlight"
@@ -41,6 +40,9 @@ interface AssistantMessageProps {
   modelName?: string
   toolCalls?: ChatToolCall[]
   stopped?: boolean
+  /** Only for reasoning and tool calls. */
+  expanded?: boolean
+  onToggleExpanded?: () => void
   timestamp?: string | number
   canRegenerate?: boolean
   onRegenerate?: () => void
@@ -53,6 +55,8 @@ export function AssistantMessage({
   modelName,
   toolCalls = [],
   stopped = false,
+  expanded: isExpanded = true,
+  onToggleExpanded,
   timestamp = "",
   canRegenerate = false,
   onRegenerate,
@@ -85,7 +89,6 @@ export function AssistantMessage({
     (attachment) =>
       attachment.type !== "image" && !audioAttachments.includes(attachment),
   )
-  const [isExpanded, setIsExpanded] = useState(true)
   const formattedTimestamp =
     timestamp !== "" ? formatMessageTime(timestamp) : ""
   const collapsedLabel = isThought
@@ -139,9 +142,11 @@ export function AssistantMessage({
           )}
         >
           {isCollapsedBlock && (
-            <div
-              className="text-muted-foreground/60 hover:text-muted-foreground/80 flex cursor-pointer items-center justify-between px-3 py-2 text-[12px] font-medium transition-colors select-none"
-              onClick={() => setIsExpanded(!isExpanded)}
+            <button
+              type="button"
+              aria-expanded={isExpanded}
+              className="text-muted-foreground/60 hover:text-muted-foreground/80 flex w-full cursor-pointer items-center justify-between px-3 py-2 text-[12px] font-medium transition-colors select-none"
+              onClick={onToggleExpanded}
             >
               <div className="flex items-center gap-1.5">
                 {isThought ? (
@@ -162,12 +167,12 @@ export function AssistantMessage({
                 )}
                 <IconChevronDown
                   className={cn(
-                    "size-3.5 opacity-0 transition-all duration-200 group-hover:opacity-100",
+                    "size-3.5 transition-transform duration-200",
                     isExpanded ? "rotate-180" : "",
                   )}
                 />
               </div>
-            </div>
+            </button>
           )}
           {(!isCollapsedBlock || isExpanded) && isToolCalls && hasToolCalls && (
             <div className="space-y-3 px-3 pt-0 pb-3">

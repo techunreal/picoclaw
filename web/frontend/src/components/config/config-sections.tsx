@@ -1,4 +1,5 @@
 import { IconPlus, IconTrash } from "@tabler/icons-react"
+import { useAtom } from "jotai"
 import { useState } from "react"
 import type { ReactNode } from "react"
 import { useTranslation } from "react-i18next"
@@ -30,6 +31,12 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
+import {
+  CHAT_DISPLAY_MODES,
+  type ChatDisplayMode,
+  type ChatDisplaySettings,
+} from "@/features/chat/chat-display"
+import { chatDisplayAtom } from "@/store/chat"
 
 type UpdateCoreField = <K extends keyof CoreConfigForm>(
   key: K,
@@ -62,6 +69,54 @@ function ConfigSectionCard({
         <div className="divide-border/70 divide-y">{children}</div>
       </CardContent>
     </Card>
+  )
+}
+
+const CHAT_DISPLAY_FIELDS: {
+  key: keyof ChatDisplaySettings
+  label: string
+}[] = [
+  { key: "reasoning", label: "pages.config.chat_display_reasoning" },
+  { key: "toolCalls", label: "pages.config.chat_display_tool_calls" },
+]
+
+// Kept in the browser and applied at once, so it is not part of the form.
+export function ChatDisplaySection() {
+  const { t } = useTranslation()
+  const [settings, setSettings] = useAtom(chatDisplayAtom)
+
+  return (
+    <ConfigSectionCard
+      title={t("pages.config.sections.chat_display")}
+      description={t("pages.config.chat_display_hint")}
+    >
+      {CHAT_DISPLAY_FIELDS.map(({ key, label }) => (
+        <Field
+          key={key}
+          label={t(label)}
+          hint={t(`${label}_hint`)}
+          layout="setting-row"
+        >
+          <Select
+            value={settings[key]}
+            onValueChange={(mode) =>
+              setSettings({ ...settings, [key]: mode as ChatDisplayMode })
+            }
+          >
+            <SelectTrigger className="h-9 w-full" aria-label={t(label)}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {CHAT_DISPLAY_MODES.map((mode) => (
+                <SelectItem key={mode} value={mode}>
+                  {t(`pages.config.chat_display_mode.${mode}`)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+      ))}
+    </ConfigSectionCard>
   )
 }
 

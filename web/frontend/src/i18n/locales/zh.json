@@ -65,13 +65,6 @@
     "toolCallFunctionLabel": "调用摘要",
     "toolCallArgumentsLabel": "参数",
     "stopped": "已停止",
-    "showAssistantDetails": "思考与工具调用",
-    "assistantDetailVisibility": {
-      "none": "均不展示",
-      "thought": "仅展示思考消息",
-      "toolCalls": "仅展示工具调用",
-      "all": "均展示"
-    },
     "toolLabel": "工具",
     "codeLabel": "代码",
     "copyMessage": "复制消息",
@@ -937,7 +930,18 @@
       "mcp_server_args_placeholder": "参数（每行一个）",
       "mcp_server_env_placeholder": "环境变量 JSON 对象",
       "mcp_server_headers_placeholder": "请求头 JSON 对象",
+      "chat_display_hint": "此浏览器如何显示回答的详细信息。更改立即生效，无需保存。",
+      "chat_display_reasoning": "思考",
+      "chat_display_reasoning_hint": "模型在回答之前的思考内容。",
+      "chat_display_tool_calls": "工具调用",
+      "chat_display_tool_calls_hint": "智能体使用的工具及其输入。",
+      "chat_display_mode": {
+        "hidden": "隐藏",
+        "collapsed": "折叠",
+        "expanded": "展开"
+      },
       "sections": {
+        "chat_display": "聊天显示",
         "agent": "智能体",
         "runtime": "运行时",
         "evolution": "自进化",

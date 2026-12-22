@@ -65,13 +65,6 @@
     "toolCallFunctionLabel": "Shrnutí volání",
     "toolCallArgumentsLabel": "Argumenty",
     "stopped": "Zastaveno",
-    "showAssistantDetails": "Zobrazit úvahy a volání nástrojů",
-    "assistantDetailVisibility": {
-      "none": "Skrýt oboje",
-      "thought": "Zobrazit jen úvahy",
-      "toolCalls": "Zobrazit jen volání nástrojů",
-      "all": "Zobrazit oboje"
-    },
     "toolLabel": "Nástroj",
     "codeLabel": "Kód",
     "copyMessage": "Kopírovat zprávu",
@@ -933,7 +926,18 @@
       "mcp_server_args_placeholder": "Argumenty, jeden na řádek",
       "mcp_server_env_placeholder": "JSON objekt prostředí",
       "mcp_server_headers_placeholder": "JSON objekt hlaviček",
+      "chat_display_hint": "Jak tento prohlížeč zobrazuje podrobnosti odpovědi. Změny platí hned, není třeba je ukládat.",
+      "chat_display_reasoning": "Úvahy",
+      "chat_display_reasoning_hint": "O čem model přemýšlel, než odpověděl.",
+      "chat_display_tool_calls": "Volání nástrojů",
+      "chat_display_tool_calls_hint": "Nástroje, které agent použil, a jejich vstup.",
+      "chat_display_mode": {
+        "hidden": "Skryté",
+        "collapsed": "Sbalené",
+        "expanded": "Rozbalené"
+      },
       "sections": {
+        "chat_display": "Zobrazení chatu",
         "agent": "Agent",
         "runtime": "Runtime",
         "evolution": "Evoluce",

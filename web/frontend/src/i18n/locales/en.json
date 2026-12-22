@@ -83,13 +83,6 @@
     "toolCallFunctionLabel": "Call summary",
     "toolCallArgumentsLabel": "Arguments",
     "stopped": "Stopped",
-    "showAssistantDetails": "Reasoning and tool calls",
-    "assistantDetailVisibility": {
-      "none": "Show neither",
-      "thought": "Show reasoning only",
-      "toolCalls": "Show tool calls only",
-      "all": "Show both"
-    },
     "toolLabel": "Tool",
     "codeLabel": "Code",
     "copyMessage": "Copy message",
@@ -1656,7 +1649,18 @@
       "mcp_server_args_placeholder": "Args, one per line",
       "mcp_server_env_placeholder": "Environment JSON object",
       "mcp_server_headers_placeholder": "Headers JSON object",
+      "chat_display_hint": "How this browser shows the details of an answer. Changes apply at once; you do not need to save.",
+      "chat_display_reasoning": "Reasoning",
+      "chat_display_reasoning_hint": "What the model thought before it answered.",
+      "chat_display_tool_calls": "Tool calls",
+      "chat_display_tool_calls_hint": "The tools the agent used and their input.",
+      "chat_display_mode": {
+        "hidden": "Hidden",
+        "collapsed": "Collapsed",
+        "expanded": "Expanded"
+      },
       "sections": {
+        "chat_display": "Chat display",
         "agent": "Agent",
         "runtime": "Runtime",
         "evolution": "Evolution",

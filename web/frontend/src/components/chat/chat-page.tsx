@@ -5,7 +5,7 @@ import {
   IconPlus,
 } from "@tabler/icons-react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useAtom, useAtomValue, useSetAtom } from "jotai"
+import { useAtomValue, useSetAtom } from "jotai"
 import {
   type ChangeEvent,
   type ClipboardEvent,
@@ -39,13 +39,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
 import { stripAttachmentBlocks } from "@/features/chat/attachment-blocks"
 import {
   CHAT_ATTACHMENT_ACCEPT,
@@ -54,20 +47,19 @@ import {
   getTransferredFiles,
   hasFileTransfer,
 } from "@/features/chat/attachment-input"
+import { detailBlockKeys, displayModeFor } from "@/features/chat/chat-display"
 import { stripLeakedText } from "@/features/chat/leaked-text"
 import { isIncognitoSession } from "@/features/chat/state"
 import { useChatModels } from "@/hooks/use-chat-models"
 import { useGateway } from "@/hooks/use-gateway"
 import { usePicoChat } from "@/hooks/use-pico-chat"
-import type { AssistantDetailVisibility } from "@/store/chat"
 import type { ConnectionState } from "@/store/chat"
 import type { ChatAttachment } from "@/store/chat"
 import {
-  assistantDetailVisibilityAtom,
   chatAtom,
+  chatDisplayAtom,
   pendingAgentChatAtom,
   pendingSessionAtom,
-  shouldShowAssistantMessage,
 } from "@/store/chat"
 import type { GatewayState } from "@/store/gateway"
 
@@ -136,22 +128,11 @@ export function ChatPage() {
   const [attachments, setAttachments] = useState<ChatAttachment[]>([])
   const [editMessageId, setEditMessageId] = useState<string | null>(null)
   const [isDragActive, setIsDragActive] = useState(false)
-  const [assistantDetailVisibility, setAssistantDetailVisibility] = useAtom(
-    assistantDetailVisibilityAtom,
+  const chatDisplay = useAtomValue(chatDisplayAtom)
+  // Blocks that the user opened or closed by hand, by session and place.
+  const [toggledBlocks, setToggledBlocks] = useState<Record<string, boolean>>(
+    {},
   )
-
-  const assistantDetailVisibilityOptions: Array<{
-    value: AssistantDetailVisibility
-    label: string
-  }> = [
-    { value: "none", label: t("chat.assistantDetailVisibility.none") },
-    { value: "thought", label: t("chat.assistantDetailVisibility.thought") },
-    {
-      value: "tool_calls",
-      label: t("chat.assistantDetailVisibility.toolCalls"),
-    },
-    { value: "all", label: t("chat.assistantDetailVisibility.all") },
-  ]
 
   const activeSessionIdForAgent = useAtomValue(chatAtom).activeSessionId
   const sessionsQuery = useQuery({
@@ -204,11 +185,9 @@ export function ChatPage() {
           .find(
             (message) =>
               message.role === "assistant" &&
-              shouldShowAssistantMessage(
-                assistantDetailVisibility,
-                message.kind,
-              ),
+              displayModeFor(chatDisplay, message.kind) !== "hidden",
           )?.id ?? "")
+  const blockKeys = detailBlockKeys(messages)
   const editMessage =
     editMessageId === null
       ? null
@@ -584,33 +563,6 @@ export function ChatPage() {
           )
         }
       >
-        <div className="border-border/60 hidden items-center gap-2 rounded-lg border px-3 py-1.5 sm:flex">
-          <span className="text-muted-foreground text-sm">
-            {t("chat.showAssistantDetails")}
-          </span>
-          <Select
-            value={assistantDetailVisibility}
-            onValueChange={(value) =>
-              setAssistantDetailVisibility(value as AssistantDetailVisibility)
-            }
-          >
-            <SelectTrigger
-              size="sm"
-              aria-label={t("chat.showAssistantDetails")}
-              className="text-muted-foreground hover:text-foreground focus-visible:border-input h-8 min-w-[104px] bg-transparent shadow-none focus-visible:ring-0"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent align="end">
-              {assistantDetailVisibilityOptions.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
         <ChatMemoryToggle sessionId={activeSessionId} />
 
         {isIncognito && (
@@ -694,11 +646,12 @@ export function ChatPage() {
           )}
 
           {messages.map((msg) => {
-            if (
-              !shouldShowAssistantMessage(assistantDetailVisibility, msg.kind)
-            ) {
+            const mode = displayModeFor(chatDisplay, msg.kind)
+            if (mode === "hidden") {
               return null
             }
+            const blockKey = `${activeSessionId}:${blockKeys.get(msg.id)}`
+            const expanded = toggledBlocks[blockKey] ?? mode === "expanded"
 
             return (
               <div key={msg.id} className="flex w-full">
@@ -710,6 +663,13 @@ export function ChatPage() {
                     modelName={msg.modelName}
                     toolCalls={msg.toolCalls}
                     stopped={msg.stopped}
+                    expanded={expanded}
+                    onToggleExpanded={() =>
+                      setToggledBlocks((prev) => ({
+                        ...prev,
+                        [blockKey]: !expanded,
+                      }))
+                    }
                     timestamp={msg.timestamp}
                     canRegenerate={canRewind && msg.id === lastAssistantId}
                     onRegenerate={regenerateLast}

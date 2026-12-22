@@ -2,12 +2,11 @@ import { atom, getDefaultStore } from "jotai"
 import { atomWithStorage } from "jotai/utils"
 
 import {
-  ASSISTANT_DETAIL_VISIBILITY_STORAGE_KEY,
-  type AssistantDetailVisibility,
-  DEFAULT_ASSISTANT_DETAIL_VISIBILITY,
-  assistantDetailVisibilityStorage,
-  shouldShowAssistantMessage,
-} from "@/features/chat/detail-visibility"
+  CHAT_DISPLAY_STORAGE_KEY,
+  type ChatDisplaySettings,
+  DEFAULT_CHAT_DISPLAY,
+  chatDisplayStorage,
+} from "@/features/chat/chat-display"
 import {
   clearStoredSessionId,
   getInitialActiveSessionId,
@@ -108,15 +107,11 @@ export const pendingSessionAtom = atom<string | null>(null)
 
 // pendingAgentChatAtom asks the chat page to start a new chat for an agent.
 export const pendingAgentChatAtom = atom<string | null>(null)
-export const assistantDetailVisibilityAtom =
-  atomWithStorage<AssistantDetailVisibility>(
-    ASSISTANT_DETAIL_VISIBILITY_STORAGE_KEY,
-    DEFAULT_ASSISTANT_DETAIL_VISIBILITY,
-    assistantDetailVisibilityStorage,
-    { getOnInit: true },
-  )
-export const showAssistantDetailsAtom = atom(
-  (get) => get(assistantDetailVisibilityAtom) !== "none",
+export const chatDisplayAtom = atomWithStorage<ChatDisplaySettings>(
+  CHAT_DISPLAY_STORAGE_KEY,
+  DEFAULT_CHAT_DISPLAY,
+  chatDisplayStorage,
+  { getOnInit: true },
 )
 
 const store = getDefaultStore()
@@ -146,6 +141,3 @@ export function updateChatStore(
     return next
   })
 }
-
-export { shouldShowAssistantMessage, DEFAULT_ASSISTANT_DETAIL_VISIBILITY }
-export type { AssistantDetailVisibility }

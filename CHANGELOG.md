@@ -16,9 +16,17 @@ with the first batch that was built locally before tagging.
   memory only. The note replaces the separate "Task stopped" message in the Web
   chat; other channels still get that message.
 
+- **Reasoning and tool calls are set on the Config page.** The new "Chat display"
+  section replaces the selector in the chat header, which was missing on narrow
+  screens. Each of the two can be hidden, collapsed or expanded; reasoning starts
+  expanded and tool calls collapsed. The choice applies at once and stays in the
+  browser. What was hidden before stays hidden.
+
 ### Fixed
 - Regenerate after a stop replaces the stopped answer. It used to remove the
   previous question and answer instead.
+- A reasoning or tool-call block that was opened or closed by hand keeps its state
+  while the answer is still arriving, and its arrow is always visible.
 - Stopping while the app waited to retry a failed model request no longer ends in
   an empty or default answer.
 - **The stop button stays until the turn ends.** It disappeared as soon as the

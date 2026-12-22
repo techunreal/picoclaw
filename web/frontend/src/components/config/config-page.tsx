@@ -20,6 +20,7 @@ import { ConfigChangeNotice } from "@/components/config-change-notice"
 import { FirewallCard } from "@/components/config/firewall-card"
 import {
   AgentDefaultsSection,
+  ChatDisplaySection,
   CronSection,
   DevicesSection,
   EvolutionSection,
@@ -876,6 +877,8 @@ export function ConfigPage() {
               />
 
               <FirewallCard />
+
+              <ChatDisplaySection />
 
               <AgentDefaultsSection
                 form={form}
