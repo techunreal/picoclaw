@@ -30,14 +30,18 @@ import { refreshGatewayState } from "@/store/gateway"
 
 const queryKey = ["tools", "browser-config"] as const
 
-function withoutStatus(config: BrowserToolConfig): Omit<BrowserToolConfig, "status"> {
+function withoutStatus(
+  config: BrowserToolConfig,
+): Omit<BrowserToolConfig, "status"> {
   const rest: Partial<BrowserToolConfig> = { ...config }
   delete rest.status
   return rest as Omit<BrowserToolConfig, "status">
 }
 
 function sameConfig(left: BrowserToolConfig, right: BrowserToolConfig) {
-  return JSON.stringify(withoutStatus(left)) === JSON.stringify(withoutStatus(right))
+  return (
+    JSON.stringify(withoutStatus(left)) === JSON.stringify(withoutStatus(right))
+  )
 }
 
 export function BrowserTab() {
@@ -225,10 +229,7 @@ export function BrowserTab() {
           {isDirty && (
             <ConfigChangeNotice
               kind="save"
-              title={t(
-                "pages.agent.tools.browser.unsaved",
-                "Unsaved changes",
-              )}
+              title={t("pages.agent.tools.browser.unsaved", "Unsaved changes")}
               description={t(
                 "pages.agent.tools.browser.unsaved_description",
                 "Save to write these settings to config.json.",
@@ -324,9 +325,7 @@ export function BrowserTab() {
             >
               <Switch
                 checked={draft.allow_remote}
-                onCheckedChange={(checked) =>
-                  update({ allow_remote: checked })
-                }
+                onCheckedChange={(checked) => update({ allow_remote: checked })}
                 aria-label={t(
                   "pages.agent.tools.browser.allow_remote",
                   "Allow remote channels",
@@ -483,7 +482,7 @@ export function BrowserTab() {
           </div>
 
           {!draft.status.browser_detected && (
-            <div className="border-amber-500/30 bg-amber-500/5 rounded-2xl border p-4 text-sm">
+            <div className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm">
               <p className="font-medium">
                 {t(
                   "pages.agent.tools.browser.no_browser_title",
@@ -513,8 +512,7 @@ export function BrowserTab() {
                     "Download browser engine",
                   )}
                 </Button>
-                {(installQuery.data?.running ||
-                  installMutation.isPending) && (
+                {(installQuery.data?.running || installMutation.isPending) && (
                   <span className="text-muted-foreground text-xs">
                     {installQuery.data?.last_line ||
                       t(
@@ -529,7 +527,7 @@ export function BrowserTab() {
                   </span>
                 )}
                 {installQuery.data?.done && !installQuery.data.error && (
-                  <span className="text-emerald-600 text-xs">
+                  <span className="text-xs text-emerald-600">
                     {t(
                       "pages.agent.tools.browser.download_done",
                       "Browser engine installed.",

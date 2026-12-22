@@ -418,8 +418,8 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string) *ToolResult
 	// longer be found, and Wait blocked until they closed the output.
 	cmd.Cancel = func() error { return terminateProcessTree(cmd) }
 
-	var stdout = newBoundedBuffer(maxForegroundOutputBytes)
-	var stderr = newBoundedBuffer(maxForegroundOutputBytes)
+	stdout := newBoundedBuffer(maxForegroundOutputBytes)
+	stderr := newBoundedBuffer(maxForegroundOutputBytes)
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 

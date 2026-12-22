@@ -11,16 +11,16 @@ import { toast } from "sonner"
 
 import {
   AgentApiError,
-  agentModelPrimary,
-  importAgentProfile,
-  inspectAgentProfile,
-  toAgentConfig,
-  uploadAgentAvatar,
   type AgentConfig,
   type AgentDefaults,
   type AgentView,
   type ProfilePreview,
   type ProfileUpload,
+  agentModelPrimary,
+  importAgentProfile,
+  inspectAgentProfile,
+  toAgentConfig,
+  uploadAgentAvatar,
 } from "@/api/agents"
 import { getModels } from "@/api/models"
 import { getSkills } from "@/api/skills"
@@ -33,9 +33,9 @@ import {
   AgentWorkspaceField,
 } from "@/components/agent/agents/agent-form-fields"
 import {
+  LOCKED_AGENT_SKILL,
   defaultImportToolSelection,
   defaultSkillSelection,
-  LOCKED_AGENT_SKILL,
   selectedRiskyTools,
 } from "@/components/agent/agents/agent-form-utils"
 import { suggestAgentWorkspace } from "@/components/agent/agents/use-agents-page"
@@ -106,14 +106,19 @@ export function ProfileImportDialog({
     enabled: open,
   })
   const models = modelsQuery.data?.models ?? []
-  const skills = useMemo(() => skillsQuery.data?.skills ?? [], [skillsQuery.data])
+  const skills = useMemo(
+    () => skillsQuery.data?.skills ?? [],
+    [skillsQuery.data],
+  )
   const toolsQuery = useQuery({
     queryKey: ["tools", "import-picker"],
     queryFn: getTools,
   })
   const enabledTools = useMemo(
     () =>
-      (toolsQuery.data?.tools ?? []).filter((tool) => tool.status === "enabled"),
+      (toolsQuery.data?.tools ?? []).filter(
+        (tool) => tool.status === "enabled",
+      ),
     [toolsQuery.data],
   )
   const [selectedTools, setSelectedTools] = useState<string[] | undefined>(
@@ -248,8 +253,12 @@ export function ProfileImportDialog({
         : {
             id: result.suggested_id,
             name: result.identity.name ?? "",
-            workspace: suggestAgentWorkspace(defaults.workspace, result.suggested_id),
-            skills: skills.length > 0 ? defaultSkillSelection(skills) : undefined,
+            workspace: suggestAgentWorkspace(
+              defaults.workspace,
+              result.suggested_id,
+            ),
+            skills:
+              skills.length > 0 ? defaultSkillSelection(skills) : undefined,
           }
       setForm(base)
       setWorkspaceTouched(false)
@@ -278,8 +287,9 @@ export function ProfileImportDialog({
     if (!files || files.length === 0) return
     const list = Array.from(files)
     const root =
-      (list[0] as File & { webkitRelativePath?: string }).webkitRelativePath
-        ?.split("/")[0] || t("agents.importFolder")
+      (
+        list[0] as File & { webkitRelativePath?: string }
+      ).webkitRelativePath?.split("/")[0] || t("agents.importFolder")
     void runPreview({ files: list }, `${root} (${list.length})`)
   }
 
@@ -354,7 +364,9 @@ export function ProfileImportDialog({
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="border-border/60 hover:bg-muted/40 flex cursor-pointer flex-col items-center gap-2 rounded-xl border border-dashed p-4 text-center">
               <IconFileZip className="text-muted-foreground size-7" />
-              <span className="text-sm font-medium">{t("agents.importChooseZip")}</span>
+              <span className="text-sm font-medium">
+                {t("agents.importChooseZip")}
+              </span>
               <span className="text-muted-foreground text-xs">
                 {t("agents.importZipHint")}
               </span>
@@ -420,11 +432,15 @@ export function ProfileImportDialog({
                       <span className="font-mono">{preview.root || "."}</span>
                     </p>
                     <p className="text-muted-foreground text-xs">
-                      {t("agents.importFilesFound", { count: preview.files.length })}
+                      {t("agents.importFilesFound", {
+                        count: preview.files.length,
+                      })}
                     </p>
                   </div>
                   {preview.combined && (
-                    <Badge variant="outline">{t("agents.importCombinedBadge")}</Badge>
+                    <Badge variant="outline">
+                      {t("agents.importCombinedBadge")}
+                    </Badge>
                   )}
                 </div>
 
@@ -454,13 +470,17 @@ export function ProfileImportDialog({
                 {preview.ignored_count > 0 && (
                   <details className="mt-3">
                     <summary className="text-muted-foreground cursor-pointer text-xs">
-                      {t("agents.importIgnored", { count: preview.ignored_count })}
+                      {t("agents.importIgnored", {
+                        count: preview.ignored_count,
+                      })}
                     </summary>
                     <ul className="text-muted-foreground mt-1 flex flex-col gap-0.5 font-mono text-[11px]">
                       {preview.ignored.map((item) => (
                         <li key={item}>{item}</li>
                       ))}
-                      {preview.ignored_count > preview.ignored.length && <li>…</li>}
+                      {preview.ignored_count > preview.ignored.length && (
+                        <li>…</li>
+                      )}
                     </ul>
                   </details>
                 )}
@@ -479,7 +499,9 @@ export function ProfileImportDialog({
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="grid gap-2">
-                    <Label htmlFor="import-agent-id">{t("agents.importId")}</Label>
+                    <Label htmlFor="import-agent-id">
+                      {t("agents.importId")}
+                    </Label>
                     <Input
                       id="import-agent-id"
                       value={form.id}
@@ -490,7 +512,9 @@ export function ProfileImportDialog({
                     />
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor="import-agent-name">{t("agents.name")}</Label>
+                    <Label htmlFor="import-agent-name">
+                      {t("agents.name")}
+                    </Label>
                     <Input
                       id="import-agent-name"
                       value={form.name ?? ""}
@@ -601,7 +625,9 @@ export function ProfileImportDialog({
                           <input
                             type="checkbox"
                             className="mt-1 size-4 accent-violet-500"
-                            checked={selectedTools?.includes(tool.name) ?? false}
+                            checked={
+                              selectedTools?.includes(tool.name) ?? false
+                            }
                             onChange={(event) => {
                               const checked = event.target.checked
                               setToolsTouched(true)
@@ -664,7 +690,9 @@ export function ProfileImportDialog({
                   disabled={importing}
                 />
                 <span>
-                  <span className="font-medium">{t("agents.importOverwrite")}</span>
+                  <span className="font-medium">
+                    {t("agents.importOverwrite")}
+                  </span>
                   <span className="text-muted-foreground block text-xs">
                     {t("agents.importOverwriteHint")}
                   </span>
@@ -690,7 +718,9 @@ export function ProfileImportDialog({
             className="gap-1.5"
           >
             <IconUpload className="size-4" />
-            {importing ? t("agents.importImporting") : t("agents.importConfirm")}
+            {importing
+              ? t("agents.importImporting")
+              : t("agents.importConfirm")}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -1,6 +1,6 @@
 import { IconChevronRight, IconLoader2 } from "@tabler/icons-react"
-import { Link } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
 
 import {
@@ -84,7 +84,7 @@ export function ChannelsOverview() {
                   key={`${channel.name}-${channel.variant ?? ""}`}
                   to="/channels/$name"
                   params={{ name: channel.name }}
-                  className="hover:bg-muted/40 flex items-center gap-3 rounded-lg border border-border/60 px-3 py-2 transition-colors"
+                  className="hover:bg-muted/40 border-border/60 flex items-center gap-3 rounded-lg border px-3 py-2 transition-colors"
                 >
                   <span
                     className={`h-2 w-2 shrink-0 rounded-full ${enabled ? "bg-green-500" : "bg-muted-foreground/25"}`}

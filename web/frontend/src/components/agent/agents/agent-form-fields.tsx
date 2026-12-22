@@ -59,7 +59,9 @@ export function AgentWorkspaceField({
       </p>
       {!value?.trim() && agentId.trim() && (
         <p className="text-muted-foreground text-xs">
-          {t("agents.workspaceEffective", { path: effective || defaultsWorkspace })}
+          {t("agents.workspaceEffective", {
+            path: effective || defaultsWorkspace,
+          })}
         </p>
       )}
     </div>
@@ -223,9 +225,13 @@ export function AgentSkillsField({
       )}
       <div className="border-border/60 max-h-44 overflow-y-auto rounded-xl border p-3">
         {loading ? (
-          <p className="text-muted-foreground text-xs">{t("agents.skillsLoading")}</p>
+          <p className="text-muted-foreground text-xs">
+            {t("agents.skillsLoading")}
+          </p>
         ) : visibleSkills.length === 0 && selectedNotListed.length === 0 ? (
-          <p className="text-muted-foreground text-xs">{t("agents.skillsEmpty")}</p>
+          <p className="text-muted-foreground text-xs">
+            {t("agents.skillsEmpty")}
+          </p>
         ) : (
           <ul className="flex flex-col gap-2">
             {visibleSkills.map((skill) => {
@@ -329,7 +335,9 @@ export function AgentSubagentsField({
     <div className="flex flex-col gap-4">
       <label className="flex items-center justify-between gap-3 rounded-xl border p-3">
         <span className="flex flex-col">
-          <span className="text-sm font-medium">{t("agents.subagentsEnabled")}</span>
+          <span className="text-sm font-medium">
+            {t("agents.subagentsEnabled")}
+          </span>
           <span className="text-muted-foreground text-xs">
             {t("agents.subagentsEnabledHint")}
           </span>
@@ -359,7 +367,10 @@ export function AgentSubagentsField({
           {!allowAll && (
             <div className="flex flex-wrap gap-3">
               {otherAgents.map((agent) => (
-                <label key={agent.id} className="flex items-center gap-2 text-sm">
+                <label
+                  key={agent.id}
+                  className="flex items-center gap-2 text-sm"
+                >
                   <input
                     type="checkbox"
                     className="accent-primary size-4"
@@ -458,7 +469,9 @@ export function AgentAvatarPicker({
           </Button>
         )}
       </div>
-      <p className="text-muted-foreground text-xs">{t("agents.avatarImageHelp")}</p>
+      <p className="text-muted-foreground text-xs">
+        {t("agents.avatarImageHelp")}
+      </p>
     </div>
   )
 }

@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react"
 
-import { agentAvatarUrl, type AgentAvatar as AgentAvatarData } from "@/api/agents"
+import {
+  type AgentAvatar as AgentAvatarData,
+  agentAvatarUrl,
+} from "@/api/agents"
 import { cn } from "@/lib/utils"
 
 type AvatarSize = "sm" | "md" | "lg"
@@ -55,7 +58,9 @@ export function AgentAvatar({
   size = "sm",
   className,
 }: AgentAvatarProps) {
-  const [failedVersion, setFailedVersion] = useState<number | undefined>(undefined)
+  const [failedVersion, setFailedVersion] = useState<number | undefined>(
+    undefined,
+  )
 
   useEffect(() => {
     setFailedVersion(undefined)

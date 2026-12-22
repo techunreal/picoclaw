@@ -1158,10 +1158,7 @@ export function ModelsPage() {
         onUpdated={(referenceRename) => {
           if (referenceRename) {
             pendingReferenceRenames.current.push(referenceRename)
-            if (
-              referenceRename.agents &&
-              referenceRename.agents.length > 0
-            ) {
+            if (referenceRename.agents && referenceRename.agents.length > 0) {
               toast.warning(
                 t("models.referenceAgentsRename", {
                   count: referenceRename.agents.length,

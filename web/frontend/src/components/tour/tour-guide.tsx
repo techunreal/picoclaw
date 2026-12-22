@@ -254,7 +254,7 @@ export function TourGuide() {
       <div
         ref={popoverRef}
         className={cn(
-          "bg-background fixed z-[102] w-80 max-h-[calc(100vh-1rem)] overflow-y-auto rounded-xl border p-4 shadow-2xl",
+          "bg-background fixed z-[102] max-h-[calc(100vh-1rem)] w-80 overflow-y-auto rounded-xl border p-4 shadow-2xl",
           isCentered && "max-w-md",
         )}
         style={{

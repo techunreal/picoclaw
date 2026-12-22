@@ -1,8 +1,8 @@
 import {
   IconDownload,
   IconLoader2,
-  IconPlus,
   IconPlugConnected,
+  IconPlus,
   IconTrash,
 } from "@tabler/icons-react"
 import { useCallback, useEffect, useRef, useState } from "react"
@@ -46,7 +46,10 @@ import {
   getSubmittedAPIBase,
   normalizeApiBase,
 } from "./model-provider-form-shared"
-import { isModelStreamingEnabled, modelStreamingPayload } from "./model-streaming"
+import {
+  isModelStreamingEnabled,
+  modelStreamingPayload,
+} from "./model-streaming"
 import { type FieldValidation, validateModelField } from "./model-validation"
 import { ProviderCombobox } from "./provider-combobox"
 import {
@@ -361,9 +364,7 @@ export function EditModelSheet({
   // Unknown provider IDs are valid OpenAI-compatible endpoints as long as an
   // explicit API base is configured (matches the backend rule).
   const isCustomUnknownProvider =
-    Boolean(canonicalProvider) &&
-    !providerDef &&
-    form.apiBase.trim() !== ""
+    Boolean(canonicalProvider) && !providerDef && form.apiBase.trim() !== ""
   const commonModels = providerDef?.commonModels || []
   const authMethodLocked = isProviderAuthMethodLocked(
     form.provider,
@@ -444,9 +445,7 @@ export function EditModelSheet({
     try {
       const modelId = form.modelId.trim()
       const provider = canonicalProvider
-      const pendingAPIKeys = newAPIKeys
-        .map((key) => key.trim())
-        .filter(Boolean)
+      const pendingAPIKeys = newAPIKeys.map((key) => key.trim()).filter(Boolean)
       const response = await updateModelByName(model.model_name, {
         model_name: trimmedModelName,
         provider: provider,
@@ -462,7 +461,9 @@ export function EditModelSheet({
         workspace: form.workspace.trim() || undefined,
         rpm: form.rpm ? Number(form.rpm) : undefined,
         max_tokens_field: form.maxTokensField.trim() || undefined,
-        context_window: form.contextWindow.trim() ? Number(form.contextWindow) : undefined,
+        context_window: form.contextWindow.trim()
+          ? Number(form.contextWindow)
+          : undefined,
         max_tokens: form.maxTokens.trim() ? Number(form.maxTokens) : 0,
         request_timeout: form.requestTimeout
           ? Number(form.requestTimeout)
@@ -485,7 +486,8 @@ export function EditModelSheet({
         t,
         t("models.edit.saveSuccess"),
         trimmedModelName,
-        response?.restart_required === true || gateway?.restartRequired === true,
+        response?.restart_required === true ||
+          gateway?.restartRequired === true,
       )
       onSaved()
       onClose()
@@ -726,9 +728,7 @@ export function EditModelSheet({
                       variant="outline"
                       size="sm"
                       className="h-7 text-xs"
-                      onClick={() =>
-                        setNewAPIKeys((prev) => [...prev, ""])
-                      }
+                      onClick={() => setNewAPIKeys((prev) => [...prev, ""])}
                     >
                       <IconPlus className="size-3" />
                       {t("models.field.addAPIKey")}

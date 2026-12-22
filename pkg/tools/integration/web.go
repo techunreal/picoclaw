@@ -19,9 +19,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	xhtml "golang.org/x/net/html"
-
 	kagiopenapi "github.com/kagisearch/kagi-openapi-golang"
+	xhtml "golang.org/x/net/html"
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"

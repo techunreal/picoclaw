@@ -13,7 +13,10 @@ import { useTranslation } from "react-i18next"
 import type { CronJob } from "@/api/cron"
 import { CronJobDialog } from "@/components/automation/cron-job-dialog"
 import { describeSchedule, formatRunTime } from "@/components/automation/format"
-import { cronErrorMessage, useCronPage } from "@/components/automation/use-cron-page"
+import {
+  cronErrorMessage,
+  useCronPage,
+} from "@/components/automation/use-cron-page"
 import { PageHeader } from "@/components/page-header"
 import {
   AlertDialog,
@@ -95,7 +98,12 @@ export function CronPage() {
             className={`size-4 ${listQuery.isFetching ? "animate-spin" : ""}`}
           />
         </Button>
-        <Button type="button" size="sm" className="gap-1.5" onClick={openCreate}>
+        <Button
+          type="button"
+          size="sm"
+          className="gap-1.5"
+          onClick={openCreate}
+        >
           <IconPlus className="size-4" />
           {t("cron.newTask")}
         </Button>
@@ -132,7 +140,12 @@ export function CronPage() {
                   {t("cron.emptyDescription")}
                 </p>
               </div>
-              <Button type="button" size="sm" className="gap-1.5" onClick={openCreate}>
+              <Button
+                type="button"
+                size="sm"
+                className="gap-1.5"
+                onClick={openCreate}
+              >
                 <IconPlus className="size-4" />
                 {t("cron.newTask")}
               </Button>
@@ -152,7 +165,9 @@ export function CronPage() {
                     </h3>
                     {jobStatusBadge(job, t)}
                     {isCommandJob(job) && (
-                      <Badge variant="outline">{t("cron.status.command")}</Badge>
+                      <Badge variant="outline">
+                        {t("cron.status.command")}
+                      </Badge>
                     )}
                   </div>
                   <p className="text-muted-foreground mt-1 text-sm">
@@ -216,8 +231,7 @@ export function CronPage() {
                     : t("cron.status.disabled")}
                 </span>
                 <span>
-                  {t("cron.lastRun")}:{" "}
-                  {formatRunTime(job.state.lastRunAtMs, t)}
+                  {t("cron.lastRun")}: {formatRunTime(job.state.lastRunAtMs, t)}
                 </span>
                 <span>
                   {t("cron.updated")}:{" "}
@@ -226,7 +240,7 @@ export function CronPage() {
               </div>
 
               {job.state.lastStatus === "error" && job.state.lastError && (
-                <p className="text-destructive wrap-break-word text-xs">
+                <p className="text-destructive text-xs wrap-break-word">
                   {job.state.lastError}
                 </p>
               )}

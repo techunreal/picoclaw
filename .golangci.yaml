@@ -64,4 +64,13 @@ issues:
 
 formatters:
   enable:
+    - gci
     - gofmt
+    - gofumpt
+  settings:
+    gci:
+      sections:
+        - standard
+        - default
+        - localmodule
+      custom-order: true

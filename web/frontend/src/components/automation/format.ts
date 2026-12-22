@@ -5,10 +5,7 @@ import type { CronSchedule } from "@/api/cron"
 
 const SIMPLE_DAILY_CRON = /^(\d{1,2})\s+(\d{1,2})\s+\*\s+\*\s+\*$/
 
-export function describeSchedule(
-  schedule: CronSchedule,
-  t: TFunction,
-): string {
+export function describeSchedule(schedule: CronSchedule, t: TFunction): string {
   switch (schedule.kind) {
     case "at":
       return schedule.atMs
@@ -43,10 +40,7 @@ export function describeSchedule(
   }
 }
 
-export function formatRunTime(
-  value: number | undefined,
-  t: TFunction,
-): string {
+export function formatRunTime(value: number | undefined, t: TFunction): string {
   if (!value) {
     return t("cron.never")
   }

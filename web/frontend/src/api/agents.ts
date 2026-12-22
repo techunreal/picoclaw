@@ -7,9 +7,7 @@ export interface AgentModelConfig {
 
 export type AgentModelValue = string | AgentModelConfig
 
-export function agentModelPrimary(
-  value?: AgentModelValue | null,
-): string {
+export function agentModelPrimary(value?: AgentModelValue | null): string {
   if (!value) return ""
   if (typeof value === "string") return value.trim()
   return value.primary?.trim() || ""
@@ -147,7 +145,12 @@ export class AgentApiError extends Error {
   status: number
   errors: string[]
 
-  constructor(code: string, message: string, status: number, errors: string[] = []) {
+  constructor(
+    code: string,
+    message: string,
+    status: number,
+    errors: string[] = [],
+  ) {
     super(message)
     this.name = "AgentApiError"
     this.code = code
@@ -175,7 +178,9 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
         message = body.error
       }
       if (Array.isArray(body.errors)) {
-        errors = body.errors.filter((err): err is string => typeof err === "string")
+        errors = body.errors.filter(
+          (err): err is string => typeof err === "string",
+        )
       }
     } catch {
       // Keep the generic message.
@@ -215,7 +220,8 @@ export function setAgentModel(
   )
 }
 
-export function updateAgentOrder(ids: string[]): Promise<{ status: string }> {  return request<{ status: string }>("/api/agents/order", {
+export function updateAgentOrder(ids: string[]): Promise<{ status: string }> {
+  return request<{ status: string }>("/api/agents/order", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ids }),
@@ -262,13 +268,14 @@ export function uploadAgentAvatar(
   )
 }
 
-export function deleteAgentAvatar(agentId: string): Promise<{ status: string }> {
+export function deleteAgentAvatar(
+  agentId: string,
+): Promise<{ status: string }> {
   return request<{ status: string }>(
     `/api/agents/${encodeURIComponent(agentId)}/avatar`,
     { method: "DELETE" },
   )
 }
-
 
 export interface DeleteAgentResponse {
   status: string
@@ -341,7 +348,9 @@ function buildProfileFormData(upload: ProfileUpload): FormData {
   return body
 }
 
-export function inspectAgentProfile(upload: ProfileUpload): Promise<ProfilePreview> {
+export function inspectAgentProfile(
+  upload: ProfileUpload,
+): Promise<ProfilePreview> {
   return request<ProfilePreview>("/api/agents/import/inspect", {
     method: "POST",
     body: buildProfileFormData(upload),

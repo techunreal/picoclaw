@@ -1173,7 +1173,9 @@ export function RuntimeSection({ form, onFieldChange }: RuntimeSectionProps) {
               type="number"
               min={1}
               value={form.heartbeatInterval}
-              onChange={(e) => onFieldChange("heartbeatInterval", e.target.value)}
+              onChange={(e) =>
+                onFieldChange("heartbeatInterval", e.target.value)
+              }
             />
           </Field>
           <SwitchCardField

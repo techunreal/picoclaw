@@ -17,7 +17,6 @@ import {
   setLauncherConfig as updateLauncherConfig,
 } from "@/api/system"
 import { ConfigChangeNotice } from "@/components/config-change-notice"
-import { FirewallCard } from "@/components/config/firewall-card"
 import {
   AgentDefaultsSection,
   ChatDisplaySection,
@@ -29,6 +28,7 @@ import {
   MCPSection,
   RuntimeSection,
 } from "@/components/config/config-sections"
+import { FirewallCard } from "@/components/config/firewall-card"
 import {
   type CoreConfigForm,
   EMPTY_FORM,

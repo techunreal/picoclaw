@@ -1,16 +1,16 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useEffect, useMemo, useState, type FormEvent } from "react"
+import { type FormEvent, useEffect, useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
 import {
-  agentModelPrimary,
-  deleteAgentAvatar,
-  uploadAgentAvatar,
   type AgentAvatar as AgentAvatarData,
   type AgentConfig,
   type AgentDefaults,
   type AgentView,
+  agentModelPrimary,
+  deleteAgentAvatar,
+  uploadAgentAvatar,
 } from "@/api/agents"
 import { getModels } from "@/api/models"
 import { getSkills } from "@/api/skills"
@@ -110,7 +110,10 @@ export function AgentEditDialog({
   })
 
   const models = modelsQuery.data?.models ?? []
-  const skills = useMemo(() => skillsQuery.data?.skills ?? [], [skillsQuery.data])
+  const skills = useMemo(
+    () => skillsQuery.data?.skills ?? [],
+    [skillsQuery.data],
+  )
   const selectedSkills = form.skills ?? []
 
   useEffect(() => {
@@ -275,7 +278,9 @@ export function AgentEditDialog({
               previewUrl={pendingAvatar?.previewUrl}
               disabled={busy || avatarBusy}
               canRemove={
-                mode === "edit" ? Boolean(form.avatar?.image) : Boolean(pendingAvatar)
+                mode === "edit"
+                  ? Boolean(form.avatar?.image)
+                  : Boolean(pendingAvatar)
               }
               onSelectFile={(file) => void handleAvatarFile(file)}
               onRemove={() => void handleAvatarRemove()}
@@ -283,7 +288,9 @@ export function AgentEditDialog({
 
             <label className="flex items-center justify-between gap-3 rounded-xl border p-3">
               <span className="flex flex-col">
-                <span className="text-sm font-medium">{t("agents.makeDefault")}</span>
+                <span className="text-sm font-medium">
+                  {t("agents.makeDefault")}
+                </span>
                 <span className="text-muted-foreground text-xs">
                   {t("agents.makeDefaultHint")}
                 </span>

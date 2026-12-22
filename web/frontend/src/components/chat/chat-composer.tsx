@@ -252,7 +252,7 @@ export function ChatComposer({
         {hasInput && (
           <div
             className={cn(
-              "border-border/50 bg-muted/55 text-muted-foreground mt-1.5 inline-flex items-center rounded-md border px-3 py-1 text-[11px] shadow-sm transition-all duration-200 dark:bg-muted/45",
+              "border-border/50 bg-muted/55 text-muted-foreground dark:bg-muted/45 mt-1.5 inline-flex items-center rounded-md border px-3 py-1 text-[11px] shadow-sm transition-all duration-200",
             )}
           >
             {t("chat.composeHint")}

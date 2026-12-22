@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next"
 
 import { getAgents } from "@/api/agents"
 import { PageHeader } from "@/components/page-header"
-import { Badge } from "@/components/ui/badge"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -15,6 +14,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { Badge } from "@/components/ui/badge"
 
 import { FileEditor } from "./file-editor"
 import { FileList } from "./file-list"

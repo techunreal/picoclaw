@@ -10,7 +10,7 @@ func TestModelRestartRequired(t *testing.T) {
 	cfg := &config.Config{
 		Agents: config.AgentsConfig{
 			Defaults: config.AgentDefaults{
-				ModelName:     "local",
+				ModelName:      "local",
 				ModelFallbacks: []string{"backup"},
 			},
 			List: []config.AgentConfig{

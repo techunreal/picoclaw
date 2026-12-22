@@ -13,35 +13,35 @@ import {
   IconEye,
   IconKey,
   IconListDetails,
+  IconLoader2,
   IconMessageCircle,
   IconNotebook,
   IconPencil,
   IconPin,
-  IconLoader2,
   IconSettings,
   IconSparkles,
   IconTools,
   IconTrash,
   IconUsers,
 } from "@tabler/icons-react"
-import { Link, useNavigate, useRouterState } from "@tanstack/react-router"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router"
 import { useAtomValue, useSetAtom } from "jotai"
 import * as React from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
 import {
+  type AgentAvatar as AgentAvatarData,
   getAgents,
   updateAgentOrder,
   updateHiddenAgents,
-  type AgentAvatar as AgentAvatarData,
 } from "@/api/agents"
 import {
+  type SessionSummary,
   deleteSession,
   getSessions,
   updateSession,
-  type SessionSummary,
 } from "@/api/sessions"
 import { AgentAvatar } from "@/components/agent-avatar"
 import {
@@ -84,8 +84,12 @@ import {
   SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar"
-import { chatAtom, pendingAgentChatAtom, pendingSessionAtom } from "@/store/chat"
 import { newChatSession } from "@/features/chat/controller"
+import {
+  chatAtom,
+  pendingAgentChatAtom,
+  pendingSessionAtom,
+} from "@/store/chat"
 
 interface NavItem {
   title: string
@@ -359,9 +363,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       .filter((agent) => !hiddenAgents.includes(agent.id))
       .map((agent) => ({
         id: agent.id,
-        label:
-          agent.name?.trim() ||
-          (agent.id === "main" ? "Pico" : agent.id),
+        label: agent.name?.trim() || (agent.id === "main" ? "Pico" : agent.id),
         isDefault: agent.default === true,
         avatar: agent.avatar,
       }))
@@ -384,8 +386,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         const agent = allAgents.find((item) => item.id === id)
         return {
           id,
-          label:
-            agent?.name?.trim() || (id === "main" ? "Pico" : id),
+          label: agent?.name?.trim() || (id === "main" ? "Pico" : id),
           avatar: agent?.avatar,
         }
       }),
@@ -502,7 +503,10 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
               </SidebarMenu>
             </SidebarGroup>
 
-            <div className="border-border/40 mx-3 my-2 border-t" data-tour="agent-group" />
+            <div
+              className="border-border/40 mx-3 my-2 border-t"
+              data-tour="agent-group"
+            />
 
             <div className="flex min-h-0 flex-1 flex-col">
               <SidebarGroup className="px-2 py-0">
@@ -581,7 +585,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                                 agentId={agent.id}
                                 avatar={agent.avatar}
                                 name={agent.label}
-                                fallback={agent.id === "main" ? "🦞" : undefined}
+                                fallback={
+                                  agent.id === "main" ? "🦞" : undefined
+                                }
                                 size="sm"
                               />
                               <span className="truncate">{agent.label}</span>
@@ -598,7 +604,10 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                                   <IconDots className="size-4" />
                                 </button>
                               </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end" className="min-w-44">
+                              <DropdownMenuContent
+                                align="end"
+                                className="min-w-44"
+                              >
                                 <DropdownMenuItem
                                   onSelect={() => startAgentChat(agent.id)}
                                   className="gap-2"
@@ -610,7 +619,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                                   <>
                                     <DropdownMenuItem
                                       disabled={agentIndex <= 0}
-                                      onSelect={() => void moveAgent(agent.id, -1)}
+                                      onSelect={() =>
+                                        void moveAgent(agent.id, -1)
+                                      }
                                       className="gap-2"
                                     >
                                       <IconArrowUp className="size-4" />
@@ -621,7 +632,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                                         agentIndex < 0 ||
                                         agentIndex >= allAgents.length - 1
                                       }
-                                      onSelect={() => void moveAgent(agent.id, 1)}
+                                      onSelect={() =>
+                                        void moveAgent(agent.id, 1)
+                                      }
                                       className="gap-2"
                                     >
                                       <IconArrowDown className="size-4" />
@@ -651,8 +664,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                                 const active =
                                   session.id === chatState.activeSessionId
                                 const title =
-                                  session.title.trim() ||
-                                  t("chat.untitledChat")
+                                  session.title.trim() || t("chat.untitledChat")
                                 return (
                                   <div
                                     key={session.id}
@@ -687,9 +699,14 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                                           <IconDots className="size-3.5" />
                                         </button>
                                       </DropdownMenuTrigger>
-                                      <DropdownMenuContent align="end" className="min-w-40">
+                                      <DropdownMenuContent
+                                        align="end"
+                                        className="min-w-40"
+                                      >
                                         <DropdownMenuItem
-                                          onSelect={() => void toggleSessionPin(session)}
+                                          onSelect={() =>
+                                            void toggleSessionPin(session)
+                                          }
                                           className="gap-2"
                                         >
                                           <IconPin className="size-4" />
@@ -706,7 +723,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                                         </DropdownMenuItem>
                                         <DropdownMenuSeparator />
                                         <DropdownMenuItem
-                                          onSelect={() => setDeleteTarget(session)}
+                                          onSelect={() =>
+                                            setDeleteTarget(session)
+                                          }
                                           className="text-destructive gap-2"
                                         >
                                           <IconTrash className="size-4" />

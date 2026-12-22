@@ -91,9 +91,7 @@ export async function inspectBackup(file: File): Promise<BackupInspection> {
   return (await res.json()) as BackupInspection
 }
 
-export async function restoreBackup(
-  id: string,
-): Promise<BackupRestoreResult> {
+export async function restoreBackup(id: string): Promise<BackupRestoreResult> {
   const res = await launcherFetch("/api/backup/restore", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

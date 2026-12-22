@@ -19,7 +19,10 @@ function formatNumber(value: number): string {
   return new Intl.NumberFormat().format(value)
 }
 
-function formatCost(value: number | null | undefined, currency?: string): string {
+function formatCost(
+  value: number | null | undefined,
+  currency?: string,
+): string {
   if (value == null || !Number.isFinite(value)) return "—"
   const code = (currency || "USD").toUpperCase()
   try {
@@ -66,7 +69,9 @@ function ModelRow({ model }: { model: UsageModelSummary }) {
   return (
     <tr className="border-border/50 border-b last:border-0">
       <td className="py-2 pr-3 font-mono text-xs">{model.model}</td>
-      <td className="px-3 py-2 text-right text-sm">{formatNumber(model.llm_calls)}</td>
+      <td className="px-3 py-2 text-right text-sm">
+        {formatNumber(model.llm_calls)}
+      </td>
       <td className="px-3 py-2 text-right text-sm">
         {formatNumber(model.input_tokens)}
       </td>
@@ -157,7 +162,9 @@ export function UsagePage() {
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8 md:px-8">
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-4">
-          <p className="text-muted-foreground text-sm">{t("usage.description")}</p>
+          <p className="text-muted-foreground text-sm">
+            {t("usage.description")}
+          </p>
 
           {error && (
             <div className="border-destructive/30 bg-destructive/5 text-destructive flex items-start gap-2 rounded-xl border p-4 text-sm">
@@ -226,12 +233,16 @@ export function UsagePage() {
               </p>
 
               <section className="bg-card flex flex-col gap-3 rounded-2xl border p-4 shadow-xs">
-                <h2 className="text-sm font-semibold">{t("usage.modelsTitle")}</h2>
+                <h2 className="text-sm font-semibold">
+                  {t("usage.modelsTitle")}
+                </h2>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="text-muted-foreground border-border/60 border-b text-left text-xs uppercase">
-                        <th className="py-2 pr-3 font-medium">{t("usage.model")}</th>
+                        <th className="py-2 pr-3 font-medium">
+                          {t("usage.model")}
+                        </th>
                         <th className="px-3 py-2 text-right font-medium">
                           {t("usage.callsLabel")}
                         </th>
@@ -260,7 +271,9 @@ export function UsagePage() {
 
               <section className="bg-card flex flex-col gap-3 rounded-2xl border p-4 shadow-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-sm font-semibold">{t("usage.sessionsTitle")}</h2>
+                  <h2 className="text-sm font-semibold">
+                    {t("usage.sessionsTitle")}
+                  </h2>
                   <Badge variant="outline">
                     {t("usage.sessionCount", { count: data.sessions.length })}
                   </Badge>
@@ -269,7 +282,9 @@ export function UsagePage() {
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="text-muted-foreground border-border/60 border-b text-left text-xs uppercase">
-                        <th className="py-2 pr-3 font-medium">{t("usage.session")}</th>
+                        <th className="py-2 pr-3 font-medium">
+                          {t("usage.session")}
+                        </th>
                         <th className="px-3 py-2 text-right font-medium">
                           {t("usage.callsLabel")}
                         </th>
@@ -289,7 +304,10 @@ export function UsagePage() {
                     </thead>
                     <tbody>
                       {data.sessions.map((session) => (
-                        <SessionRow key={session.session_key} session={session} />
+                        <SessionRow
+                          key={session.session_key}
+                          session={session}
+                        />
                       ))}
                     </tbody>
                   </table>

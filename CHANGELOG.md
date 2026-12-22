@@ -14,6 +14,11 @@ with the first batch that was built locally before tagging.
   and the UI tests. The tool versions are fixed. golangci-lint moved to 2.16.0,
   which can read Go 1.27, and only keeps the rules that find mistakes.
 
+### Changed
+- Every text file uses LF line endings on all systems, and the files that did not
+  match the formatters were formatted once. Nothing else changed: the built Web UI
+  is the same line by line, apart from the order of CSS class names.
+
 ## [0.1.64.2] - 2026-12-22
 
 ### Changed

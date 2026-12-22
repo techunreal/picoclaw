@@ -43,7 +43,11 @@ export function RoutingRuleDialog({
   const [chat, setChat] = useState(rule.when.chat ?? "")
   const [sender, setSender] = useState(rule.when.sender ?? "")
   const [mentioned, setMentioned] = useState<MentionChoice>(
-    rule.when.mentioned === true ? "yes" : rule.when.mentioned === false ? "no" : "any",
+    rule.when.mentioned === true
+      ? "yes"
+      : rule.when.mentioned === false
+        ? "no"
+        : "any",
   )
   const [localError, setLocalError] = useState<string | null>(null)
 
@@ -56,7 +60,11 @@ export function RoutingRuleDialog({
     setChat(rule.when.chat ?? "")
     setSender(rule.when.sender ?? "")
     setMentioned(
-      rule.when.mentioned === true ? "yes" : rule.when.mentioned === false ? "no" : "any",
+      rule.when.mentioned === true
+        ? "yes"
+        : rule.when.mentioned === false
+          ? "no"
+          : "any",
     )
     setLocalError(null)
   }, [open, rule])
@@ -92,7 +100,8 @@ export function RoutingRuleDialog({
                 account: account.trim() || undefined,
                 chat: chat.trim() || undefined,
                 sender: sender.trim() || undefined,
-                mentioned: mentioned === "any" ? undefined : mentioned === "yes",
+                mentioned:
+                  mentioned === "any" ? undefined : mentioned === "yes",
               },
             })
           }}
@@ -128,7 +137,9 @@ export function RoutingRuleDialog({
           </div>
 
           <fieldset className="grid gap-3">
-            <legend className="text-sm font-semibold">{t("agents.ruleWhen")}</legend>
+            <legend className="text-sm font-semibold">
+              {t("agents.ruleWhen")}
+            </legend>
             <div className="grid gap-2 sm:grid-cols-2">
               <div className="grid gap-1.5">
                 <Label htmlFor="rule-channel">{t("agents.ruleChannel")}</Label>
@@ -184,11 +195,15 @@ export function RoutingRuleDialog({
               {t("agents.ruleChatHelp")}
             </p>
             <div className="grid gap-1.5">
-              <Label htmlFor="rule-mentioned">{t("agents.ruleMentioned")}</Label>
+              <Label htmlFor="rule-mentioned">
+                {t("agents.ruleMentioned")}
+              </Label>
               <select
                 id="rule-mentioned"
                 value={mentioned}
-                onChange={(event) => setMentioned(event.target.value as MentionChoice)}
+                onChange={(event) =>
+                  setMentioned(event.target.value as MentionChoice)
+                }
                 disabled={isSaving}
                 className="border-input bg-background h-9 rounded-md border px-3 text-sm shadow-xs"
               >

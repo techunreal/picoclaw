@@ -10,11 +10,15 @@ import {
   IconUpload,
   IconUsers,
 } from "@tabler/icons-react"
+import { Link } from "@tanstack/react-router"
 import { useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
-import { Link } from "@tanstack/react-router"
 
-import { agentModelPrimary, type AgentView, type DispatchRule } from "@/api/agents"
+import {
+  type AgentView,
+  type DispatchRule,
+  agentModelPrimary,
+} from "@/api/agents"
 import { AgentAvatar } from "@/components/agent-avatar"
 import { AgentEditDialog } from "@/components/agent/agents/agent-edit-dialog"
 import { ProfileImportDialog } from "@/components/agent/agents/profile-import-dialog"
@@ -119,7 +123,9 @@ export function AgentsPage() {
             size="md"
           />
           <span className="font-mono text-sm font-medium">{agent.id}</span>
-          {agent.default && <Badge variant="secondary">{t("agents.defaultBadge")}</Badge>}
+          {agent.default && (
+            <Badge variant="secondary">{t("agents.defaultBadge")}</Badge>
+          )}
           {agent.subagents?.enabled === false && (
             <Badge variant="outline">{t("agents.subagentsOffBadge")}</Badge>
           )}
@@ -188,7 +194,12 @@ export function AgentsPage() {
             <IconUpload className="size-4" />
             {t("agents.importProfile")}
           </Button>
-          <Button type="button" size="sm" className="gap-1.5" onClick={openCreate}>
+          <Button
+            type="button"
+            size="sm"
+            className="gap-1.5"
+            onClick={openCreate}
+          >
             <IconPlus className="size-4" />
             {t("agents.add")}
           </Button>
@@ -197,7 +208,9 @@ export function AgentsPage() {
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8 md:px-8">
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
-          <p className="text-muted-foreground text-sm">{t("agents.description")}</p>
+          <p className="text-muted-foreground text-sm">
+            {t("agents.description")}
+          </p>
 
           {listError && (
             <div className="border-destructive/30 bg-destructive/5 text-destructive flex items-start gap-2 rounded-xl border p-4 text-sm">
@@ -236,7 +249,12 @@ export function AgentsPage() {
                   })}
                 </p>
               </div>
-              <Button type="button" size="sm" className="gap-1.5" onClick={openCreate}>
+              <Button
+                type="button"
+                size="sm"
+                className="gap-1.5"
+                onClick={openCreate}
+              >
                 <IconPlus className="size-4" />
                 {t("agents.add")}
               </Button>
@@ -265,7 +283,9 @@ export function AgentsPage() {
                             {selectedAgent.id}
                           </h2>
                           {selectedAgent.default && (
-                            <Badge variant="secondary">{t("agents.defaultBadge")}</Badge>
+                            <Badge variant="secondary">
+                              {t("agents.defaultBadge")}
+                            </Badge>
                           )}
                         </div>
                         <p className="text-muted-foreground mt-1 text-sm">
@@ -309,7 +329,11 @@ export function AgentsPage() {
                           onClick={() => setDeleteTarget(selectedAgent)}
                           disabled={selectedAgent.default}
                           aria-label={t("agents.delete")}
-                          title={selectedAgent.default ? t("agents.defaultBadge") : t("agents.delete")}
+                          title={
+                            selectedAgent.default
+                              ? t("agents.defaultBadge")
+                              : t("agents.delete")
+                          }
                         >
                           <IconTrash className="size-4" />
                         </Button>
@@ -376,7 +400,8 @@ export function AgentsPage() {
                             {t("agents.skills")}
                           </dt>
                           <dd className="mt-1 text-sm">
-                            {selectedAgent.skills && selectedAgent.skills.length > 0
+                            {selectedAgent.skills &&
+                            selectedAgent.skills.length > 0
                               ? t("agents.skillCount", {
                                   count: selectedAgent.skills.length,
                                 })
@@ -392,7 +417,10 @@ export function AgentsPage() {
                               ? t("agents.subagentsOff")
                               : selectedAgent.subagents?.allow_agents?.length
                                 ? t("agents.allowedAgents", {
-                                    agents: selectedAgent.subagents.allow_agents.join(", "),
+                                    agents:
+                                      selectedAgent.subagents.allow_agents.join(
+                                        ", ",
+                                      ),
                                   })
                                 : t("agents.noDelegation")}
                           </dd>
@@ -438,10 +466,14 @@ export function AgentsPage() {
                             >
                               <div className="min-w-0">
                                 <p className="text-sm">
-                                  {describeRule(rule) || t("agents.ruleNoConditions")}
+                                  {describeRule(rule) ||
+                                    t("agents.ruleNoConditions")}
                                 </p>
                                 <p className="text-muted-foreground mt-0.5 text-xs">
-                                  → <span className="font-mono">{rule.agent}</span>
+                                  →{" "}
+                                  <span className="font-mono">
+                                    {rule.agent}
+                                  </span>
                                   {rule.name ? ` · ${rule.name}` : ""}
                                 </p>
                               </div>
@@ -465,7 +497,8 @@ export function AgentsPage() {
                                   className="h-8 w-8"
                                   onClick={() => moveRule(index, 1)}
                                   disabled={
-                                    index === dispatch.rules.length - 1 || isSaving
+                                    index === dispatch.rules.length - 1 ||
+                                    isSaving
                                   }
                                   aria-label={t("agents.moveDown")}
                                   title={t("agents.moveDown")}

@@ -275,7 +275,10 @@ export function useAgentsPage() {
     exportingId,
     importAgent,
     isImporting: importMutation.isPending,
-    isSaving: saveMutation.isPending || deleteMutation.isPending || importMutation.isPending,
+    isSaving:
+      saveMutation.isPending ||
+      deleteMutation.isPending ||
+      importMutation.isPending,
     saveError: saveMutation.error,
   }
 }

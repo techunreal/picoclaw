@@ -12,10 +12,7 @@ import {
 
 const listKey = ["subagents", "runs"] as const
 
-export function subagentErrorMessage(
-  error: unknown,
-  fallback: string,
-): string {
+export function subagentErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof SubagentApiError) {
     return error.message
   }

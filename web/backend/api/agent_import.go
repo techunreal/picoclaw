@@ -18,9 +18,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/routing"
-	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -552,8 +553,7 @@ func buildProfilePreview(files map[string][]byte) (*profilePreview, error) {
 	}
 	preview.Identity = identity
 
-	preview.Tools, preview.ToolsDeclared, preview.Skills, preview.SkillsDeclared =
-		parseProfileFrontmatterConfigLists(preview.targets["AGENT.md"])
+	preview.Tools, preview.ToolsDeclared, preview.Skills, preview.SkillsDeclared = parseProfileFrontmatterConfigLists(preview.targets["AGENT.md"])
 
 	for _, target := range []string{"AGENT.md", "SOUL.md"} {
 		if data, ok := preview.targets[target]; ok {

@@ -1,8 +1,8 @@
 import {
   IconDownload,
   IconLoader2,
-  IconPlus,
   IconPlugConnected,
+  IconPlus,
   IconTrash,
 } from "@tabler/icons-react"
 import { useCallback, useEffect, useRef, useState } from "react"
@@ -424,7 +424,9 @@ export function AddModelSheet({
         workspace: form.workspace.trim() || undefined,
         rpm: form.rpm ? Number(form.rpm) : undefined,
         max_tokens_field: form.maxTokensField.trim() || undefined,
-        context_window: form.contextWindow.trim() ? Number(form.contextWindow) : undefined,
+        context_window: form.contextWindow.trim()
+          ? Number(form.contextWindow)
+          : undefined,
         max_tokens: form.maxTokens.trim() ? Number(form.maxTokens) : 0,
         request_timeout: form.requestTimeout
           ? Number(form.requestTimeout)

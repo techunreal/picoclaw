@@ -78,7 +78,8 @@ func TestResolveSwitchContextWindowHeuristicIgnoresModelMaxTokens(t *testing.T) 
 	}
 }
 
-func TestAgentInstanceCloseClosesSharedStatefulProviderOnce(t *testing.T) {	provider := &countingStatefulProvider{}
+func TestAgentInstanceCloseClosesSharedStatefulProviderOnce(t *testing.T) {
+	provider := &countingStatefulProvider{}
 	agent := &AgentInstance{
 		Provider:      provider,
 		LightProvider: provider,

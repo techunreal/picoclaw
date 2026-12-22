@@ -70,7 +70,9 @@ export function useCronPage() {
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
       setCronJobEnabled(id, enabled),
     onSuccess: (job) => {
-      toast.success(job.enabled ? t("cron.enabledToast") : t("cron.disabledToast"))
+      toast.success(
+        job.enabled ? t("cron.enabledToast") : t("cron.disabledToast"),
+      )
       invalidate()
     },
     onError: (error) =>

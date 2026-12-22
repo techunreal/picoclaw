@@ -158,13 +158,14 @@ export function useMemoryPage(agentId?: string) {
         queryClient.setQueryData<AgentFileDetail>(
           detailKey(variables.id, agentId),
           {
-          ...cached,
-          content: variables.content,
-          revision: response.revision,
-          exists: true,
-          size: response.size,
-          modified_at: response.modified_at,
-        })
+            ...cached,
+            content: variables.content,
+            revision: response.revision,
+            exists: true,
+            size: response.size,
+            modified_at: response.modified_at,
+          },
+        )
       }
       setEditor((previous) =>
         previous && previous.id === variables.id
@@ -346,7 +347,10 @@ export function useMemoryPage(agentId?: string) {
     const id = editor.id
     void getAgentFile(id, agentId)
       .then((detail) => {
-        queryClient.setQueryData<AgentFileDetail>(detailKey(id, agentId), detail)
+        queryClient.setQueryData<AgentFileDetail>(
+          detailKey(id, agentId),
+          detail,
+        )
         setEditor(toEditorState(detail))
         setConflictOpen(false)
         toast.success(t("pages.agent.memory.reload_success"))

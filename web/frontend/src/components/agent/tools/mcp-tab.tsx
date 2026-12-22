@@ -1,4 +1,3 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   IconAlertTriangle,
   IconCheck,
@@ -7,6 +6,7 @@ import {
   IconTrash,
   IconX,
 } from "@tabler/icons-react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
@@ -65,7 +65,10 @@ interface EditorState {
   payload: MCPServerPayload
 }
 
-function linesToMap(value: string, separator: "=" | ":"): Record<string, string> {
+function linesToMap(
+  value: string,
+  separator: "=" | ":",
+): Record<string, string> {
   const result: Record<string, string> = {}
   for (const line of value.split("\n")) {
     const trimmed = line.trim()
@@ -81,7 +84,10 @@ function linesToMap(value: string, separator: "=" | ":"): Record<string, string>
   return result
 }
 
-function mapToLines(values: Record<string, string>, separator: "=" | ":"): string {
+function mapToLines(
+  values: Record<string, string>,
+  separator: "=" | ":",
+): string {
   return Object.entries(values)
     .map(([key, value]) => `${key}${separator === "=" ? "=" : ": "}${value}`)
     .join("\n")
@@ -133,7 +139,10 @@ export function MCPTab() {
 
   const query = useQuery({ queryKey, queryFn: getMCPServers })
 
-  const servers = useMemo(() => query.data?.servers ?? [], [query.data?.servers])
+  const servers = useMemo(
+    () => query.data?.servers ?? [],
+    [query.data?.servers],
+  )
   const discovery: MCPDiscoverySettings | undefined = query.data?.discovery
 
   useEffect(() => {
@@ -164,13 +173,21 @@ export function MCPTab() {
       toast.error(
         error instanceof Error
           ? error.message
-          : t("pages.agent.tools.mcp.save_error", "Failed to save MCP settings."),
+          : t(
+              "pages.agent.tools.mcp.save_error",
+              "Failed to save MCP settings.",
+            ),
       ),
   })
 
   const saveMutation = useMutation({
-    mutationFn: ({ name, payload }: { name: string; payload: MCPServerPayload }) =>
-      saveMCPServer(name, payload),
+    mutationFn: ({
+      name,
+      payload,
+    }: {
+      name: string
+      payload: MCPServerPayload
+    }) => saveMCPServer(name, payload),
     onSuccess: async (updated) => {
       queryClient.setQueryData(queryKey, updated)
       setEditor(null)
@@ -186,7 +203,10 @@ export function MCPTab() {
       toast.error(
         error instanceof Error
           ? error.message
-          : t("pages.agent.tools.mcp.save_error", "Failed to save MCP settings."),
+          : t(
+              "pages.agent.tools.mcp.save_error",
+              "Failed to save MCP settings.",
+            ),
       ),
   })
 
@@ -207,7 +227,10 @@ export function MCPTab() {
       toast.error(
         error instanceof Error
           ? error.message
-          : t("pages.agent.tools.mcp.delete_error", "Failed to delete the server."),
+          : t(
+              "pages.agent.tools.mcp.delete_error",
+              "Failed to delete the server.",
+            ),
       ),
   })
 
@@ -223,7 +246,10 @@ export function MCPTab() {
           }),
         )
       } else {
-        toast.error(result.error || t("pages.agent.tools.mcp.test_failed", "Connection failed."))
+        toast.error(
+          result.error ||
+            t("pages.agent.tools.mcp.test_failed", "Connection failed."),
+        )
       }
     },
     onError: (error, name) => {
@@ -281,7 +307,9 @@ export function MCPTab() {
 
   const patchEditor = (patch: Partial<MCPServerPayload>) => {
     setEditor((current) =>
-      current ? { ...current, payload: { ...current.payload, ...patch } } : current,
+      current
+        ? { ...current, payload: { ...current.payload, ...patch } }
+        : current,
     )
   }
 
@@ -290,7 +318,10 @@ export function MCPTab() {
       {query.isError ? (
         <div className="py-20 text-center">
           <p className="text-destructive font-medium">
-            {t("pages.agent.tools.mcp.load_error", "Failed to load MCP servers.")}
+            {t(
+              "pages.agent.tools.mcp.load_error",
+              "Failed to load MCP servers.",
+            )}
           </p>
         </div>
       ) : query.isLoading || !query.data ? (
@@ -312,7 +343,11 @@ export function MCPTab() {
                 )}
               </p>
             </div>
-            <Button type="button" className="shrink-0 gap-1.5" onClick={openCreate}>
+            <Button
+              type="button"
+              className="shrink-0 gap-1.5"
+              onClick={openCreate}
+            >
               <IconPlus className="size-4" />
               {t("pages.agent.tools.mcp.add_server", "Add server")}
             </Button>
@@ -400,7 +435,9 @@ export function MCPTab() {
                           )}
                         </div>
                         <p className="text-muted-foreground mt-1 truncate font-mono text-xs">
-                          {server.type === "stdio" ? server.command : server.url}
+                          {server.type === "stdio"
+                            ? server.command
+                            : server.url}
                         </p>
                       </div>
                       <div className="flex items-center gap-1">
@@ -432,7 +469,10 @@ export function MCPTab() {
                           size="icon"
                           className="text-muted-foreground hover:text-destructive h-8 w-8"
                           onClick={() => setDeleteTarget(server)}
-                          aria-label={t("pages.agent.tools.mcp.delete", "Delete")}
+                          aria-label={t(
+                            "pages.agent.tools.mcp.delete",
+                            "Delete",
+                          )}
                         >
                           <IconTrash className="size-4" />
                         </Button>
@@ -441,7 +481,10 @@ export function MCPTab() {
                           onCheckedChange={(checked) =>
                             saveMutation.mutate({
                               name: server.name,
-                              payload: { ...toPayload(server), enabled: checked },
+                              payload: {
+                                ...toPayload(server),
+                                enabled: checked,
+                              },
                             })
                           }
                         />
@@ -500,7 +543,10 @@ export function MCPTab() {
         </>
       )}
 
-      <Dialog open={editor !== null} onOpenChange={(open) => !open && setEditor(null)}>
+      <Dialog
+        open={editor !== null}
+        onOpenChange={(open) => !open && setEditor(null)}
+      >
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>
@@ -529,7 +575,9 @@ export function MCPTab() {
                     setEditor({ ...editor, name: event.target.value })
                   }
                   placeholder="filesystem"
-                  disabled={Boolean(servers.find((item) => item.name === editor.name))}
+                  disabled={Boolean(
+                    servers.find((item) => item.name === editor.name),
+                  )}
                 />
               </div>
 
@@ -541,7 +589,9 @@ export function MCPTab() {
                   <Input
                     id="mcp-url"
                     value={editor.payload.url}
-                    onChange={(event) => patchEditor({ url: event.target.value })}
+                    onChange={(event) =>
+                      patchEditor({ url: event.target.value })
+                    }
                     placeholder="https://example.com/mcp"
                     className="font-mono"
                   />
@@ -575,7 +625,9 @@ export function MCPTab() {
               {showAdvanced && (
                 <>
                   <div className="grid gap-2">
-                    <Label>{t("pages.agent.tools.mcp.transport", "Transport")}</Label>
+                    <Label>
+                      {t("pages.agent.tools.mcp.transport", "Transport")}
+                    </Label>
                     <Select
                       value={editor.payload.type}
                       onValueChange={(value) =>
@@ -588,7 +640,9 @@ export function MCPTab() {
                       <SelectContent>
                         <SelectItem value="http">HTTP</SelectItem>
                         <SelectItem value="sse">SSE</SelectItem>
-                        <SelectItem value="stdio">stdio (local command)</SelectItem>
+                        <SelectItem value="stdio">
+                          stdio (local command)
+                        </SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -611,20 +665,28 @@ export function MCPTab() {
                       </div>
                       <div className="grid gap-2">
                         <Label htmlFor="mcp-args">
-                          {t("pages.agent.tools.mcp.args", "Arguments (one per line)")}
+                          {t(
+                            "pages.agent.tools.mcp.args",
+                            "Arguments (one per line)",
+                          )}
                         </Label>
                         <Textarea
                           id="mcp-args"
                           value={argsText}
                           onChange={(event) => setArgsText(event.target.value)}
-                          placeholder={"-y\n@modelcontextprotocol/server-filesystem\n."}
+                          placeholder={
+                            "-y\n@modelcontextprotocol/server-filesystem\n."
+                          }
                           rows={4}
                           className="font-mono text-sm"
                         />
                       </div>
                       <div className="grid gap-2">
                         <Label htmlFor="mcp-env-file">
-                          {t("pages.agent.tools.mcp.env_file", "Environment file")}
+                          {t(
+                            "pages.agent.tools.mcp.env_file",
+                            "Environment file",
+                          )}
                         </Label>
                         <Input
                           id="mcp-env-file"
@@ -640,7 +702,10 @@ export function MCPTab() {
                   ) : (
                     <div className="grid gap-2">
                       <Label htmlFor="mcp-headers">
-                        {t("pages.agent.tools.mcp.headers", "Headers (Key: Value)")}
+                        {t(
+                          "pages.agent.tools.mcp.headers",
+                          "Headers (Key: Value)",
+                        )}
                       </Label>
                       <Textarea
                         id="mcp-headers"
@@ -655,7 +720,10 @@ export function MCPTab() {
 
                   <div className="grid gap-2">
                     <Label htmlFor="mcp-env">
-                      {t("pages.agent.tools.mcp.env", "Environment (KEY=value)")}
+                      {t(
+                        "pages.agent.tools.mcp.env",
+                        "Environment (KEY=value)",
+                      )}
                     </Label>
                     <Textarea
                       id="mcp-env"
@@ -668,7 +736,9 @@ export function MCPTab() {
                   </div>
 
                   <div className="grid gap-2">
-                    <Label>{t("pages.agent.tools.mcp.deferred_title", "Discovery")}</Label>
+                    <Label>
+                      {t("pages.agent.tools.mcp.deferred_title", "Discovery")}
+                    </Label>
                     <Select
                       value={
                         editor.payload.deferred === true
@@ -680,7 +750,11 @@ export function MCPTab() {
                       onValueChange={(value) =>
                         patchEditor({
                           deferred:
-                            value === "on" ? true : value === "off" ? false : null,
+                            value === "on"
+                              ? true
+                              : value === "off"
+                                ? false
+                                : null,
                         })
                       }
                     >
@@ -689,13 +763,22 @@ export function MCPTab() {
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="inherit">
-                          {t("pages.agent.tools.mcp.deferred_inherit", "Use global setting")}
+                          {t(
+                            "pages.agent.tools.mcp.deferred_inherit",
+                            "Use global setting",
+                          )}
                         </SelectItem>
                         <SelectItem value="on">
-                          {t("pages.agent.tools.mcp.deferred_on", "Deferred (search first)")}
+                          {t(
+                            "pages.agent.tools.mcp.deferred_on",
+                            "Deferred (search first)",
+                          )}
                         </SelectItem>
                         <SelectItem value="off">
-                          {t("pages.agent.tools.mcp.deferred_off", "Load tools immediately")}
+                          {t(
+                            "pages.agent.tools.mcp.deferred_off",
+                            "Load tools immediately",
+                          )}
                         </SelectItem>
                       </SelectContent>
                     </Select>
@@ -709,7 +792,9 @@ export function MCPTab() {
                 </span>
                 <Switch
                   checked={editor.payload.enabled}
-                  onCheckedChange={(checked) => patchEditor({ enabled: checked })}
+                  onCheckedChange={(checked) =>
+                    patchEditor({ enabled: checked })
+                  }
                 />
               </div>
             </div>
@@ -749,7 +834,8 @@ export function MCPTab() {
             <AlertDialogDescription>
               {t("pages.agent.tools.mcp.delete_description", {
                 name: deleteTarget?.name ?? "",
-                defaultValue: "\"{{name}}\" will be removed from the configuration.",
+                defaultValue:
+                  '"{{name}}" will be removed from the configuration.',
               })}
             </AlertDialogDescription>
           </AlertDialogHeader>

@@ -82,9 +82,7 @@ export function FirewallCard() {
           type="button"
           variant={status.present ? "outline" : "default"}
           className="h-10 shrink-0 rounded-xl px-4"
-          onClick={() =>
-            mutation.mutate(status.present ? "remove" : "allow")
-          }
+          onClick={() => mutation.mutate(status.present ? "remove" : "allow")}
           disabled={mutation.isPending}
         >
           {status.present

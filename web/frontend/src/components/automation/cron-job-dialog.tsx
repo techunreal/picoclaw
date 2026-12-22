@@ -295,9 +295,7 @@ export function CronJobDialog({
                   type="number"
                   min={1}
                   value={form.intervalAmount}
-                  onChange={(e) =>
-                    setField("intervalAmount", e.target.value)
-                  }
+                  onChange={(e) => setField("intervalAmount", e.target.value)}
                 />
               </div>
               <div className="grid gap-2">

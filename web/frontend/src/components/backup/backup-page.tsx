@@ -7,8 +7,8 @@ import {
   IconShieldLock,
   IconUpload,
 } from "@tabler/icons-react"
-import dayjs from "dayjs"
 import { useMutation } from "@tanstack/react-query"
+import dayjs from "dayjs"
 import { type ChangeEvent, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
@@ -177,7 +177,9 @@ export function BackupPage() {
                   variant="secondary"
                   className="mt-4 gap-1.5"
                   onClick={() => fileInputRef.current?.click()}
-                  disabled={inspectMutation.isPending || restoreMutation.isPending}
+                  disabled={
+                    inspectMutation.isPending || restoreMutation.isPending
+                  }
                 >
                   <IconFileZip className="size-4" />
                   {inspectMutation.isPending
@@ -250,7 +252,7 @@ export function BackupPage() {
                     </div>
 
                     {inspection.overwrite > 0 && (
-                      <div className="border-amber-500/30 bg-amber-500/5 mt-3 flex items-start gap-2 rounded-lg border p-3 text-xs">
+                      <div className="mt-3 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs">
                         <IconAlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" />
                         <div>
                           <p>{t("backup.overwriteWarning")}</p>
@@ -291,8 +293,10 @@ export function BackupPage() {
                 )}
 
                 {restoreResult && (
-                  <div className="border-emerald-500/30 bg-emerald-500/5 mt-4 rounded-xl border p-4 text-sm">
-                    <p className="font-medium">{t("backup.restoreDoneTitle")}</p>
+                  <div className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 text-sm">
+                    <p className="font-medium">
+                      {t("backup.restoreDoneTitle")}
+                    </p>
                     <p className="text-muted-foreground mt-1 text-xs">
                       {t("backup.restoreDoneDescription", {
                         count: restoreResult.restored,

@@ -153,9 +153,7 @@ export async function getAgentFileHistory(
   id: string,
   agent?: string,
 ): Promise<AgentFileHistoryResponse> {
-  return request<AgentFileHistoryResponse>(
-    `${filePath(id, agent)}/history`,
-  )
+  return request<AgentFileHistoryResponse>(`${filePath(id, agent)}/history`)
 }
 
 export async function getAgentFileHistoryContent(

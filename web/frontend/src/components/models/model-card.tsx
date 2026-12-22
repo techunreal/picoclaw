@@ -59,8 +59,7 @@ export function ModelCard({
 
   const setDefaultLabel = t("models.action.setDefault")
   const setDefaultDisabledReason = (() => {
-    if (!model.enabled)
-      return t("models.action.setDefaultDisabled.disabled")
+    if (!model.enabled) return t("models.action.setDefaultDisabled.disabled")
     if (!model.available)
       return t("models.action.setDefaultDisabled.unavailable")
     if (isDefault) return t("models.action.setDefaultDisabled.isDefault")
@@ -76,8 +75,7 @@ export function ModelCard({
     ? t("models.action.removeFromFallback")
     : t("models.action.addToFallback")
   const toggleFallbackDisabledReason = (() => {
-    if (!model.enabled)
-      return t("models.action.addToFallbackDisabled.disabled")
+    if (!model.enabled) return t("models.action.addToFallbackDisabled.disabled")
     if (!model.available)
       return t("models.action.setDefaultDisabled.unavailable")
     if (model.is_virtual) return t("models.action.setDefaultDisabled.isVirtual")
