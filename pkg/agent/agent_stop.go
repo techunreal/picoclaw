@@ -19,6 +19,7 @@ func (al *AgentLoop) tryHandleStopCommand(
 		return false
 	}
 
+	active := al.getActiveTurnState(sessionKey)
 	result, err := al.stopActiveTurnForSession(sessionKey)
 
 	// This function is only called when loaded=true (another turn already
@@ -45,6 +46,10 @@ func (al *AgentLoop) tryHandleStopCommand(
 		al.channelManager.InvokeTypingStop(msg.Channel, msg.ChatID)
 	}
 	al.resetMessageToolRound(sessionKey)
+	if err == nil && msg.Channel == "pico" && active != nil && active.isStoppedByUser() {
+		// The Web chat shows the note on the stopped answer itself.
+		return true
+	}
 	al.PublishResponseIfNeeded(ctx, msg.Channel, msg.ChatID, sessionKey, reply)
 	return true
 }
@@ -77,6 +82,7 @@ func (al *AgentLoop) stopActiveTurnForSession(sessionKey string) (commands.StopR
 		return result, nil
 	}
 
+	ts.markStoppedByUser()
 	if err := al.HardAbort(sessionKey); err != nil {
 		if al.getActiveTurnState(sessionKey) == nil {
 			result.Stopped = cleared > 0

@@ -95,6 +95,10 @@ func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipel
 	// SetupTurn extracts the one-time initialization phase.
 	exec, err := pipeline.SetupTurn(turnCtx, ts)
 	if err != nil {
+		if ts.isStoppedByUser() {
+			turnStatus = TurnEndStatusAborted
+			return al.abortTurn(ts)
+		}
 		return turnResult{}, err
 	}
 	defer exec.closeOwnedProviders()
@@ -228,6 +232,10 @@ func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipel
 		// Execute LLM call via Pipeline
 		ts.setPhase(TurnPhaseRunning)
 		ctrl, callErr := pipeline.CallLLM(ctx, turnCtx, ts, exec, iteration)
+		if ts.isStoppedByUser() {
+			turnStatus = TurnEndStatusAborted
+			return al.abortTurn(ts)
+		}
 		if callErr != nil {
 			turnStatus = TurnEndStatusError
 			return turnResult{}, callErr
@@ -363,6 +371,9 @@ func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipel
 
 func (al *AgentLoop) abortTurn(ts *turnState) (turnResult, error) {
 	ts.setPhase(TurnPhaseAborted)
+	if ts.isStoppedByUser() {
+		return al.finishStoppedTurn(ts)
+	}
 	if !ts.opts.NoHistory {
 		if err := ts.restoreSession(ts.agent); err != nil {
 			al.emitEvent(

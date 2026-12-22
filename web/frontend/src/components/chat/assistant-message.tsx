@@ -40,6 +40,7 @@ interface AssistantMessageProps {
   kind?: AssistantMessageKind
   modelName?: string
   toolCalls?: ChatToolCall[]
+  stopped?: boolean
   timestamp?: string | number
   canRegenerate?: boolean
   onRegenerate?: () => void
@@ -51,6 +52,7 @@ export function AssistantMessage({
   kind = "normal",
   modelName,
   toolCalls = [],
+  stopped = false,
   timestamp = "",
   canRegenerate = false,
   onRegenerate,
@@ -123,7 +125,11 @@ export function AssistantMessage({
         </div>
       )}
 
-      {(hasText || isCollapsedBlock || hasToolCalls || canRegenerate) && (
+      {(hasText ||
+        isCollapsedBlock ||
+        hasToolCalls ||
+        stopped ||
+        canRegenerate) && (
         <div
           className={cn(
             "relative overflow-hidden rounded-xl border",
@@ -249,7 +255,7 @@ export function AssistantMessage({
                 isThought
                   ? "prose-p:my-1.5 prose-p:whitespace-pre-wrap px-3 pt-0 pb-3 text-[13px] leading-relaxed opacity-70"
                   : "prose-p:my-2 prose-p:whitespace-pre-wrap p-4 text-[15px] leading-relaxed",
-                !isCollapsedBlock && canRegenerate && "pb-12",
+                !isCollapsedBlock && canRegenerate && !stopped && "pb-12",
               )}
             >
               <ReactMarkdown
@@ -261,6 +267,19 @@ export function AssistantMessage({
               >
                 {content}
               </ReactMarkdown>
+            </div>
+          )}
+
+          {stopped && (
+            <div
+              className={cn(
+                "text-muted-foreground flex items-center gap-1.5 px-4 text-xs",
+                !hasText && "pt-3",
+                canRegenerate ? "pb-12" : "pb-3",
+              )}
+            >
+              <IconPlayerStop className="size-3.5" />
+              {t("chat.stopped")}
             </div>
           )}
 

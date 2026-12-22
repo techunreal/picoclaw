@@ -99,6 +99,12 @@ type ReasoningStreamer interface {
 	FinalizeReasoning(ctx context.Context, content string) error
 }
 
+// StoppableStreamer can end a stream whose turn the user stopped, and mark the
+// text as incomplete.
+type StoppableStreamer interface {
+	FinalizeStopped(ctx context.Context, content string) error
+}
+
 type MessageBus struct {
 	inbound       chan InboundMessage
 	outbound      chan OutboundMessage

@@ -64,6 +64,7 @@
     "toolCallExplanationLabel": "কল নোট",
     "toolCallFunctionLabel": "কল সারাংশ",
     "toolCallArgumentsLabel": "আর্গুমেন্ট",
+    "stopped": "থামানো হয়েছে",
     "showAssistantDetails": "যুক্তি এবং টুল কল",
     "assistantDetailVisibility": {
       "none": "কোনোটিই দেখাবেন না",

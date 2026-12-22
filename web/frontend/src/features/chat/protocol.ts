@@ -174,6 +174,7 @@ export function handlePicoMessage(
             kind,
             ...(modelName ? { modelName } : {}),
             ...(toolCalls ? { toolCalls } : {}),
+            ...(payload.stopped === true ? { stopped: true } : {}),
             attachments,
             timestamp,
           },
@@ -220,6 +221,7 @@ export function handlePicoMessage(
               toolCalls,
               ...(modelName ? { modelName } : {}),
               ...(attachments ? { attachments } : {}),
+              ...(payload.stopped === true ? { stopped: true } : {}),
             }
           })
           if (found) {
@@ -239,6 +241,7 @@ export function handlePicoMessage(
               toolCalls,
               ...(modelName ? { modelName } : {}),
               ...(attachments ? { attachments } : {}),
+              ...(payload.stopped === true ? { stopped: true } : {}),
               timestamp,
             },
           ]

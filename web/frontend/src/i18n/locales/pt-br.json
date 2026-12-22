@@ -64,6 +64,7 @@
     "toolCallExplanationLabel": "Nota da chamada",
     "toolCallFunctionLabel": "Resumo da chamada",
     "toolCallArgumentsLabel": "Argumentos",
+    "stopped": "Interrompido",
     "showAssistantDetails": "Raciocínio e chamadas de ferramentas",
     "assistantDetailVisibility": {
       "none": "Não mostrar nenhum",

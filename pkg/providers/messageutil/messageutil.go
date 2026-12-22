@@ -11,9 +11,17 @@ import (
 // are not a canonical persisted format and should be discarded instead of
 // replayed or reconstructed.
 func IsTransientAssistantThoughtMessage(msg protocoltypes.Message) bool {
+	// A turn that was stopped while thinking is a valid record.
+	return !msg.Stopped &&
+		strings.TrimSpace(msg.ReasoningContent) != "" &&
+		IsAssistantMessageWithoutContent(msg)
+}
+
+// IsAssistantMessageWithoutContent reports whether msg has nothing for a model to
+// read apart from reasoning.
+func IsAssistantMessageWithoutContent(msg protocoltypes.Message) bool {
 	return msg.Role == "assistant" &&
 		strings.TrimSpace(msg.Content) == "" &&
-		strings.TrimSpace(msg.ReasoningContent) != "" &&
 		len(msg.ToolCalls) == 0 &&
 		len(msg.Media) == 0 &&
 		len(msg.Attachments) == 0 &&

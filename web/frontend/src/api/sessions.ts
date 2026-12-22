@@ -20,6 +20,7 @@ export interface SessionDetail {
     created_at?: string
     kind?: "normal" | "thought" | "tool_calls"
     model_name?: string
+    stopped?: boolean
     media?: string[]
     attachments?: {
       type?: "image" | "audio" | "video" | "file"

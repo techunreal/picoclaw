@@ -64,6 +64,7 @@
     "toolCallExplanationLabel": "Poznámka k volání",
     "toolCallFunctionLabel": "Shrnutí volání",
     "toolCallArgumentsLabel": "Argumenty",
+    "stopped": "Zastaveno",
     "showAssistantDetails": "Zobrazit úvahy a volání nástrojů",
     "assistantDetailVisibility": {
       "none": "Skrýt oboje",

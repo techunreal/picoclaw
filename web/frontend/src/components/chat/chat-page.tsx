@@ -709,6 +709,7 @@ export function ChatPage() {
                     kind={msg.kind}
                     modelName={msg.modelName}
                     toolCalls={msg.toolCalls}
+                    stopped={msg.stopped}
                     timestamp={msg.timestamp}
                     canRegenerate={canRewind && msg.id === lastAssistantId}
                     onRegenerate={regenerateLast}

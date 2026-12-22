@@ -540,8 +540,9 @@ func (al *AgentLoop) HardAbort(sessionKey string) error {
 	// Use isHardAbort=true for hard abort to immediately cancel all children.
 	ts.Finish(true)
 
-	// Roll back session history to the state before the turn started.
-	if ts.session != nil {
+	// Roll back session history to the state before the turn started. A turn that
+	// the user stopped keeps its history; the turn itself cleans it up.
+	if ts.session != nil && !ts.isStoppedByUser() {
 		history := ts.session.GetHistory(sessionKey)
 		if ts.initialHistoryLength < len(history) {
 			ts.session.SetHistory(sessionKey, history[:ts.initialHistoryLength])

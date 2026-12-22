@@ -263,6 +263,23 @@ func (m *seahorseContextManager) Rewind(
 	return nil
 }
 
+// ReconcileHistory implements historyReconciler. Messages up to the first
+// difference stay, together with their summaries.
+func (m *seahorseContextManager) ReconcileHistory(
+	ctx context.Context,
+	sessionKey string,
+	history []providers.Message,
+) error {
+	if m.incognitoAgent(sessionKey) != nil {
+		return nil
+	}
+	msgs := make([]seahorse.Message, len(history))
+	for index, message := range history {
+		msgs[index] = providerToSeahorseMessage(message)
+	}
+	return m.engine.Bootstrap(ctx, sessionKey, msgs)
+}
+
 // bootstrapSession reconciles JSONL session history into seahorse SQLite.
 func (m *seahorseContextManager) bootstrapSession(ctx context.Context, sessionKey string) {
 	if m.sessions == nil {

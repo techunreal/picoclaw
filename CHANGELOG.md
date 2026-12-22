@@ -8,7 +8,19 @@ with the first batch that was built locally before tagging.
 
 ## [0.1.64.2] - 2026-12-22
 
+### Changed
+- **A stopped answer stays in the chat.** The text shown so far is kept with a
+  "Stopped" note, also after a reload, together with the question and the tool
+  calls that had finished. Stopping used to remove the whole turn from the saved
+  chat. Unfinished tool calls are not saved, and incognito chats keep the text in
+  memory only. The note replaces the separate "Task stopped" message in the Web
+  chat; other channels still get that message.
+
 ### Fixed
+- Regenerate after a stop replaces the stopped answer. It used to remove the
+  previous question and answer instead.
+- Stopping while the app waited to retry a failed model request no longer ends in
+  an empty or default answer.
 - **The stop button stays until the turn ends.** It disappeared as soon as the
   first text arrived, for example before a tool call, and in incognito chats it
   did not come back. Typing a message still turns it into the send button.

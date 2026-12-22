@@ -225,6 +225,9 @@ func outboundMessageBypassesPlaceholderEdit(msg bus.OutboundMessage) bool {
 	if len(msg.Context.Raw) == 0 {
 		return false
 	}
+	if msg.Context.Raw["stopped"] == "true" {
+		return true
+	}
 	kind := strings.TrimSpace(msg.Context.Raw["message_kind"])
 	return strings.EqualFold(kind, "thought") || strings.EqualFold(kind, "tool_calls")
 }
@@ -779,6 +782,34 @@ func (s *splitMarkerStreamer) FinalizeWithContext(ctx context.Context, content s
 	return nil
 }
 
+// FinalizeStopped implements bus.StoppableStreamer. Only the last part is marked.
+func (s *splitMarkerStreamer) FinalizeStopped(ctx context.Context, content string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	parts := strings.Split(strings.TrimSpace(content), MessageSplitMarker)
+	for len(parts) > 1 && strings.TrimSpace(parts[len(parts)-1]) == "" {
+		parts = parts[:len(parts)-1]
+	}
+	last := len(parts) - 1
+	if err := s.finalizeCompletedPartsLocked(ctx, parts, last, nil); err != nil {
+		return err
+	}
+	text := ""
+	if s.completedParts <= last {
+		text = strings.TrimSpace(parts[last])
+	}
+	if err := s.ensureCurrentLocked(ctx); err != nil {
+		return err
+	}
+	if err := finalizeStoppedStreamer(ctx, s.current, text); err != nil {
+		return err
+	}
+	s.current = nil
+	s.runFinalizeHook(ctx, content)
+	s.ClearFinalizedStreamMarker()
+	return nil
+}
+
 func (s *splitMarkerStreamer) UpdateReasoning(ctx context.Context, content string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -963,6 +994,24 @@ func (s *finalizeHookStreamer) FinalizeWithContext(ctx context.Context, content 
 	}
 	s.runFinalizeHook(ctx, content)
 	return nil
+}
+
+// FinalizeStopped implements bus.StoppableStreamer. No final message follows a
+// stopped stream, so nothing else would clear the marker.
+func (s *finalizeHookStreamer) FinalizeStopped(ctx context.Context, content string) error {
+	if err := finalizeStoppedStreamer(ctx, s.Streamer, content); err != nil {
+		return err
+	}
+	s.runFinalizeHook(ctx, content)
+	s.ClearFinalizedStreamMarker()
+	return nil
+}
+
+func finalizeStoppedStreamer(ctx context.Context, streamer bus.Streamer, content string) error {
+	if stoppable, ok := streamer.(bus.StoppableStreamer); ok {
+		return stoppable.FinalizeStopped(ctx, content)
+	}
+	return streamer.Finalize(ctx, content)
 }
 
 func (s *finalizeHookStreamer) UpdateReasoning(ctx context.Context, content string) error {

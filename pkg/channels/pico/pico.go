@@ -353,6 +353,9 @@ func (c *PicoChannel) Send(ctx context.Context, msg bus.OutboundMessage) ([]stri
 			payload[PayloadKeyToolCalls] = toolCalls
 		}
 	}
+	if msg.Context.Raw[PayloadKeyStopped] == "true" {
+		payload[PayloadKeyStopped] = true
+	}
 	setContextUsagePayload(payload, msg.ContextUsage)
 	outMsg := newMessage(TypeMessageCreate, payload)
 
@@ -541,6 +544,7 @@ type picoStreamer struct {
 	channel          *PicoChannel
 	chatID           string
 	modelName        string
+	stopped          bool
 	turnInputTokens  int
 	turnOutputTokens int
 	messageID        string
@@ -592,6 +596,18 @@ func (s *picoStreamer) FinalizeWithContext(ctx context.Context, content string, 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.updateLocked(ctx, content, true, contextUsage)
+}
+
+// FinalizeStopped implements bus.StoppableStreamer. It sends the text that the
+// throttle held back and marks the message.
+func (s *picoStreamer) FinalizeStopped(ctx context.Context, content string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.channel == nil {
+		return fmt.Errorf("streamer is not initialized")
+	}
+	s.stopped = true
+	return s.sendLocked(ctx, content, nil)
 }
 
 // UpdateContextUsage refreshes the context meter on the message that is already
@@ -699,19 +715,25 @@ func (s *picoStreamer) sendLocked(ctx context.Context, content string, contextUs
 		if s.modelName != "" {
 			payload[PayloadKeyModelName] = s.modelName
 		}
+		if s.stopped {
+			payload[PayloadKeyStopped] = true
+		}
 		setContextUsagePayload(payload, contextUsage)
 		setTurnUsagePayload(payload, s.turnInputTokens, s.turnOutputTokens)
 		outMsg := newMessage(TypeMessageCreate, payload)
 		if err := s.channel.broadcast(s.chatID, outMsg); err != nil {
 			return err
 		}
-	} else if content != s.lastContent || contextUsage != nil {
+	} else if content != s.lastContent || contextUsage != nil || s.stopped {
 		payload := map[string]any{
 			PayloadKeyContent: content,
 			"message_id":      s.messageID,
 		}
 		if s.modelName != "" {
 			payload[PayloadKeyModelName] = s.modelName
+		}
+		if s.stopped {
+			payload[PayloadKeyStopped] = true
 		}
 		setTurnUsagePayload(payload, s.turnInputTokens, s.turnOutputTokens)
 		if err := s.channel.editMessagePayload(ctx, s.chatID, s.messageID, payload, contextUsage); err != nil {

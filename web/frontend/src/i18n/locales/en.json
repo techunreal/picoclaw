@@ -82,6 +82,7 @@
     "toolCallExplanationLabel": "Call note",
     "toolCallFunctionLabel": "Call summary",
     "toolCallArgumentsLabel": "Arguments",
+    "stopped": "Stopped",
     "showAssistantDetails": "Reasoning and tool calls",
     "assistantDetailVisibility": {
       "none": "Show neither",

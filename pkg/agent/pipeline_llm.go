@@ -613,6 +613,7 @@ func (p *Pipeline) CallLLM(
 		}
 		if steerMsgs := al.dequeueSteeringMessagesForScope(ts.sessionKey); len(steerMsgs) > 0 {
 			cancelConfiguredStreamingLLM(turnCtx, exec)
+			ts.setPartialAnswer(nil)
 			logger.InfoCF("agent", "Steering arrived after direct LLM response; continuing turn",
 				map[string]any{
 					"agent_id":       ts.agent.ID,
@@ -624,6 +625,7 @@ func (p *Pipeline) CallLLM(
 		}
 
 		exec.finalContent = responseContent
+		ts.completePartialAnswer(responseContent, reasoningContent, exec.llmModelName)
 		logger.InfoCF("agent", "LLM response without tool calls (direct answer)",
 			map[string]any{
 				"agent_id":      ts.agent.ID,
@@ -633,6 +635,7 @@ func (p *Pipeline) CallLLM(
 		return ControlBreak, nil
 	}
 	cancelConfiguredStreamingLLM(turnCtx, exec)
+	ts.setPartialAnswer(nil)
 
 	// Tool-call path: normalize and prepare for tool execution
 	exec.normalizedToolCalls = make([]providers.ToolCall, 0, len(exec.response.ToolCalls))

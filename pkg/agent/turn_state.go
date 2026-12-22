@@ -224,6 +224,8 @@ type turnState struct {
 	gracefulInterruptHint string
 	gracefulTerminalUsed  bool
 	hardAbort             bool
+	stoppedByUser         bool           // the abort came from the stop command
+	partial               *partialAnswer // text of the running model call
 	providerCancel        context.CancelFunc
 	turnCancel            context.CancelFunc
 

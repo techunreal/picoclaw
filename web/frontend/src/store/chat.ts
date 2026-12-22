@@ -51,6 +51,8 @@ export interface ChatMessage {
   modelName?: string
   attachments?: ChatAttachment[]
   toolCalls?: ChatToolCall[]
+  /** The user stopped the turn, so the text can be incomplete or empty. */
+  stopped?: boolean
 }
 
 export interface ContextUsage {

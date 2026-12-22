@@ -59,6 +59,8 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 		ts:        ts,
 	}
 
+	ts.setPartialAnswer(&partialAnswer{modelName: exec.llmModelName, publisher: publisher})
+
 	logger.DebugCF("agent", "configured streaming enabled", map[string]any{
 		"agent_id": ts.agent.ID,
 		"channel":  ts.channel,
@@ -89,9 +91,11 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 			func(chunk providers.StreamChunk) {
 				recordChunk()
 				if !exec.suppressReasoning && strings.TrimSpace(chunk.ReasoningContent) != "" {
+					ts.updatePartialAnswer("", chunk.ReasoningContent)
 					publisher.UpdateReasoning(ctx, chunk.ReasoningContent)
 				}
 				if strings.TrimSpace(chunk.Content) != "" {
+					ts.updatePartialAnswer(chunk.Content, "")
 					publisher.Update(ctx, chunk.Content)
 				}
 			},
@@ -105,11 +109,16 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 			exec.llmOpts,
 			func(accumulated string) {
 				recordChunk()
+				ts.updatePartialAnswer(accumulated, "")
 				publisher.Update(ctx, accumulated)
 			},
 		)
 	}
 	logConfiguredStreamingSummary(ts, exec, chunkCount, firstChunkAt, lastChunkAt, streamErr)
+	if ts.isStoppedByUser() {
+		// The stopped turn finishes this stream with the text it has.
+		return nil, true, context.Canceled
+	}
 	if streamErr == nil {
 		if updateErr := publisher.Err(); updateErr != nil {
 			logFields := map[string]any{

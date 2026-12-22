@@ -33,6 +33,8 @@ const (
 	PayloadKeyModelName   = "model_name"
 	PayloadKeyUsage       = "usage"
 	PayloadKeyActive      = "active"
+	// PayloadKeyStopped marks the answer of a turn that the user stopped.
+	PayloadKeyStopped = "stopped"
 
 	MessageKindThought   = "thought"
 	MessageKindToolCalls = "tool_calls"

@@ -76,6 +76,7 @@ export async function loadSessionMessages(
       kind:
         message.role === "assistant" ? (message.kind ?? "normal") : undefined,
       modelName: message.model_name,
+      stopped: message.stopped,
       toolCalls:
         message.role === "assistant"
           ? parseToolCallsValue(message.tool_calls)

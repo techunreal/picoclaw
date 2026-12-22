@@ -64,6 +64,7 @@ type sessionChatMessage struct {
 	Media       []string                `json:"media,omitempty"`
 	Attachments []sessionChatAttachment `json:"attachments,omitempty"`
 	ToolCalls   []utils.VisibleToolCall `json:"tool_calls,omitempty"`
+	Stopped     bool                    `json:"stopped,omitempty"`
 }
 
 type sessionChatAttachment struct {
@@ -496,7 +497,8 @@ func sessionChatMessageVisible(msg sessionChatMessage) bool {
 	return strings.TrimSpace(msg.Content) != "" ||
 		len(msg.Media) > 0 ||
 		len(msg.Attachments) > 0 ||
-		len(msg.ToolCalls) > 0
+		len(msg.ToolCalls) > 0 ||
+		msg.Stopped
 }
 
 func sessionChatMessagePreview(msg sessionChatMessage) string {
@@ -601,6 +603,7 @@ func sessionTranscriptMessages(
 				CreatedAt:   msg.CreatedAt,
 				Media:       append([]string(nil), msg.Media...),
 				Attachments: attachments,
+				Stopped:     msg.Stopped,
 			}
 			if !sessionChatMessageVisible(chatMsg) {
 				if hasToolCallsMsg {

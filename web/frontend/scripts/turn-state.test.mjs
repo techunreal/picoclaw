@@ -53,6 +53,7 @@ let controller
 let chat
 let canRewind
 let renderComposer
+let renderMessage
 let socket
 
 before(async () => {
@@ -102,6 +103,11 @@ before(async () => {
         canSend: input !== "",
       }),
     )
+  const { AssistantMessage } = await vite.ssrLoadModule(
+    "/src/components/chat/assistant-message.tsx",
+  )
+  renderMessage = (message) =>
+    renderToStaticMarkup(createElement(AssistantMessage, message))
   const store = getDefaultStore()
   store.set(gatewayAtom, { ...store.get(gatewayAtom), status: "running" })
   controller.initializeChatStore()
@@ -162,6 +168,33 @@ test("the stop button stays until the turn really ends", () => {
   assert.equal(stopVisible("a follow-up"), false)
   socket.turnState(false)
   assert.equal(stopVisible(), false)
+})
+
+test("a stopped answer keeps its text and gets a note", () => {
+  controller.sendChatMessage({ content: "next" })
+  socket.turnState(true)
+  socket.receive("message.create", { message_id: "a2", content: "Half" })
+  socket.receive("message.update", {
+    message_id: "a2",
+    content: "Half an answer",
+    stopped: true,
+  })
+  socket.turnState(false)
+  let last = chat.getChatState().messages.at(-1)
+  assert.deepEqual([last.content, last.stopped], ["Half an answer", true])
+  const html = renderMessage(last)
+  assert.ok(html.includes("Half an answer") && html.includes("Stopped"), html)
+
+  // Stopped before any text: only the note.
+  socket.receive("message.create", {
+    message_id: "a3",
+    content: "",
+    stopped: true,
+  })
+  last = chat.getChatState().messages.at(-1)
+  assert.equal(last.stopped, true)
+  assert.ok(renderMessage(last).includes("Stopped"))
+  assert.ok(!renderMessage({ content: "done" }).includes("Stopped"))
 })
 
 test("a turn that ends without any answer brings the buttons back", () => {
