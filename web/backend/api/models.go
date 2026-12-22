@@ -2377,11 +2377,6 @@ func endpointModelsReachable(m *config.ModelConfig, client *http.Client) bool {
 	return resp.StatusCode == http.StatusOK
 }
 
-// probeModelConnectivity performs a real network probe to verify model endpoint reachability.
-func probeModelConnectivity(m *config.ModelConfig) bool {
-	return probeModelConnectivityWithClient(m, &http.Client{})
-}
-
 // probeModelConnectivityWithClient probes a model through the given HTTP client
 // so callers can honor the configured proxy.
 func probeModelConnectivityWithClient(m *config.ModelConfig, client *http.Client) bool {

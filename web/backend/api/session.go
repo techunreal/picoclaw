@@ -813,17 +813,6 @@ func parseMessageToolContent(argsJSON string) (string, bool) {
 	return args.Content, true
 }
 
-// sessionsDir resolves the path to the gateway's session storage directory.
-// It reads the workspace from config, falling back to ~/.picoclaw/workspace.
-func (h *Handler) sessionsDir() (string, error) {
-	cfg, err := config.LoadConfig(h.configPath)
-	if err != nil {
-		return "", err
-	}
-
-	return resolveSessionsDir(cfg.Agents.Defaults.Workspace), nil
-}
-
 func (h *Handler) sessionDirs() ([]string, int, error) {
 	cfg, err := config.LoadConfig(h.configPath)
 	if err != nil {

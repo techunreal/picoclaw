@@ -726,10 +726,6 @@ func probeAnthropicModelWithClient(
 	return false
 }
 
-func getJSON(rawURL string, out any, apiKey string) error {
-	return getJSONWithClient(rawURL, out, apiKey, &http.Client{})
-}
-
 func getJSONWithClient(rawURL string, out any, apiKey string, client *http.Client) error {
 	ctx, cancel := context.WithTimeout(context.Background(), modelProbeTimeout)
 	defer cancel()

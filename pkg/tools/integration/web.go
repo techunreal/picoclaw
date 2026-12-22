@@ -2188,23 +2188,6 @@ func (opts WebSearchToolOptions) buildCandidateResolver() (func(query string) []
 	}, nil
 }
 
-// buildProviderResolver keeps the single-provider resolver used by tests and
-// older construction paths. New tools use buildCandidateResolver so a failed
-// provider can fall through to the next one.
-func (opts WebSearchToolOptions) buildProviderResolver() (func(query string) (SearchProvider, int), error) {
-	resolver, err := opts.buildCandidateResolver()
-	if err != nil {
-		return nil, err
-	}
-	return func(query string) (SearchProvider, int) {
-		candidates := resolver(query)
-		if len(candidates) == 0 {
-			return nil, 0
-		}
-		return candidates[0].provider, candidates[0].maxResults
-	}, nil
-}
-
 func searchOutputEmpty(output string) bool {
 	trimmed := strings.TrimSpace(output)
 	if trimmed == "" {

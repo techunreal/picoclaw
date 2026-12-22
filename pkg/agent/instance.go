@@ -1079,14 +1079,6 @@ func copyInitializedCandidateProviders(
 	}
 }
 
-func closeUnreferencedStatefulProviders(
-	previous map[string]providers.LLMProvider,
-	current map[string]providers.LLMProvider,
-	retained ...providers.LLMProvider,
-) {
-	closeUniqueStatefulProviders(unreferencedStatefulProviders(previous, current, retained...)...)
-}
-
 func unreferencedStatefulProviders(
 	previous map[string]providers.LLMProvider,
 	current map[string]providers.LLMProvider,

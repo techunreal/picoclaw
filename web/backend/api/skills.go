@@ -1311,10 +1311,6 @@ func writeSkillOriginMeta(targetDir string, meta installedSkillOriginMeta) error
 	return fileutil.WriteFileAtomic(filepath.Join(targetDir, ".skill-origin.json"), data, 0o600)
 }
 
-func registrySkillURL(cfg *config.Config, registryName, slug, version string) string {
-	return registrySkillURLForOwner(cfg, registryName, slug, "", version)
-}
-
 func registrySkillURLForOwner(
 	cfg *config.Config,
 	registryName, slug, ownerHandle, version string,
@@ -1917,14 +1913,6 @@ func inferImportedSkillDescription(body string) string {
 		}
 	}
 	return ""
-}
-
-func loadSkillContent(path string) (string, error) {
-	content, err := os.ReadFile(path)
-	if err != nil {
-		return "", err
-	}
-	return skillFrontmatterStripper.ReplaceAllString(string(content), ""), nil
 }
 
 func globalConfigDir() string {

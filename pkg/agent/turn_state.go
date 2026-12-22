@@ -415,12 +415,6 @@ func (ts *turnState) addLLMTokens(tokens int) int {
 	return ts.llmTokens
 }
 
-func (ts *turnState) llmTokensTotal() int {
-	ts.mu.RLock()
-	defer ts.mu.RUnlock()
-	return ts.llmTokens
-}
-
 func (ts *turnState) setFinalContent(content string) {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
