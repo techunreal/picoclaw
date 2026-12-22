@@ -38,6 +38,12 @@ with the first batch that was built locally before tagging.
   blocked all further settings changes. The ID is now shortened to make room for
   the suffix, and the search is limited.
 
+### Security
+
+- **Releases are built with Go 1.27.5.** This closes the six standard library
+  vulnerabilities that `govulncheck` reported for Go 1.27.4. Findings in
+  dependencies such as `golang.org/x/net` are not part of this release.
+
 ## [0.1.63] - 2026-11-28
 
 ### Added

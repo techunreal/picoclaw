@@ -20,9 +20,19 @@ if (-not $go) {
     throw "Go not found. Pass -GoExe <path-to-go.exe> or add Go to PATH."
 }
 $buildTime = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+# Releases always use this Go version, whichever one is installed: older ones have
+# known standard library vulnerabilities. Go downloads it when it is missing.
+$releaseToolchain = "go1.27.5"
+$previousToolchain = $env:GOTOOLCHAIN
+$env:GOTOOLCHAIN = $releaseToolchain
+try {
 $goVersion = (& $go version).Trim() -replace "^go version ", "" -replace " .*$", ""
 
-Write-Host "Release $Version (commit $commit, go $goVersion)"
+if ($goVersion -ne $releaseToolchain) {
+    throw "Expected $releaseToolchain, but '$go' reports '$goVersion'."
+}
+
+Write-Host "Release $Version (commit $commit, $goVersion)"
 
 Push-Location (Join-Path $root "web/frontend")
 try {
@@ -53,6 +63,9 @@ Write-Host "Building picoclaw-launcher.exe"
 $launcherLdflags = "$ldflags -H=windowsgui"
 & $go build -tags "goolm,stdjson" -trimpath -ldflags $launcherLdflags -o (Join-Path $build "picoclaw-launcher.exe") ./web/backend
 if ($LASTEXITCODE -ne 0) { throw "picoclaw-launcher.exe build failed." }
+} finally {
+    $env:GOTOOLCHAIN = $previousToolchain
+}
 
 $packageArgs = @{
     BuildDir = "build"
