@@ -320,11 +320,20 @@ func TestStartGatewayLocked_UsesReloadedConfigForBootSignature(t *testing.T) {
 	bootSignature := gateway.bootConfigSignature
 	gateway.mu.Unlock()
 	t.Cleanup(func() {
-		if cmd != nil && cmd.Process != nil {
-			_ = cmd.Process.Kill()
+		if cmd == nil || cmd.Process == nil {
+			return
 		}
-		if cmd != nil {
-			_ = cmd.Wait()
+		_ = cmd.Process.Kill()
+		// startGatewayLocked already waits for the process, and only one Wait is
+		// allowed. It clears gateway.cmd afterwards.
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+			gateway.mu.Lock()
+			running := gateway.cmd == cmd
+			gateway.mu.Unlock()
+			if !running {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
 		}
 	})
 

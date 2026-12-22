@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -244,7 +245,12 @@ func TestLocalTTSInstall_RequiresToolConsent(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
-	if !bytes.Contains(rec.Body.Bytes(), []byte("tool_license_required")) {
-		t.Fatalf("body = %s", rec.Body.String())
+	// PicoClaw can only install eSpeak NG on Windows.
+	want := "dependency_missing"
+	if runtime.GOOS == "windows" {
+		want = "tool_license_required"
+	}
+	if !bytes.Contains(rec.Body.Bytes(), []byte(want)) {
+		t.Fatalf("body = %s, want %s", rec.Body.String(), want)
 	}
 }
