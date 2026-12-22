@@ -41,6 +41,7 @@ type ToolExecutionRecord struct {
 // TurnEndPayload describes the completion of a turn.
 type TurnEndPayload struct {
 	Status                TurnEndStatus
+	Incognito             bool // must not be recorded on disk
 	Workspace             string
 	Iterations            int
 	Duration              time.Duration

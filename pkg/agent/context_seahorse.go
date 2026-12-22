@@ -93,6 +93,12 @@ func (m *seahorseContextManager) Assemble(ctx context.Context, req *AssembleRequ
 	if req == nil {
 		return nil, fmt.Errorf("seahorse assemble: nil request")
 	}
+	if agent := m.incognitoAgent(req.SessionKey); agent != nil {
+		return &AssembleResponse{
+			History: agent.Sessions.GetHistory(req.SessionKey),
+			Summary: agent.Sessions.GetSummary(req.SessionKey),
+		}, nil
+	}
 
 	budget := req.Budget
 	if budget <= 0 {
@@ -125,9 +131,37 @@ func (m *seahorseContextManager) Assemble(ctx context.Context, req *AssembleRequ
 	}, nil
 }
 
+// incognitoAgent returns the agent that holds sessionKey as an incognito session,
+// or nil for a normal session. The database must never see an incognito session;
+// its context comes from the in-memory session store.
+func (m *seahorseContextManager) incognitoAgent(sessionKey string) *AgentInstance {
+	if m.al == nil {
+		return nil
+	}
+	registry := m.al.GetRegistry()
+	if registry == nil {
+		return nil
+	}
+	for _, id := range registry.ListAgentIDs() {
+		if agent, ok := registry.GetAgent(id); ok && agent != nil &&
+			isIncognitoSession(agent.Sessions, sessionKey) {
+			return agent
+		}
+	}
+	return nil
+}
+
 // Compact compresses conversation history via seahorse summarization.
 func (m *seahorseContextManager) Compact(ctx context.Context, req *CompactRequest) error {
 	if req == nil {
+		return nil
+	}
+	if agent := m.incognitoAgent(req.SessionKey); agent != nil {
+		// Summaries live in the database, so an incognito chat drops its oldest
+		// turns instead, and only when it no longer fits.
+		if req.Reason != ContextCompressReasonSummarize {
+			compressSessionHistory(agent, req.SessionKey)
+		}
 		return nil
 	}
 
@@ -148,7 +182,7 @@ func (m *seahorseContextManager) Compact(ctx context.Context, req *CompactReques
 // Ingest records a message into seahorse SQLite.
 // All existing sessions are bootstrapped at startup, so this only ingests new messages.
 func (m *seahorseContextManager) Ingest(ctx context.Context, req *IngestRequest) error {
-	if req == nil {
+	if req == nil || m.incognitoAgent(req.SessionKey) != nil {
 		return nil
 	}
 
@@ -167,6 +201,11 @@ func (m *seahorseContextManager) Close() error {
 }
 
 func (m *seahorseContextManager) Clear(ctx context.Context, sessionKey string) error {
+	if agent := m.incognitoAgent(sessionKey); agent != nil {
+		agent.Sessions.SetHistory(sessionKey, []providers.Message{})
+		agent.Sessions.SetSummary(sessionKey, "")
+		return nil
+	}
 	if err := m.engine.ClearSession(ctx, sessionKey); err != nil {
 		return err
 	}
@@ -193,6 +232,11 @@ func (m *seahorseContextManager) Rewind(
 	sessionKey string,
 	history []providers.Message,
 ) error {
+	if agent := m.incognitoAgent(sessionKey); agent != nil {
+		agent.Sessions.SetHistory(sessionKey, history)
+		agent.Sessions.SetSummary(sessionKey, "")
+		return nil
+	}
 	if err := m.engine.ClearSession(ctx, sessionKey); err != nil {
 		return err
 	}

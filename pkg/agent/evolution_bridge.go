@@ -182,7 +182,7 @@ func (b *evolutionBridge) handleRuntimeTurnEnd(evt runtimeevents.Event) bool {
 }
 
 func (b *evolutionBridge) handleTurnEndAsync(meta EventMeta, payload TurnEndPayload) bool {
-	if b == nil || b.runtime == nil {
+	if b == nil || b.runtime == nil || payload.Incognito {
 		return false
 	}
 

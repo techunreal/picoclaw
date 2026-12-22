@@ -700,7 +700,7 @@ func (ts *turnState) refreshRestorePointFromSession(agent *AgentInstance) {
 // ingestMessage calls the ContextManager's Ingest method for a persisted message.
 // Errors are logged but never block the turn.
 func (ts *turnState) ingestMessage(ctx context.Context, al *AgentLoop, msg providers.Message) {
-	if al.contextManager == nil {
+	if al.contextManager == nil || ts.isIncognito() {
 		return
 	}
 	if err := al.contextManager.Ingest(ctx, &IngestRequest{

@@ -675,6 +675,9 @@ func (al *AgentLoop) runAgentLoop(
 
 	if result.finalContent != "" {
 		responsePreview := utils.Truncate(result.finalContent, 120)
+		if ts.isIncognito() {
+			responsePreview = "[incognito]"
+		}
 		logger.InfoCF("agent", fmt.Sprintf("Response: %s", responsePreview),
 			map[string]any{
 				"agent_id":     agent.ID,

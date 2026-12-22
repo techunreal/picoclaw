@@ -17,13 +17,18 @@ import (
 type JSONLBackend struct {
 	store memory.Store
 
+	// ephemeral holds incognito sessions. A nil value means the messages were
+	// evicted; the key must still never reach the store.
 	ephemeralMu sync.Mutex
 	ephemeral   map[string]*ephemeralSession
+	// ephemeralClock orders accesses; wall time is too coarse on Windows.
+	ephemeralClock uint64
 }
 
 // EphemeralSessionStore marks sessions that must stay in memory only.
 type EphemeralSessionStore interface {
 	SetSessionEphemeral(sessionKey string, ephemeral bool)
+	IsSessionEphemeral(sessionKey string) bool
 }
 
 type metaAwareStore interface {

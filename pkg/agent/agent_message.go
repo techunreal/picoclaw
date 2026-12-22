@@ -125,7 +125,9 @@ func (al *AgentLoop) processMessage(ctx context.Context, msg bus.InboundMessage)
 
 	// Add message preview to log (show full content for error messages)
 	var logContent string
-	if strings.Contains(msg.Content, "Error:") || strings.Contains(msg.Content, "error") {
+	if isIncognitoMessage(msg.Context.Raw) {
+		logContent = "[incognito]"
+	} else if strings.Contains(msg.Content, "Error:") || strings.Contains(msg.Content, "error") {
 		logContent = msg.Content // Full content for errors
 	} else {
 		logContent = utils.Truncate(msg.Content, 80)
@@ -298,6 +300,12 @@ func (al *AgentLoop) processSystemMessage(
 
 	// Use the origin session for context
 	sessionKey := session.BuildMainSessionKey(agent.ID)
+	incognito := isIncognitoMessage(msg.Context.Raw)
+	if incognito {
+		// The main session is stored on disk. A background result of an incognito
+		// chat gets its own in-memory session instead.
+		sessionKey = fmt.Sprintf("incognito-task-%d", al.turnSeq.Add(1))
+	}
 	dispatch := DispatchRequest{
 		SessionKey:  sessionKey,
 		UserMessage: fmt.Sprintf("[System: %s] %s", msg.SenderID, msg.Content),
@@ -308,6 +316,9 @@ func (al *AgentLoop) processSystemMessage(
 			ChatID:   originChatID,
 			ChatType: "direct",
 			SenderID: msg.SenderID,
+		}
+		if incognito {
+			dispatch.InboundContext.Raw = map[string]string{"incognito": "true"}
 		}
 	}
 

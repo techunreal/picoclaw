@@ -2,6 +2,7 @@ package session_test
 
 import (
 	"fmt"
+	"os"
 	"testing"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
@@ -393,5 +394,59 @@ func TestJSONLBackend_EnsureSessionMetadata_DoesNotOverwriteNonEmptyCanonicalHis
 	history := b.GetHistory(canonicalKey)
 	if len(history) != 1 || history[0].Content != "current canonical history" {
 		t.Fatalf("canonical history overwritten: %+v", history)
+	}
+}
+
+func TestJSONLBackend_EphemeralLimitNeverWritesToDisk(t *testing.T) {
+	dir := t.TempDir()
+	store, err := memory.NewJSONLStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := session.NewJSONLBackend(store)
+
+	b.SetSessionEphemeral("active", true)
+	b.SetSessionEphemeral("idle", true)
+	b.AddMessage("active", "user", "first")
+	b.AddMessage("idle", "user", "first")
+	for i := range 200 {
+		b.SetSessionEphemeral(fmt.Sprintf("other-%d", i), true)
+		if i%10 == 0 {
+			b.GetHistory("active")
+		}
+	}
+
+	// A chat in use keeps its context. An idle one may be dropped, but whatever
+	// is written to it later still stays in memory.
+	if got := len(b.GetHistory("active")); got != 1 {
+		t.Errorf("active history length = %d, want 1", got)
+	}
+	enabled := true
+	b.AddMessage("idle", "assistant", "second")
+	b.AddFullMessage("idle", providers.Message{Role: "user", Content: "third"})
+	b.SetSummary("idle", "summary")
+	b.EnsureSessionMetadata("idle", &session.SessionScope{Version: session.ScopeVersionV1}, []string{"alias"})
+	_ = b.SetSessionMemoryEnabled("idle", &enabled)
+	if got := len(b.GetHistory("idle")); got != 2 {
+		t.Errorf("idle history length = %d, want 2", got)
+	}
+	b.TruncateHistory("idle", 1)
+	b.SetHistory("idle", []providers.Message{{Role: "user", Content: "fourth"}})
+	if err := b.Save("idle"); err != nil {
+		t.Fatal(err)
+	}
+
+	// A turn that is still finishing during shutdown must not fall through either.
+	if err := b.Close(); err != nil {
+		t.Fatal(err)
+	}
+	b.AddMessage("active", "assistant", "late")
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		t.Errorf("incognito session reached the disk: %s", entry.Name())
 	}
 }

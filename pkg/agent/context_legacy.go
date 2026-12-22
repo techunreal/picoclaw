@@ -119,7 +119,10 @@ func (m *legacyContextManager) forceCompression(sessionKey string) (compressionR
 	if agent == nil {
 		return compressionResult{}, false
 	}
+	return compressSessionHistory(agent, sessionKey)
+}
 
+func compressSessionHistory(agent *AgentInstance, sessionKey string) (compressionResult, bool) {
 	history := agent.Sessions.GetHistory(sessionKey)
 	if len(history) <= 2 {
 		return compressionResult{}, false

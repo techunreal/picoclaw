@@ -24,6 +24,11 @@ with the first batch that was built locally before tagging.
   instead of being queued as a normal message. The chat restores what it had
   removed. The buttons now follow a new `turn.state` signal, so they return only
   when the whole turn has ended, also after an error, a stop or a reconnect.
+- **Incognito chats stay off the disk.** Their messages were stored in the
+  `seahorse` database, and a chat evicted at the 64-session limit was written to
+  the normal session files. Results of background tasks started in an incognito
+  chat, evolution records and log previews are covered too. An incognito chat
+  that is still in use is no longer the first one to lose its context.
 
 ## [0.1.63] - 2026-11-28
 

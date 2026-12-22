@@ -2,13 +2,13 @@ package session
 
 import (
 	"strings"
-	"time"
 
 	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
 // maxEphemeralSessions bounds memory use when incognito chats are abandoned
-// before the gateway restarts. Oldest sessions are evicted first.
+// before the gateway restarts. The least recently used session loses its
+// messages first, but its key stays marked as incognito.
 const maxEphemeralSessions = 64
 
 type ephemeralSession struct {
@@ -17,7 +17,7 @@ type ephemeralSession struct {
 	scope         *SessionScope
 	aliases       []string
 	memoryEnabled *bool
-	createdAt     time.Time
+	lastUsed      uint64 // value of ephemeralClock at the last access
 }
 
 func (b *JSONLBackend) isEphemeralKey(sessionKey string) bool {
@@ -25,6 +25,11 @@ func (b *JSONLBackend) isEphemeralKey(sessionKey string) bool {
 	defer b.ephemeralMu.Unlock()
 	_, ok := b.ephemeral[sessionKey]
 	return ok
+}
+
+// IsSessionEphemeral reports whether a session must stay in memory only.
+func (b *JSONLBackend) IsSessionEphemeral(sessionKey string) bool {
+	return b.isEphemeralKey(strings.TrimSpace(sessionKey))
 }
 
 // SetSessionEphemeral puts a session into memory-only mode (or restores the
@@ -43,37 +48,54 @@ func (b *JSONLBackend) SetSessionEphemeral(sessionKey string, ephemeral bool) {
 	if b.ephemeral == nil {
 		b.ephemeral = make(map[string]*ephemeralSession)
 	}
-	if _, exists := b.ephemeral[sessionKey]; exists {
-		return
+	if _, exists := b.ephemeral[sessionKey]; !exists {
+		b.ephemeral[sessionKey] = nil
 	}
-	if len(b.ephemeral) >= maxEphemeralSessions {
-		b.evictOldestEphemeralLocked()
-	}
-	disabled := false
-	b.ephemeral[sessionKey] = &ephemeralSession{
-		memoryEnabled: &disabled,
-		createdAt:     time.Now(),
-	}
+	b.ephemeralStateLocked(sessionKey)
 }
 
-func (b *JSONLBackend) evictOldestEphemeralLocked() {
+// ephemeralStateLocked returns the in-memory state of an incognito session. The
+// map keeps a nil entry for a session whose messages were evicted: it restarts
+// empty instead of falling through to the persistent store.
+func (b *JSONLBackend) ephemeralStateLocked(sessionKey string) (*ephemeralSession, bool) {
+	state, ok := b.ephemeral[sessionKey]
+	if !ok {
+		return nil, false
+	}
+	if state == nil {
+		b.evictLeastRecentEphemeralLocked()
+		disabled := false
+		state = &ephemeralSession{memoryEnabled: &disabled}
+		b.ephemeral[sessionKey] = state
+	}
+	b.ephemeralClock++
+	state.lastUsed = b.ephemeralClock
+	return state, true
+}
+
+func (b *JSONLBackend) evictLeastRecentEphemeralLocked() {
+	live := 0
 	var oldestKey string
-	var oldest time.Time
+	var oldest uint64
 	for key, state := range b.ephemeral {
-		if oldestKey == "" || state.createdAt.Before(oldest) {
+		if state == nil {
+			continue
+		}
+		live++
+		if oldestKey == "" || state.lastUsed < oldest {
 			oldestKey = key
-			oldest = state.createdAt
+			oldest = state.lastUsed
 		}
 	}
-	if oldestKey != "" {
-		delete(b.ephemeral, oldestKey)
+	if live >= maxEphemeralSessions {
+		b.ephemeral[oldestKey] = nil
 	}
 }
 
 func (b *JSONLBackend) ephemeralAddMessage(sessionKey, role, content string) bool {
 	b.ephemeralMu.Lock()
 	defer b.ephemeralMu.Unlock()
-	state, ok := b.ephemeral[sessionKey]
+	state, ok := b.ephemeralStateLocked(sessionKey)
 	if !ok {
 		return false
 	}
@@ -84,7 +106,7 @@ func (b *JSONLBackend) ephemeralAddMessage(sessionKey, role, content string) boo
 func (b *JSONLBackend) ephemeralAddFullMessage(sessionKey string, msg providers.Message) bool {
 	b.ephemeralMu.Lock()
 	defer b.ephemeralMu.Unlock()
-	state, ok := b.ephemeral[sessionKey]
+	state, ok := b.ephemeralStateLocked(sessionKey)
 	if !ok {
 		return false
 	}
@@ -95,7 +117,7 @@ func (b *JSONLBackend) ephemeralAddFullMessage(sessionKey string, msg providers.
 func (b *JSONLBackend) ephemeralHistory(sessionKey string) ([]providers.Message, bool) {
 	b.ephemeralMu.Lock()
 	defer b.ephemeralMu.Unlock()
-	state, ok := b.ephemeral[sessionKey]
+	state, ok := b.ephemeralStateLocked(sessionKey)
 	if !ok {
 		return nil, false
 	}
@@ -105,7 +127,7 @@ func (b *JSONLBackend) ephemeralHistory(sessionKey string) ([]providers.Message,
 func (b *JSONLBackend) ephemeralEnsureMetadata(sessionKey string, scope *SessionScope, aliases []string) bool {
 	b.ephemeralMu.Lock()
 	defer b.ephemeralMu.Unlock()
-	state, ok := b.ephemeral[sessionKey]
+	state, ok := b.ephemeralStateLocked(sessionKey)
 	if !ok {
 		return false
 	}
@@ -117,7 +139,7 @@ func (b *JSONLBackend) ephemeralEnsureMetadata(sessionKey string, scope *Session
 func (b *JSONLBackend) ephemeralScope(sessionKey string) (*SessionScope, bool) {
 	b.ephemeralMu.Lock()
 	defer b.ephemeralMu.Unlock()
-	state, ok := b.ephemeral[sessionKey]
+	state, ok := b.ephemeralStateLocked(sessionKey)
 	if !ok {
 		return nil, false
 	}
@@ -127,7 +149,7 @@ func (b *JSONLBackend) ephemeralScope(sessionKey string) (*SessionScope, bool) {
 func (b *JSONLBackend) ephemeralMemoryEnabled(sessionKey string) (bool, bool, bool) {
 	b.ephemeralMu.Lock()
 	defer b.ephemeralMu.Unlock()
-	state, ok := b.ephemeral[sessionKey]
+	state, ok := b.ephemeralStateLocked(sessionKey)
 	if !ok {
 		return true, false, false
 	}
@@ -140,7 +162,7 @@ func (b *JSONLBackend) ephemeralMemoryEnabled(sessionKey string) (bool, bool, bo
 func (b *JSONLBackend) ephemeralSetMemoryEnabled(sessionKey string, enabled *bool) bool {
 	b.ephemeralMu.Lock()
 	defer b.ephemeralMu.Unlock()
-	state, ok := b.ephemeral[sessionKey]
+	state, ok := b.ephemeralStateLocked(sessionKey)
 	if !ok {
 		return false
 	}
@@ -151,7 +173,7 @@ func (b *JSONLBackend) ephemeralSetMemoryEnabled(sessionKey string, enabled *boo
 func (b *JSONLBackend) ephemeralSummary(sessionKey string) (string, bool) {
 	b.ephemeralMu.Lock()
 	defer b.ephemeralMu.Unlock()
-	state, ok := b.ephemeral[sessionKey]
+	state, ok := b.ephemeralStateLocked(sessionKey)
 	if !ok {
 		return "", false
 	}
@@ -161,7 +183,7 @@ func (b *JSONLBackend) ephemeralSummary(sessionKey string) (string, bool) {
 func (b *JSONLBackend) ephemeralSetSummary(sessionKey, summary string) bool {
 	b.ephemeralMu.Lock()
 	defer b.ephemeralMu.Unlock()
-	state, ok := b.ephemeral[sessionKey]
+	state, ok := b.ephemeralStateLocked(sessionKey)
 	if !ok {
 		return false
 	}
@@ -172,7 +194,7 @@ func (b *JSONLBackend) ephemeralSetSummary(sessionKey, summary string) bool {
 func (b *JSONLBackend) ephemeralSetHistory(sessionKey string, history []providers.Message) bool {
 	b.ephemeralMu.Lock()
 	defer b.ephemeralMu.Unlock()
-	state, ok := b.ephemeral[sessionKey]
+	state, ok := b.ephemeralStateLocked(sessionKey)
 	if !ok {
 		return false
 	}
@@ -183,7 +205,7 @@ func (b *JSONLBackend) ephemeralSetHistory(sessionKey string, history []provider
 func (b *JSONLBackend) ephemeralTruncate(sessionKey string, keepLast int) bool {
 	b.ephemeralMu.Lock()
 	defer b.ephemeralMu.Unlock()
-	state, ok := b.ephemeral[sessionKey]
+	state, ok := b.ephemeralStateLocked(sessionKey)
 	if !ok {
 		return false
 	}
@@ -196,8 +218,12 @@ func (b *JSONLBackend) ephemeralTruncate(sessionKey string, keepLast int) bool {
 	return true
 }
 
+// ephemeralClear drops all incognito messages. The keys stay marked, because a
+// turn that is still finishing during shutdown may write once more.
 func (b *JSONLBackend) ephemeralClear() {
 	b.ephemeralMu.Lock()
 	defer b.ephemeralMu.Unlock()
-	clear(b.ephemeral)
+	for key := range b.ephemeral {
+		b.ephemeral[key] = nil
+	}
 }

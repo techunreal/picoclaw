@@ -61,6 +61,7 @@ func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipel
 			ts.eventMeta("runTurn", "turn.end"),
 			TurnEndPayload{
 				Status:                turnStatus,
+				Incognito:             ts.isIncognito(),
 				Workspace:             ts.workspace,
 				Iterations:            ts.currentIteration(),
 				Duration:              time.Since(ts.startedAt),

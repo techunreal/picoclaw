@@ -96,6 +96,29 @@ func applyInboundMemoryPreference(
 	_ = store.SetSessionMemoryEnabled(sessionKey, &enabled)
 }
 
+func isIncognitoMessage(raw map[string]string) bool {
+	switch strings.ToLower(strings.TrimSpace(raw["incognito"])) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
+func isIncognitoSession(sessions session.SessionStore, sessionKey string) bool {
+	store, ok := sessions.(session.EphemeralSessionStore)
+	return ok && store.IsSessionEphemeral(sessionKey)
+}
+
+// isIncognito also covers child turns: they have their own session, but inherit
+// the inbound context of the incognito chat.
+func (ts *turnState) isIncognito() bool {
+	if inbound := ts.opts.Dispatch.InboundContext; inbound != nil && isIncognitoMessage(inbound.Raw) {
+		return true
+	}
+	return ts.agent != nil && isIncognitoSession(ts.agent.Sessions, ts.sessionKey)
+}
+
 func applyInboundIncognito(
 	sessions session.SessionStore,
 	sessionKey string,
@@ -104,9 +127,7 @@ func applyInboundIncognito(
 	if sessions == nil || strings.TrimSpace(sessionKey) == "" {
 		return
 	}
-	switch strings.ToLower(strings.TrimSpace(raw["incognito"])) {
-	case "1", "true", "yes", "on":
-	default:
+	if !isIncognitoMessage(raw) {
 		return
 	}
 	store, ok := sessions.(session.EphemeralSessionStore)
