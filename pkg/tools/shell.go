@@ -1206,6 +1206,10 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 		if err != nil {
 			return ""
 		}
+		// Paths from the command are resolved below, so the working directory must
+		// be too. Otherwise a short Windows name (RUNNER~1) or a linked workspace
+		// makes its own files look like they are outside.
+		cwdPath = resolveExistingPath(cwdPath)
 
 		// Web URL schemes whose path components (starting with //) should be exempt
 		// from workspace sandbox checks. file: is intentionally excluded so that
@@ -1284,11 +1288,8 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 				}
 			}
 
-			// Check symlinks and junctions
-			resolved, err := filepath.EvalSymlinks(p)
-			if err == nil {
-				p = resolved
-			}
+			// Follow links, also when the last part of the path does not exist yet
+			p = resolveExistingPath(p)
 
 			if safePaths[p] {
 				continue
@@ -1311,6 +1312,23 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 	}
 
 	return ""
+}
+
+// resolveExistingPath resolves links and short Windows names in the part of an
+// absolute path that exists and keeps the rest as it is.
+func resolveExistingPath(path string) string {
+	for current := path; ; current = filepath.Dir(current) {
+		if resolved, err := filepath.EvalSymlinks(current); err == nil {
+			rest, err := filepath.Rel(current, path)
+			if err != nil {
+				return path
+			}
+			return filepath.Join(resolved, rest)
+		}
+		if filepath.Dir(current) == current {
+			return path
+		}
+	}
 }
 
 func commandPathAbs(pathText, cwdPath string) (string, error) {

@@ -6,6 +6,19 @@ All notable changes to this fork of PicoClaw. Versions use the
 Earlier versions up to `0.1.27` are recorded as git tags. This file starts
 with the first batch that was built locally before tagging.
 
+## [Unreleased]
+
+### Fixed
+- **Commands work in a workspace that is opened under a short Windows name or
+  through a link.** With a folder such as `C:\Users\RUNNER~1\...`, or a symbolic
+  link to the workspace, the `exec` guard blocked the workspace's own files as
+  "path outside working dir". It now compares real paths on both sides.
+
+### Security
+- The `exec` guard follows a symbolic link in the workspace also when the file
+  behind it does not exist yet. Before, a command could create new files outside the
+  workspace through such a link.
+
 ## [0.1.65] - 2026-12-22
 
 ### Added
