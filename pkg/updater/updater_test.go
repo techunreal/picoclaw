@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,7 +53,10 @@ type testReleasePayload struct {
 	Assets  []testReleaseAsset `json:"assets"`
 }
 
-const testReleaseAPIPath = "/api.github.com/repos/sipeed/picoclaw/releases/latest"
+const (
+	testReleaseAPIPath = "/repos/techunreal/picoclaw/releases/latest"
+	testReleaseAPIURL  = "https://api.github.com" + testReleaseAPIPath
+)
 
 // TestDownloadAndExtractRelease_IntegrationLatestRelease downloads the latest
 // public release for a single platform as an opt-in smoke test.
@@ -142,7 +146,7 @@ func TestFindAssetInfo_SelectsPreferredAsset(t *testing.T) {
 	}))
 	defer server.Close()
 
-	withTestHTTPClient(t, server.Client())
+	withTestHTTPClient(t, server)
 
 	tests := []struct {
 		name         string
@@ -176,11 +180,11 @@ func TestFindAssetInfo_SelectsPreferredAsset(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			gotURL, gotChecksum, err := findAssetInfo(server.URL+testReleaseAPIPath, tc.platform, tc.arch)
+			gotURL, gotChecksum, err := findAssetInfo(testReleaseAPIURL, tc.platform, tc.arch)
 			if err != nil {
 				t.Fatalf(
 					"findAssetInfo(%q, %q, %q) error: %v",
-					server.URL+testReleaseAPIPath,
+					testReleaseAPIURL,
 					tc.platform,
 					tc.arch,
 					err,
@@ -226,9 +230,9 @@ func TestFindAssetInfo_UsesChecksumAssetWhenDigestMissing(t *testing.T) {
 	}))
 	defer server.Close()
 
-	withTestHTTPClient(t, server.Client())
+	withTestHTTPClient(t, server)
 
-	gotURL, gotChecksum, err := findAssetInfo(server.URL+testReleaseAPIPath, "windows", "amd64")
+	gotURL, gotChecksum, err := findAssetInfo(testReleaseAPIURL, "windows", "amd64")
 	if err != nil {
 		t.Fatalf("findAssetInfo returned error: %v", err)
 	}
@@ -270,9 +274,9 @@ func TestDownloadAndExtractRelease_ExtractsTarGz(t *testing.T) {
 	}))
 	defer server.Close()
 
-	withTestHTTPClient(t, server.Client())
+	withTestHTTPClient(t, server)
 
-	dir, err := DownloadAndExtractRelease(server.URL+testReleaseAPIPath, "linux", "amd64")
+	dir, err := DownloadAndExtractRelease(testReleaseAPIURL, "linux", "amd64")
 	if err != nil {
 		t.Fatalf("DownloadAndExtractRelease returned error: %v", err)
 	}
@@ -303,7 +307,7 @@ func TestDownloadAndExtractRelease_RetriesTransientAssetFailure(t *testing.T) {
 	var server *httptest.Server
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/api.github.com/repos/sipeed/picoclaw/releases/latest":
+		case testReleaseAPIPath:
 			w.Header().Set("Content-Type", "application/json")
 			fmt.Fprintf(
 				w,
@@ -325,10 +329,10 @@ func TestDownloadAndExtractRelease_RetriesTransientAssetFailure(t *testing.T) {
 	}))
 	defer server.Close()
 
-	withTestHTTPClient(t, server.Client())
+	withTestHTTPClient(t, server)
 
 	dir, err := DownloadAndExtractRelease(
-		server.URL+"/api.github.com/repos/sipeed/picoclaw/releases/latest",
+		testReleaseAPIURL,
 		"windows",
 		"amd64",
 	)
@@ -403,13 +407,104 @@ func writeReleasePayload(w http.ResponseWriter, payload testReleasePayload) {
 	_ = json.NewEncoder(w).Encode(payload)
 }
 
-func withTestHTTPClient(t *testing.T, client *http.Client) {
+// githubRewriteTransport sends api.github.com requests to the test server and
+// records every GitHub path, so tests can prove which repository was queried.
+type githubRewriteTransport struct {
+	target *url.URL
+	base   http.RoundTripper
+	paths  []string
+}
+
+func (rt *githubRewriteTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Host == "api.github.com" {
+		rt.paths = append(rt.paths, req.URL.Path)
+		req = req.Clone(req.Context())
+		req.URL.Scheme = rt.target.Scheme
+		req.URL.Host = rt.target.Host
+	} else if req.URL.Host != rt.target.Host {
+		return nil, fmt.Errorf("unexpected request to %s", req.URL)
+	}
+	return rt.base.RoundTrip(req)
+}
+
+func withTestHTTPClient(t *testing.T, server *httptest.Server) *githubRewriteTransport {
 	t.Helper()
 
+	target, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatalf("parse server URL: %v", err)
+	}
+	transport := &githubRewriteTransport{target: target, base: server.Client().Transport}
 	origClient := httpClient
-	httpClient = client
-	httpClient.Timeout = 5 * time.Second
+	httpClient = &http.Client{Transport: transport, Timeout: 5 * time.Second}
 	t.Cleanup(func() {
 		httpClient = origClient
 	})
+	return transport
+}
+
+func TestFindAssetInfo_EmptyURLUsesForkAndReportsMissingRelease(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	defer server.Close()
+	transport := withTestHTTPClient(t, server)
+
+	_, _, err := findAssetInfo("", "windows", "amd64")
+	if err == nil || !strings.Contains(err.Error(), "no published release") {
+		t.Fatalf("error = %v, want a clear missing release error", err)
+	}
+	if len(transport.paths) != 1 || transport.paths[0] != testReleaseAPIPath {
+		t.Fatalf("queried %v, want only %s", transport.paths, testReleaseAPIPath)
+	}
+}
+
+func TestDefaultReleaseURLsPointToFork(t *testing.T) {
+	for _, got := range []string{GetProdReleaseAPIURL(), GetNightlyReleaseAPIURL()} {
+		if !strings.HasPrefix(got, "https://api.github.com/repos/techunreal/picoclaw/") {
+			t.Errorf("default release URL = %q", got)
+		}
+	}
+}
+
+func TestFindAssetInfo_RejectsUnknownReleaseURL(t *testing.T) {
+	for _, releaseURL := range []string{
+		"https://gitlab.com/techunreal/picoclaw/-/releases",
+		"https://other-host.example/?api.github.com",
+		"https://api.github.com.evil.example/repos/techunreal/picoclaw/releases/latest",
+		"https://evil.example/api.github.com/repos/techunreal/picoclaw/releases/latest",
+		"https://api.github.com@evil.example/repos/a/b/releases/latest",
+		"http://api.github.com/repos/techunreal/picoclaw/releases/latest",
+		"https://github.com.evil.example/techunreal/picoclaw",
+		"https://github.com/techunreal",
+		"not a url",
+		"   ",
+	} {
+		t.Run(releaseURL, func(t *testing.T) {
+			server := httptest.NewServer(http.NotFoundHandler())
+			defer server.Close()
+			transport := withTestHTTPClient(t, server)
+
+			_, _, err := findAssetInfo(releaseURL, "windows", "amd64")
+			if err == nil || !strings.Contains(err.Error(), "unsupported release URL") {
+				t.Fatalf("error = %v, want unsupported release URL", err)
+			}
+			if len(transport.paths) != 0 {
+				t.Fatalf("rejected URL still queried %v", transport.paths)
+			}
+		})
+	}
+}
+
+func TestBuildReleaseAPIURL_AcceptsGitHubURLs(t *testing.T) {
+	for input, want := range map[string]string{
+		"":                                       testReleaseAPIURL,
+		"https://github.com/techunreal/picoclaw": testReleaseAPIURL,
+		"https://GitHub.com/techunreal/picoclaw/releases":              testReleaseAPIURL,
+		"https://github.com/techunreal/picoclaw/releases/tag/v0.1.64":  "https://api.github.com/repos/techunreal/picoclaw/releases/tags/v0.1.64",
+		"https://api.github.com/repos/sipeed/picoclaw/releases/tags/x": "https://api.github.com/repos/sipeed/picoclaw/releases/tags/x",
+	} {
+		got, err := buildReleaseAPIURL(input)
+		if err != nil || got != want {
+			t.Errorf("buildReleaseAPIURL(%q) = %q, %v; want %q", input, got, err, want)
+		}
+	}
 }

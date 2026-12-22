@@ -186,26 +186,31 @@ func UpdateSelf(programName string) error {
 	return UpdateSelfFromRelease("", runtime.GOOS, runtime.GOARCH, programName)
 }
 
+// releaseOwner is the GitHub account whose picoclaw releases are used when no
+// release URL is given. It must stay on this fork: upstream releases would
+// replace the fork binary.
+const releaseOwner = "techunreal"
+
 // GetReleaseAPIURL returns the GitHub Releases API URL for the given repo owner.
 // Example: owner="sky5454" -> https://api.github.com/repos/sky5454/picoclaw/releases/latest
 func GetReleaseAPIURL(owner string) string {
 	return fmt.Sprintf("https://api.github.com/repos/%s/picoclaw/releases/latest", owner)
 }
 
-// GetProdReleaseAPIURL returns the production release API URL (upstream).
+// GetProdReleaseAPIURL returns the latest release API URL of this fork.
 func GetProdReleaseAPIURL() string {
-	return GetReleaseAPIURL("sipeed")
+	return GetReleaseAPIURL(releaseOwner)
 }
 
 // GetReleaseTagAPIURL returns the GitHub Releases API URL for a specific tag.
-// Example: owner="sipeed", tag="nightly" -> https://api.github.com/repos/sipeed/picoclaw/releases/tags/nightly
+// Example: owner="techunreal", tag="nightly" -> https://api.github.com/repos/techunreal/picoclaw/releases/tags/nightly
 func GetReleaseTagAPIURL(owner, tag string) string {
 	return fmt.Sprintf("https://api.github.com/repos/%s/picoclaw/releases/tags/%s", owner, tag)
 }
 
-// GetNightlyReleaseAPIURL returns the nightly release API URL for the production repo.
+// GetNightlyReleaseAPIURL returns the nightly release API URL of this fork.
 func GetNightlyReleaseAPIURL() string {
-	return GetReleaseTagAPIURL("sipeed", "nightly")
+	return GetReleaseTagAPIURL(releaseOwner, "nightly")
 }
 
 // findAssetURL resolves the appropriate asset URL for the given release
@@ -217,11 +222,9 @@ func findAssetInfo(releaseURL, platform, arch string) (string, string, error) {
 		return "", "", fmt.Errorf("no checksum found for asset %s", releaseURL)
 	}
 
-	apiURL := buildReleaseAPIURL(releaseURL)
-	if apiURL == "" {
-		// If caller provided an empty releaseURL, default to the
-		// production latest release API URL (stable release).
-		apiURL = GetProdReleaseAPIURL()
+	apiURL, err := buildReleaseAPIURL(releaseURL)
+	if err != nil {
+		return "", "", err
 	}
 
 	resp, err := getWithRetry(apiURL)
@@ -229,6 +232,9 @@ func findAssetInfo(releaseURL, platform, arch string) (string, string, error) {
 		return "", "", err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return "", "", fmt.Errorf("no published release found at %s", apiURL)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return "", "", fmt.Errorf("failed to query releases: status %d", resp.StatusCode)
 	}
@@ -386,33 +392,40 @@ func looksLikeDirectAssetURL(u string) bool {
 	return false
 }
 
-func buildReleaseAPIURL(releaseURL string) string {
+// buildReleaseAPIURL maps a release selector to a GitHub Releases API URL. An
+// empty selector means the latest release of this fork. Anything that is not a
+// GitHub release URL is an error; it never falls back to another repository.
+func buildReleaseAPIURL(releaseURL string) (string, error) {
 	if releaseURL == "" {
-		return ""
+		return GetProdReleaseAPIURL(), nil
 	}
-	if strings.Contains(releaseURL, "api.github.com") {
-		return releaseURL
-	}
+	unsupported := fmt.Errorf(
+		"unsupported release URL %q: expected https://github.com/<owner>/<repo> or https://api.github.com/...",
+		releaseURL,
+	)
 	u, err := url.Parse(releaseURL)
-	if err != nil {
-		return ""
+	if err != nil || u.Scheme != "https" {
+		return "", unsupported
 	}
-	if u.Host != "github.com" {
-		return ""
+	if strings.EqualFold(u.Host, "api.github.com") {
+		return releaseURL, nil
+	}
+	if !strings.EqualFold(u.Host, "github.com") {
+		return "", unsupported
 	}
 	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
 	if len(parts) < 2 {
-		return ""
+		return "", unsupported
 	}
 	owner := parts[0]
 	repo := parts[1]
 	// if tag specified
 	if len(parts) >= 5 && parts[2] == "releases" && parts[3] == "tag" {
 		tag := parts[4]
-		return fmt.Sprintf("https://api.github.com/repos/%s/%s/releases/tags/%s", owner, repo, tag)
+		return fmt.Sprintf("https://api.github.com/repos/%s/%s/releases/tags/%s", owner, repo, tag), nil
 	}
 	// default to latest
-	return fmt.Sprintf("https://api.github.com/repos/%s/%s/releases/latest", owner, repo)
+	return fmt.Sprintf("https://api.github.com/repos/%s/%s/releases/latest", owner, repo), nil
 }
 
 // NOTE: helper functions to compute SHA256 from URL/path were removed

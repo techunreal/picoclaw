@@ -6,6 +6,14 @@ All notable changes to this fork of PicoClaw. Versions use the
 Earlier versions up to `0.1.27` are recorded as git tags. This file starts
 with the first batch that was built locally before tagging.
 
+## [0.1.64] - 2026-12-22
+
+### Fixed
+- **Self-update stays on this fork:** `picoclaw update` and `/api/update` now
+  default to `techunreal/picoclaw`. They used to install the upstream release
+  over the fork. A missing release or an unsupported release URL is reported as
+  an error, and GitHub hosts are matched exactly.
+
 ## [0.1.63] - 2026-11-28
 
 ### Added
