@@ -33,6 +33,10 @@ with the first batch that was built locally before tagging.
   voice server could belong to another program after a restart. The process is
   now stopped only when its command line shows it is that server; otherwise only
   the saved ID is cleared.
+- **Importing an agent with a long ID no longer hangs.** When an ID of 54 or
+  more characters was already taken, the search for a free one never ended and
+  blocked all further settings changes. The ID is now shortened to make room for
+  the suffix, and the search is limited.
 
 ## [0.1.63] - 2026-11-28
 

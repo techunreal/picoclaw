@@ -343,7 +343,11 @@ func (h *Handler) handleImportAgentBundle(w http.ResponseWriter, r *http.Request
 		originalID = strings.TrimSpace(manifest.AgentID)
 	}
 	id := normalizeBundleAgentID(originalID, incoming.Name)
-	id = uniqueBundleAgentID(cfg, agentsRoot, id)
+	id, err = uniqueBundleAgentID(cfg, agentsRoot, id)
+	if err != nil {
+		writeAgentsAPIError(w, http.StatusInternalServerError, "agent_id_unavailable", err.Error())
+		return
+	}
 
 	finalWorkspace := filepath.Join(agentsRoot, id)
 	if err := os.Rename(staging, finalWorkspace); err != nil {
@@ -629,6 +633,10 @@ func extractBundleWorkspace(entries []*zip.File, staging string) (int, error) {
 	return files, nil
 }
 
+// maxBundleIDAttempts is far above the agent limit; it only leaves room for
+// workspace folders left behind by removed agents.
+const maxBundleIDAttempts = 1000
+
 func normalizeBundleAgentID(rawID, name string) string {
 	id := routing.NormalizeAgentID(strings.TrimSpace(rawID))
 	if !agentIDPattern.MatchString(id) || id == routing.DefaultAgentID {
@@ -662,28 +670,32 @@ func slugBundleName(name string) string {
 	return strings.Trim(b.String(), "-_")
 }
 
-func uniqueBundleAgentID(cfg *config.Config, agentsRoot, base string) string {
-	candidate := base
-	for suffix := 0; ; suffix++ {
-		if suffix == 1 {
-			candidate = base + "-imported"
-		} else if suffix > 1 {
-			candidate = fmt.Sprintf("%s-imported-%d", base, suffix)
+// uniqueBundleAgentID returns base, or base with an "-imported" suffix when the ID
+// or its workspace folder is taken. The base is shortened, never the suffix, so
+// every attempt gives a different ID.
+func uniqueBundleAgentID(cfg *config.Config, agentsRoot, base string) (string, error) {
+	taken := make(map[string]bool, len(cfg.Agents.List))
+	for i := range cfg.Agents.List {
+		taken[routing.NormalizeAgentID(strings.TrimSpace(cfg.Agents.List[i].ID))] = true
+	}
+	for attempt := range maxBundleIDAttempts {
+		suffix := ""
+		if attempt == 1 {
+			suffix = "-imported"
+		} else if attempt > 1 {
+			suffix = fmt.Sprintf("-imported-%d", attempt)
 		}
-		if len(candidate) > 64 {
-			candidate = candidate[:64]
+		candidate := base[:min(len(base), routing.MaxAgentIDLength-len(suffix))] + suffix
+		if taken[candidate] {
+			continue
 		}
-		exists := false
-		for i := range cfg.Agents.List {
-			if routing.NormalizeAgentID(strings.TrimSpace(cfg.Agents.List[i].ID)) == candidate {
-				exists = true
-				break
-			}
+		_, err := os.Stat(filepath.Join(agentsRoot, candidate))
+		if errors.Is(err, fs.ErrNotExist) {
+			return candidate, nil
 		}
-		if !exists {
-			if _, err := os.Stat(filepath.Join(agentsRoot, candidate)); os.IsNotExist(err) {
-				return candidate
-			}
+		if err != nil {
+			return "", fmt.Errorf("check agent workspace: %w", err)
 		}
 	}
+	return "", fmt.Errorf("no free agent ID found for %q", base)
 }
