@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"syscall"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 func isWindows() bool { return true }
@@ -38,6 +40,27 @@ func hideWindow(cmd *exec.Cmd) {
 	}
 	cmd.SysProcAttr.HideWindow = true
 	cmd.SysProcAttr.CreationFlags |= 0x08000000 // CREATE_NO_WINDOW
+}
+
+// processCommandLine returns the full command line of a running process.
+func processCommandLine(pid int) (string, error) {
+	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return "", err
+	}
+	defer windows.CloseHandle(handle)
+
+	// The result is a UNICODE_STRING followed by its text. A command line has at
+	// most 32767 characters, so this buffer always fits.
+	buf := make([]uint64, (64*1024+64)/8)
+	var size uint32
+	if err := windows.NtQueryInformationProcess(
+		handle, windows.ProcessCommandLineInformation,
+		unsafe.Pointer(&buf[0]), uint32(len(buf)*8), &size,
+	); err != nil {
+		return "", err
+	}
+	return (*windows.NTUnicodeString)(unsafe.Pointer(&buf[0])).String(), nil
 }
 
 func killProcessTree(pid int) {

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/logger"
 )
 
 // PythonInfo describes the Python interpreter available for the local TTS
@@ -829,15 +830,12 @@ func (m *Manager) EnsureRunning(id string) error {
 		return nil
 	}
 	if installed.PID > 0 {
-		killProcessTree(installed.PID)
+		m.killRecordedProcess(installed)
 		installed.PID = 0
 		_ = m.saveRegistry(installed)
 		time.Sleep(300 * time.Millisecond)
 	}
-	if cmd, ok := m.processes[id]; ok && cmd.Process != nil {
-		killProcessTree(cmd.Process.Pid)
-		delete(m.processes, id)
-	}
+	m.killOwnProcessLocked(id, installed)
 	if err := m.startLocked(&installed); err != nil {
 		return err
 	}
@@ -943,16 +941,57 @@ func (m *Manager) healthy(installed Installed) bool {
 	return payload.Status == "ok" && payload.Version == sidecarVersion
 }
 
+// isSidecarProcess reports whether pid is the sidecar of this installed model.
+// The system reuses process IDs, so a recorded one may belong to any program by
+// now. Anything that cannot be verified is treated as not ours.
+func (m *Manager) isSidecarProcess(pid int, installed Installed) bool {
+	if pid <= 0 || installed.Dir == "" || installed.Token == "" {
+		return false
+	}
+	commandLine, err := processCommandLine(pid)
+	return err == nil &&
+		strings.Contains(commandLine, filepath.Base(m.serverPath())) &&
+		strings.Contains(commandLine, installed.Dir) &&
+		strings.Contains(commandLine, installed.Token)
+}
+
+// killRecordedProcess stops the process whose ID was saved in the registry,
+// possibly by an earlier run of the application.
+func (m *Manager) killRecordedProcess(installed Installed) {
+	if installed.PID <= 0 {
+		return
+	}
+	if !m.isSidecarProcess(installed.PID, installed) {
+		logger.InfoCF("tts", "Recorded sidecar process is gone or not ours; leaving it alone",
+			map[string]any{"model": installed.RecipeID, "pid": installed.PID})
+		return
+	}
+	killProcessTree(installed.PID)
+}
+
+// killOwnProcessLocked stops a sidecar started by this manager. Process.Kill
+// cannot hit a reused process ID, so it is the fallback when the command line
+// cannot be verified.
+func (m *Manager) killOwnProcessLocked(id string, installed Installed) {
+	cmd, ok := m.processes[id]
+	if !ok || cmd.Process == nil {
+		return
+	}
+	if m.isSidecarProcess(cmd.Process.Pid, installed) {
+		killProcessTree(cmd.Process.Pid)
+	} else {
+		_ = cmd.Process.Kill()
+	}
+	delete(m.processes, id)
+}
+
 func (m *Manager) Stop(id string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if cmd, ok := m.processes[id]; ok && cmd.Process != nil {
-		killProcessTree(cmd.Process.Pid)
-		delete(m.processes, id)
-	}
 	registry := m.loadRegistry()
+	m.killOwnProcessLocked(id, registry[id])
 	if installed, ok := registry[id]; ok {
-		killProcessTree(installed.PID)
+		m.killRecordedProcess(installed)
 		installed.PID = 0
 		registry[id] = installed
 		_ = m.writeRegistry(registry)

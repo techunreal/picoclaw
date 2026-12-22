@@ -29,6 +29,10 @@ with the first batch that was built locally before tagging.
   the normal session files. Results of background tasks started in an incognito
   chat, evolution records and log previews are covered too. An incognito chat
   that is still in use is no longer the first one to lose its context.
+- **Local TTS no longer kills unrelated programs.** The process ID saved for a
+  voice server could belong to another program after a restart. The process is
+  now stopped only when its command line shows it is that server; otherwise only
+  the saved ID is cleared.
 
 ## [0.1.63] - 2026-11-28
 
