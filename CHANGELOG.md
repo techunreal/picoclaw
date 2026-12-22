@@ -8,6 +8,10 @@ with the first batch that was built locally before tagging.
 
 ## [Unreleased]
 
+### Changed
+- CI checks the Web UI with Node 24. Node 22 sorts the `node:test` import
+  differently and reported four correctly formatted files.
+
 ### Fixed
 - **Commands work in a workspace that is opened under a short Windows name or
   through a link.** With a folder such as `C:\Users\RUNNER~1\...`, or a symbolic
