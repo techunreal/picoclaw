@@ -44,6 +44,7 @@ import {
   getSubmittedAPIBase,
   normalizeApiBase,
 } from "./model-provider-form-shared"
+import { modelStreamingPayload } from "./model-streaming"
 import { type FieldValidation, validateModelField } from "./model-validation"
 import { ProviderCombobox } from "./provider-combobox"
 import {
@@ -430,7 +431,7 @@ export function AddModelSheet({
           : undefined,
         thinking_level: form.thinkingLevel.trim() || undefined,
         tool_schema_transform: form.toolSchemaTransform.trim() || undefined,
-        streaming: form.streamingEnabled ? { enabled: true } : undefined,
+        streaming: modelStreamingPayload(form.streamingEnabled),
         extra_body: extraBody,
         custom_headers: customHeaders,
       })

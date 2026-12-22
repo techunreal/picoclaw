@@ -348,7 +348,7 @@
       "toolSchemaTransform": "টুল স্কিমা ট্রান্সফর্ম",
       "toolSchemaTransformHint": "টুল JSON স্কিমার জন্য ঐচ্ছিক সামঞ্জস্যতা ট্রান্সফর্ম। নেটিভ আচরণের জন্য খালি রাখুন। সমর্থিত মান: simple।",
       "streamingEnabled": "স্ট্রিমিং আউটপুট",
-      "streamingEnabledHint": "এই মডেল এন্ট্রিকে প্রোভাইডার স্ট্রিমিং অনুরোধ চেষ্টা করার অনুমতি দিন। বর্তমান চ্যানেল স্ট্রিমিং সুইচও সক্ষম থাকতে হবে।",
+      "streamingEnabledHint": "উত্তর লেখা চলার সময়ই তা দেখান। ডিফল্টভাবে চালু। বর্তমান চ্যানেল স্ট্রিমিং সুইচও সক্ষম থাকতে হবে।",
       "extraBody": "Extra Body",
       "extraBodyHint": "অনুরোধ বডিতে ইনজেক্ট করার অতিরিক্ত JSON ক্ষেত্র, যেমন {\"reasoning_split\": true}।",
       "customHeaders": "Custom Headers",

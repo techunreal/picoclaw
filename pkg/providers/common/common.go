@@ -321,16 +321,16 @@ func ParseResponse(body io.Reader) (*LLMResponse, error) {
 		Reasoning:        choice.Message.Reasoning,
 		ReasoningDetails: choice.Message.ReasoningDetails,
 		ToolCalls:        toolCalls,
-		FinishReason:     normalizeFinishReason(choice.FinishReason),
+		FinishReason:     NormalizeFinishReason(choice.FinishReason),
 		Usage:            apiResponse.Usage,
 	}
 	NormalizeTextToolCalls(response)
 	return response, nil
 }
 
-// normalizeFinishReason normalizes finish_reason values across providers.
+// NormalizeFinishReason normalizes finish_reason values across providers.
 // Converts "length" to "truncated" for consistent handling.
-func normalizeFinishReason(reason string) string {
+func NormalizeFinishReason(reason string) string {
 	if reason == "length" {
 		return "truncated"
 	}

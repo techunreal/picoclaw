@@ -156,12 +156,12 @@ func TestModelConfig_StreamingConfig(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Unmarshal() error = %v", err)
 		}
-		if !cfg.Streaming.Enabled {
+		if !cfg.Streaming.IsEnabled() {
 			t.Fatal("Streaming.Enabled = false, want true")
 		}
 	})
 
-	t.Run("defaults disabled", func(t *testing.T) {
+	t.Run("defaults enabled", func(t *testing.T) {
 		var cfg ModelConfig
 		err := json.Unmarshal([]byte(`{
 			"model_name": "plain-model",
@@ -170,8 +170,8 @@ func TestModelConfig_StreamingConfig(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Unmarshal() error = %v", err)
 		}
-		if cfg.Streaming.Enabled {
-			t.Fatal("Streaming.Enabled = true, want false by default")
+		if !cfg.Streaming.IsEnabled() {
+			t.Fatal("Streaming.Enabled = false, want true by default")
 		}
 	})
 

@@ -46,6 +46,7 @@ import {
   getSubmittedAPIBase,
   normalizeApiBase,
 } from "./model-provider-form-shared"
+import { isModelStreamingEnabled, modelStreamingPayload } from "./model-streaming"
 import { type FieldValidation, validateModelField } from "./model-validation"
 import { ProviderCombobox } from "./provider-combobox"
 import {
@@ -112,7 +113,7 @@ function buildInitialEditForm(model: ModelInfo): EditForm {
     requestTimeout: model.request_timeout ? String(model.request_timeout) : "",
     thinkingLevel: model.thinking_level ?? "",
     toolSchemaTransform: model.tool_schema_transform ?? "",
-    streamingEnabled: model.streaming?.enabled === true,
+    streamingEnabled: isModelStreamingEnabled(model.streaming),
     extraBody: model.extra_body
       ? JSON.stringify(model.extra_body, null, 2)
       : "",
@@ -159,7 +160,7 @@ export function EditModelSheet({
     requestTimeout: "",
     thinkingLevel: "",
     toolSchemaTransform: "",
-    streamingEnabled: false,
+    streamingEnabled: true,
     extraBody: "",
     customHeaders: "",
     inputCost: "",
@@ -443,10 +444,6 @@ export function EditModelSheet({
     try {
       const modelId = form.modelId.trim()
       const provider = canonicalProvider
-      const streaming =
-        model.streaming?.enabled === true || form.streamingEnabled
-          ? { enabled: form.streamingEnabled }
-          : undefined
       const pendingAPIKeys = newAPIKeys
         .map((key) => key.trim())
         .filter(Boolean)
@@ -472,7 +469,7 @@ export function EditModelSheet({
           : undefined,
         thinking_level: form.thinkingLevel.trim() || undefined,
         tool_schema_transform: form.toolSchemaTransform.trim() || undefined,
-        streaming,
+        streaming: modelStreamingPayload(form.streamingEnabled),
         extra_body: extraBody,
         custom_headers: customHeaders,
         input_cost_per_million: form.inputCost ? Number(form.inputCost) : 0,

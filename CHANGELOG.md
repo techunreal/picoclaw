@@ -9,6 +9,15 @@ with the first batch that was built locally before tagging.
 ## [0.1.64.1] - 2026-12-22
 
 ### Changed
+- **Streaming is on for every model by default.** Only an explicit
+  `"streaming": {"enabled": false}` turns it off, and that value is now kept when
+  the config is saved, also for models with several keys. The model dialogs and
+  the models API follow the same rule. The channel switch works as before.
+- Streams ask for token usage (`stream_options.include_usage`). When a server
+  rejects the field, the request is sent once without it, and this is remembered
+  for that model until the application restarts.
+- A failed stream no longer causes an immediate second request on HTTP 401, 402,
+  403 and 429 or on connection errors.
 - **Fewer DuckDuckGo requests, fewer blocks.** Two seconds between requests was
   not enough: a real session was blocked on the seventh search. Requests are now
   eight seconds apart, and a search that would wait longer than 30 seconds uses
@@ -27,6 +36,10 @@ with the first batch that was built locally before tagging.
   empty results are not kept.
 
 ### Fixed
+- Streams now give the same result as normal responses: a server that ignores
+  streaming no longer produces an empty answer, parallel tool calls are not mixed
+  up or lost, thought signatures and errors sent inside the stream are kept, and
+  the request timeout applies until the answer starts.
 - Stopping a turn cancels a search that is waiting in the queue. It no longer
   goes on to the next provider or uses up a place in the queue.
 

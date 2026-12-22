@@ -158,12 +158,11 @@ func (p *GeminiProvider) ChatStreamEvents(
 	p.applyHeaders(req)
 	req.Header.Set("Accept", "text/event-stream")
 
-	// Streaming should not use a whole-request timeout; context cancellation is the guard.
-	streamClient := &http.Client{Transport: p.httpClient.Transport}
-	resp, err := streamClient.Do(req)
+	resp, done, err := common.DoStreamRequest(p.httpClient, req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to send request: %w", err)
+		return nil, err
 	}
+	defer done()
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {

@@ -822,12 +822,22 @@ type VoiceConfig struct {
 	ElevenLabsAPIKey  string            `json:"elevenlabs_api_key,omitempty" env:"PICOCLAW_VOICE_ELEVENLABS_API_KEY"`
 }
 
+// ModelStreamingConfig switches streaming for one model. Streaming is on unless
+// Enabled is explicitly false, so nil and false must stay distinguishable.
 type ModelStreamingConfig struct {
-	Enabled bool `json:"enabled,omitempty"`
+	Enabled *bool `json:"enabled,omitempty"`
+}
+
+func NewModelStreamingConfig(enabled bool) ModelStreamingConfig {
+	return ModelStreamingConfig{Enabled: &enabled}
 }
 
 func (c ModelStreamingConfig) IsZero() bool {
-	return !c.Enabled
+	return c.Enabled == nil
+}
+
+func (c ModelStreamingConfig) IsEnabled() bool {
+	return c.Enabled == nil || *c.Enabled
 }
 
 // ModelConfig represents a model-centric provider configuration.
@@ -859,7 +869,7 @@ type ModelConfig struct {
 	RequestTimeout      int                  `json:"request_timeout,omitempty"`
 	ThinkingLevel       string               `json:"thinking_level,omitempty"`        // Extended thinking: off|low|medium|high|xhigh|adaptive
 	ToolSchemaTransform string               `json:"tool_schema_transform,omitempty"` // Optional tool schema compatibility transform (e.g. "simple")
-	Streaming           ModelStreamingConfig `json:"streaming,omitzero"`              // Opt-in for provider streaming on this model entry
+	Streaming           ModelStreamingConfig `json:"streaming,omitzero"`              // Provider streaming; on unless explicitly disabled
 	ExtraBody           map[string]any       `json:"extra_body,omitempty"`            // Additional fields to inject into request body
 	CustomHeaders       map[string]string    `json:"custom_headers,omitempty"`        // Additional headers to inject into every HTTP request
 

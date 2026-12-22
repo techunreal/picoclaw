@@ -349,7 +349,7 @@
       "toolSchemaTransform": "Transformação de Schema de Ferramentas",
       "toolSchemaTransformHint": "Transformação opcional de compatibilidade para schemas JSON de ferramentas. Deixe em branco para o comportamento nativo. Valor suportado: simple.",
       "streamingEnabled": "Saída Streaming",
-      "streamingEnabledHint": "Permite que esta entrada de modelo tente requisições de provider streaming. O switch de streaming do canal atual também precisa estar habilitado.",
+      "streamingEnabledHint": "Mostra a resposta enquanto ela é escrita. Ativado por padrão. O switch de streaming do canal atual também precisa estar habilitado.",
       "extraBody": "Body Extra",
       "extraBodyHint": "Campos JSON adicionais para injetar no body da requisição, ex: {\"reasoning_split\": true}.",
       "customHeaders": "Headers Customizados",

@@ -60,7 +60,7 @@ type modelResponse struct {
 	RequestTimeout       int                         `json:"request_timeout,omitempty"`
 	ThinkingLevel        string                      `json:"thinking_level,omitempty"`
 	ToolSchemaTransform  string                      `json:"tool_schema_transform,omitempty"`
-	Streaming            config.ModelStreamingConfig `json:"streaming,omitempty"`
+	Streaming            config.ModelStreamingConfig `json:"streaming"`
 	ExtraBody            map[string]any              `json:"extra_body,omitempty"`
 	CustomHeaders        map[string]string           `json:"custom_headers,omitempty"`
 	ContextWindow        int                         `json:"context_window,omitempty"`
@@ -717,7 +717,7 @@ func (h *Handler) handleListModels(w http.ResponseWriter, r *http.Request) {
 			RequestTimeout:       m.RequestTimeout,
 			ThinkingLevel:        m.ThinkingLevel,
 			ToolSchemaTransform:  m.ToolSchemaTransform,
-			Streaming:            m.Streaming,
+			Streaming:            config.NewModelStreamingConfig(m.Streaming.IsEnabled()),
 			ExtraBody:            m.ExtraBody,
 			CustomHeaders:        m.CustomHeaders,
 			ContextWindow:        m.ContextWindow,

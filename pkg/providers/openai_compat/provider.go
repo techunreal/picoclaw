@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/logger"
@@ -605,6 +607,37 @@ func (p *Provider) ChatStreamEvents(
 	requestBody := p.buildRequestBody(messages, tools, model, options)
 	requestBody["stream"] = true
 
+	// Without this option most servers leave token usage out of a stream.
+	usageKey := p.apiBase + "|" + model
+	_, configured := requestBody["stream_options"]
+	_, rejected := streamUsageRejected.Load(usageKey)
+	if !configured && !rejected {
+		requestBody["stream_options"] = map[string]any{"include_usage": true}
+	}
+
+	response, err := p.sendStreamRequest(ctx, requestBody, onChunk)
+	if errors.Is(err, errStreamUsageRejected) && !configured && !rejected {
+		streamUsageRejected.Store(usageKey, true)
+		delete(requestBody, "stream_options")
+		response, err = p.sendStreamRequest(ctx, requestBody, onChunk)
+	}
+	return response, err
+}
+
+var (
+	// streamUsageRejected holds the "api base|model" pairs that refused
+	// stream_options. It is shared by all provider instances until the process
+	// ends, because a configuration reload creates new ones.
+	streamUsageRejected sync.Map
+
+	errStreamUsageRejected = errors.New("stream_options rejected")
+)
+
+func (p *Provider) sendStreamRequest(
+	ctx context.Context,
+	requestBody map[string]any,
+	onChunk func(StreamChunk),
+) (*LLMResponse, error) {
 	jsonData, err := json.Marshal(requestBody)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal request: %w", err)
@@ -625,21 +658,54 @@ func (p *Provider) ChatStreamEvents(
 	}
 	p.applyCustomHeaders(req)
 
-	// Use a client without Timeout for streaming — the http.Client.Timeout covers
-	// the entire request lifecycle including body reads, which would kill long streams.
-	// Context cancellation still provides the safety net.
-	streamClient := &http.Client{Transport: p.httpClient.Transport}
-	resp, err := streamClient.Do(req)
+	resp, done, err := common.DoStreamRequest(p.httpClient, req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to send request: %w", err)
+		return nil, err
 	}
+	defer done()
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, common.HandleErrorResponse(resp, p.apiBase)
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
+		resp.Body = io.NopCloser(bytes.NewReader(body))
+		httpErr := common.HandleErrorResponse(resp, p.apiBase)
+		if rejectsStreamUsage(resp.StatusCode, body) {
+			return nil, fmt.Errorf("%w: %w", errStreamUsageRejected, httpErr)
+		}
+		return nil, httpErr
 	}
 
-	return parseStreamResponse(ctx, withStreamingReadIdleTimeout(resp.Body, defaultStreamingReadIdleTimeout), onChunk)
+	// A server without streaming support ignores "stream" and sends one JSON
+	// document. Use it as it is instead of asking again.
+	reader := bufio.NewReader(withStreamingReadIdleTimeout(resp.Body, defaultStreamingReadIdleTimeout))
+	if startsWithDocument(reader) {
+		resp.Body = io.NopCloser(reader)
+		return common.ReadAndParseResponse(resp, p.apiBase)
+	}
+	return parseStreamResponse(ctx, reader, onChunk)
+}
+
+func rejectsStreamUsage(status int, body []byte) bool {
+	if status != http.StatusBadRequest && status != http.StatusUnprocessableEntity {
+		return false
+	}
+	return bytes.Contains(body, []byte("stream_options")) || bytes.Contains(body, []byte("include_usage"))
+}
+
+// startsWithDocument reports whether the body is JSON or HTML, not an event stream.
+func startsWithDocument(reader *bufio.Reader) bool {
+	for {
+		next, err := reader.Peek(1)
+		if err != nil {
+			return false
+		}
+		switch next[0] {
+		case ' ', '\t', '\r', '\n':
+			_, _ = reader.Discard(1)
+		default:
+			return next[0] == '{' || next[0] == '<'
+		}
+	}
 }
 
 func withStreamingReadIdleTimeout(body io.ReadCloser, timeout time.Duration) io.ReadCloser {
@@ -675,6 +741,20 @@ func (b *streamingReadIdleTimeoutBody) Close() error {
 	return b.body.Close()
 }
 
+// streamEventError converts an error that arrives inside a 200 stream.
+func streamEventError(raw json.RawMessage) error {
+	var details struct {
+		Code json.Number `json:"code"`
+	}
+	preview := common.ResponsePreview(raw, 128)
+	if json.Unmarshal(raw, &details) == nil {
+		if status, err := details.Code.Int64(); err == nil && status >= 400 && status < 600 {
+			return &common.HTTPError{StatusCode: int(status), BodyPreview: preview}
+		}
+	}
+	return fmt.Errorf("stream error: %s", preview)
+}
+
 // parseStreamResponse parses an OpenAI-compatible SSE stream.
 func parseStreamResponse(
 	ctx context.Context,
@@ -690,11 +770,14 @@ func parseStreamResponse(
 
 	// Tool call assembly: OpenAI streams tool calls as incremental deltas
 	type toolAccum struct {
-		id       string
-		name     string
-		argsJSON strings.Builder
+		id               string
+		name             string
+		thoughtSignature string
+		argsJSON         strings.Builder
 	}
 	activeTools := map[int]*toolAccum{}
+	var toolOrder []*toolAccum
+	sawEvent := false
 
 	processEvent := func(data string) error {
 		if strings.TrimSpace(data) == "" {
@@ -715,18 +798,25 @@ func parseStreamResponse(
 						Index    int    `json:"index"`
 						ID       string `json:"id"`
 						Function *struct {
-							Name      string `json:"name"`
-							Arguments string `json:"arguments"`
+							Name             string `json:"name"`
+							Arguments        string `json:"arguments"`
+							ThoughtSignature string `json:"thought_signature"`
 						} `json:"function"`
+						ExtraContent *ExtraContent `json:"extra_content"`
 					} `json:"tool_calls"`
 				} `json:"delta"`
 				FinishReason *string `json:"finish_reason"`
 			} `json:"choices"`
-			Usage *UsageInfo `json:"usage"`
+			Usage *UsageInfo      `json:"usage"`
+			Error json.RawMessage `json:"error"`
 		}
 
 		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
 			return fmt.Errorf("failed to decode stream event: %w", err)
+		}
+		sawEvent = true
+		if len(chunk.Error) > 0 && string(chunk.Error) != "null" {
+			return streamEventError(chunk.Error)
 		}
 
 		if chunk.Usage != nil {
@@ -766,9 +856,11 @@ func parseStreamResponse(
 		// Accumulate tool call deltas
 		for _, tc := range choice.Delta.ToolCalls {
 			acc, ok := activeTools[tc.Index]
-			if !ok {
+			// Some servers send index 0 for every call; a new ID starts a new one.
+			if !ok || (tc.ID != "" && acc.id != "" && tc.ID != acc.id) {
 				acc = &toolAccum{}
 				activeTools[tc.Index] = acc
+				toolOrder = append(toolOrder, acc)
 			}
 			if tc.ID != "" {
 				acc.id = tc.ID
@@ -780,6 +872,13 @@ func parseStreamResponse(
 				if tc.Function.Arguments != "" {
 					acc.argsJSON.WriteString(tc.Function.Arguments)
 				}
+				if tc.Function.ThoughtSignature != "" {
+					acc.thoughtSignature = tc.Function.ThoughtSignature
+				}
+			}
+			if tc.ExtraContent != nil && tc.ExtraContent.Google != nil &&
+				tc.ExtraContent.Google.ThoughtSignature != "" {
+				acc.thoughtSignature = tc.ExtraContent.Google.ThoughtSignature
 			}
 		}
 
@@ -836,13 +935,13 @@ func parseStreamResponse(
 		}
 	}
 
+	if !sawEvent {
+		return nil, errors.New("the server sent no stream events")
+	}
+
 	// Assemble tool calls from accumulated deltas
 	var toolCalls []ToolCall
-	for i := 0; i < len(activeTools); i++ {
-		acc, ok := activeTools[i]
-		if !ok {
-			continue
-		}
+	for _, acc := range toolOrder {
 		args := make(map[string]any)
 		raw := acc.argsJSON.String()
 		if raw != "" {
@@ -854,11 +953,16 @@ func parseStreamResponse(
 				args["raw"] = raw
 			}
 		}
-		toolCalls = append(toolCalls, ToolCall{
-			ID:        acc.id,
-			Name:      acc.name,
-			Arguments: args,
-		})
+		toolCall := ToolCall{
+			ID:               acc.id,
+			Name:             acc.name,
+			Arguments:        args,
+			ThoughtSignature: acc.thoughtSignature,
+		}
+		if acc.thoughtSignature != "" {
+			toolCall.ExtraContent = &ExtraContent{Google: &GoogleExtra{ThoughtSignature: acc.thoughtSignature}}
+		}
+		toolCalls = append(toolCalls, toolCall)
 	}
 
 	if finishReason == "" {
@@ -871,7 +975,7 @@ func parseStreamResponse(
 		Reasoning:        reasoning.String(),
 		ReasoningDetails: reasoningDetails,
 		ToolCalls:        toolCalls,
-		FinishReason:     finishReason,
+		FinishReason:     common.NormalizeFinishReason(finishReason),
 		Usage:            usage,
 	}
 	common.NormalizeTextToolCalls(response)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"reflect"
 	"strings"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/providers/common"
 )
 
 func (p *Pipeline) tryConfiguredStreamingLLM(
@@ -136,6 +138,10 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 		}
 	}
 	if streamErr != nil {
+		if !publisher.Published() && !streamErrorAllowsNormalRequest(ctx, streamErr) {
+			publisher.Cancel(ctx)
+			return nil, true, streamErr
+		}
 		if !publisher.Published() {
 			logger.WarnCF("agent", "ChatStream failed before visible output; retrying with Chat", map[string]any{
 				"agent_id": ts.agent.ID,
@@ -164,6 +170,39 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 	}
 
 	return response, true, nil
+}
+
+// streamErrorAllowsNormalRequest reports whether a failed stream may mean that the
+// server does not support streaming. A refused login, a missing payment, a rate
+// limit or a broken connection would fail the same way again, so those go to the
+// normal retry handling instead of causing a second request right away.
+func streamErrorAllowsNormalRequest(ctx context.Context, err error) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	var httpErr *common.HTTPError
+	if errors.As(err, &httpErr) {
+		switch httpErr.StatusCode {
+		case http.StatusUnauthorized, http.StatusPaymentRequired,
+			http.StatusForbidden, http.StatusTooManyRequests:
+			return false
+		default:
+			return true
+		}
+	}
+	failure := providers.ClassifyError(err, "", "")
+	if failure == nil {
+		return true
+	}
+	switch failure.Reason {
+	case providers.FailoverAuth, providers.FailoverBilling, providers.FailoverRateLimit,
+		providers.FailoverOverloaded, providers.FailoverNetwork:
+		return false
+	case providers.FailoverTimeout:
+		return failure.Status != 0
+	default:
+		return true
+	}
 }
 
 func logConfiguredStreamingSummary(
@@ -294,21 +333,13 @@ func (p *Pipeline) configuredStreamingEligible(ts *turnState, exec *turnExecutio
 		})
 		return false
 	}
-	if exec.activeModelConfig == nil || !exec.activeModelConfig.Streaming.Enabled {
-		modelName := ""
-		modelStreaming := false
-		if exec.activeModelConfig != nil {
-			modelName = exec.activeModelConfig.ModelName
-			modelStreaming = exec.activeModelConfig.Streaming.Enabled
-		}
+	if exec.activeModelConfig != nil && !exec.activeModelConfig.Streaming.IsEnabled() {
 		logger.DebugCF("agent", "configured streaming not used", map[string]any{
-			"agent_id":         ts.agent.ID,
-			"channel":          ts.channel,
-			"model":            exec.activeModel,
-			"model_name":       modelName,
-			"model_streaming":  modelStreaming,
-			"has_model_config": exec.activeModelConfig != nil,
-			"reason":           "model_streaming_disabled",
+			"agent_id":   ts.agent.ID,
+			"channel":    ts.channel,
+			"model":      exec.activeModel,
+			"model_name": exec.activeModelConfig.ModelName,
+			"reason":     "model_streaming_disabled",
 		})
 		return false
 	}

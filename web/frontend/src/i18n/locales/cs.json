@@ -347,7 +347,7 @@
       "toolSchemaTransform": "Transformace schématu nástroje",
       "toolSchemaTransformHint": "Volitelná transformace kompatibility pro JSON schémata nástrojů. Ponechte prázdné pro nativní chování. Podporované hodnoty: simple.",
       "streamingEnabled": "Streamované výstupy",
-      "streamingEnabledHint": "Povolit tomuto modelu streamované požadavky. Musí být rovněž povoleno streamování v nastavení kanálu.",
+      "streamingEnabledHint": "Zobrazovat odpověď průběžně během psaní. Ve výchozím nastavení zapnuto. Musí být rovněž povoleno streamování v nastavení kanálu.",
       "extraBody": "Extra Body",
       "extraBodyHint": "Dodatečná JSON pole pro vložení do těla požadavku, např. {\"reasoning_split\": true}.",
       "customHeaders": "Vlastní hlavičky",

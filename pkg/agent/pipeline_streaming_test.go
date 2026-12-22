@@ -797,7 +797,7 @@ func TestConfiguredStreamingBeforeLLMModelRewriteReevaluatesModelStreaming(t *te
 				ModelName: tt.rewriteModel,
 				Provider:  "openai",
 				Model:     "openai/" + tt.rewriteModel,
-				Streaming: config.ModelStreamingConfig{Enabled: tt.rewriteModelStreaming},
+				Streaming: config.NewModelStreamingConfig(tt.rewriteModelStreaming),
 			})
 			streamer := &recordingStreamer{}
 			msgBus := bus.NewMessageBus()
@@ -1082,7 +1082,7 @@ func newConfiguredStreamingTestConfig(
 			ModelName: "test-model",
 			Provider:  "openai",
 			Model:     "openai/test-model",
-			Streaming: config.ModelStreamingConfig{Enabled: modelStreaming},
+			Streaming: config.NewModelStreamingConfig(modelStreaming),
 		}},
 	}
 	if len(fallbacks) > 0 {
@@ -1090,7 +1090,7 @@ func newConfiguredStreamingTestConfig(
 			ModelName: "fallback-model",
 			Provider:  "openai",
 			Model:     "openai/fallback-model",
-			Streaming: config.ModelStreamingConfig{Enabled: true},
+			Streaming: config.NewModelStreamingConfig(true),
 		})
 	}
 	if err := config.InitChannelList(cfg.Channels); err != nil {
