@@ -54,6 +54,7 @@ import {
   getTransferredFiles,
   hasFileTransfer,
 } from "@/features/chat/attachment-input"
+import { stripLeakedText } from "@/features/chat/leaked-text"
 import { isIncognitoSession } from "@/features/chat/state"
 import { useChatModels } from "@/hooks/use-chat-models"
 import { useGateway } from "@/hooks/use-gateway"
@@ -71,18 +72,6 @@ import {
 import type { GatewayState } from "@/store/gateway"
 
 const EMPTY_ATTACHMENTS: ChatAttachment[] = []
-
-function stripLeakedToolText(text: string): string {
-  let value = text.replace(/<think:[^>]+>[\s\S]*?<\/think:[^>]+>/g, "")
-  const close = value.lastIndexOf("</think:")
-  if (close >= 0) {
-    const end = value.indexOf(">", close)
-    if (end >= 0) value = value.slice(end + 1)
-  }
-  return value
-    .replace(/\[tool_use:[\s\S]*?(?:<\/tool_calls:[^>]+>|$)/g, "")
-    .trim()
-}
 
 function resolveChatInputDisabledReason({
   hasDefaultModel,
@@ -708,7 +697,7 @@ export function ChatPage() {
               <div key={msg.id} className="flex w-full">
                 {msg.role === "assistant" ? (
                   <AssistantMessage
-                    content={stripLeakedToolText(msg.content)}
+                    content={stripLeakedText(msg.content)}
                     attachments={msg.attachments}
                     kind={msg.kind}
                     modelName={msg.modelName}

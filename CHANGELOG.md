@@ -13,6 +13,13 @@ with the first batch that was built locally before tagging.
   default to `techunreal/picoclaw`. They used to install the upstream release
   over the fork. A missing release or an unsupported release URL is reported as
   an error, and GitHub hosts are matched exactly.
+- **Leaked tool-call text:** a textual tool call without arguments no longer takes
+  the ID and arguments of the next one, and repeated IDs are made unique.
+- Mentions such as `[tool_use: ...]`, a tag inside a sentence, and markup in code
+  no longer delete the rest of the answer. Unfinished tool calls stay hidden and
+  are never executed.
+- `</think:ID>` cleanup never leaves an empty answer. The chat page now uses the
+  same rules as the gateway, checked by one shared test table (`pnpm test`).
 
 ## [0.1.63] - 2026-11-28
 
