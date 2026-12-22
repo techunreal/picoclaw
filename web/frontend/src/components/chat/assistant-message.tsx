@@ -94,6 +94,13 @@ export function AssistantMessage({
   const collapsedLabel = isThought
     ? t("chat.reasoningLabel")
     : t("chat.toolCallsLabel")
+  // What the model said before it used the tools is only shown inside the block,
+  // so a closed block repeats it in one line.
+  const closedSummary = isExpanded
+    ? ""
+    : toolCalls
+        .map((call) => call.extraContent?.toolFeedbackExplanation?.trim())
+        .find(Boolean)
   const copyMessageLabel = isCopied
     ? t("chat.copiedLabel")
     : t("chat.copyMessage")
@@ -148,20 +155,28 @@ export function AssistantMessage({
               className="text-muted-foreground/60 hover:text-muted-foreground/80 flex w-full cursor-pointer items-center justify-between px-3 py-2 text-[12px] font-medium transition-colors select-none"
               onClick={onToggleExpanded}
             >
-              <div className="flex items-center gap-1.5">
+              <div className="flex min-w-0 items-center gap-1.5">
                 {isThought ? (
-                  <IconBrain className="size-3.5" />
+                  <IconBrain className="size-3.5 shrink-0" />
                 ) : (
-                  <IconTool className="size-3.5" />
+                  <IconTool className="size-3.5 shrink-0" />
                 )}
-                <span>{collapsedLabel}</span>
+                <span className="shrink-0">{collapsedLabel}</span>
                 {trimmedModelName && (
-                  <span className="text-muted-foreground/45">
+                  <span className="text-muted-foreground/45 truncate">
                     {trimmedModelName}
                   </span>
                 )}
+                {closedSummary && (
+                  <span
+                    className="text-foreground/80 min-w-0 truncate font-normal"
+                    title={closedSummary}
+                  >
+                    {closedSummary}
+                  </span>
+                )}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex shrink-0 items-center gap-2 pl-2">
                 {formattedTimestamp && (
                   <span className="opacity-50">{formattedTimestamp}</span>
                 )}

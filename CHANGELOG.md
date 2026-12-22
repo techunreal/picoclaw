@@ -20,7 +20,8 @@ with the first batch that was built locally before tagging.
   section replaces the selector in the chat header, which was missing on narrow
   screens. Each of the two can be hidden, collapsed or expanded; reasoning starts
   expanded and tool calls collapsed. The choice applies at once and stays in the
-  browser. What was hidden before stays hidden.
+  browser. What was hidden before stays hidden. A collapsed tool block shows the
+  sentence that the model wrote before it used the tool.
 
 ### Fixed
 - Regenerate after a stop replaces the stopped answer. It used to remove the

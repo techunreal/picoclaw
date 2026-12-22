@@ -137,3 +137,19 @@ test("the arrow is always visible and the text follows the state", () => {
     assert.doesNotMatch(arrow, /opacity-0|group-hover/)
   }
 })
+
+test("a closed tool block still shows what the model said", () => {
+  const message = {
+    kind: "tool_calls",
+    content: "",
+    toolCalls: [
+      {
+        function: { name: "exec", arguments: "{}" },
+        extraContent: { toolFeedbackExplanation: "Let me look." },
+      },
+    ],
+  }
+  const count = (html) => html.split(">Let me look.<").length - 1
+  assert.equal(count(renderMessage({ ...message, expanded: false })), 1)
+  assert.equal(count(renderMessage({ ...message, expanded: true })), 1)
+})
