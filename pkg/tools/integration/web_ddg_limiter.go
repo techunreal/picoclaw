@@ -73,7 +73,7 @@ func (l *ddgLimiter) configure(interval, maxWait time.Duration) {
 
 func (l *ddgLimiter) blockedErrorLocked() error {
 	if wait := time.Until(l.blockedUntil); wait > 0 {
-		return fmt.Errorf("%w: cooling down for %s", errSearchProviderBlocked, wait.Round(time.Second))
+		return fmt.Errorf("%w for %s", errSearchProviderCooling, wait.Round(time.Second))
 	}
 	return nil
 }
@@ -118,7 +118,7 @@ func (l *ddgLimiter) acquire(ctx context.Context, cached func() bool) (bool, err
 	case <-ctx.Done():
 		return false, ctx.Err()
 	case <-blocked:
-		return false, errSearchProviderBlocked
+		return false, errSearchProviderCooling
 	}
 
 	for {

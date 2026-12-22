@@ -1028,6 +1028,9 @@ type DuckDuckGoSearchProvider struct {
 var (
 	errSearchProviderBlocked = searchStateError("search provider blocked")
 	errSearchProviderBusy    = searchStateError("search provider busy")
+	// errSearchProviderCooling means no request was sent because of an earlier
+	// block. It counts as blocked for callers.
+	errSearchProviderCooling = fmt.Errorf("%w: cooling down", errSearchProviderBlocked)
 )
 
 const ddgDefaultEndpoint = "https://html.duckduckgo.com/html/"
@@ -1038,6 +1041,17 @@ func (p *DuckDuckGoSearchProvider) Search(
 	count int,
 	rangeCode string,
 ) (string, error) {
+	output, _, err := p.searchCached(ctx, query, count, rangeCode)
+	return output, err
+}
+
+// searchCached also reports whether the result came from the cache.
+func (p *DuckDuckGoSearchProvider) searchCached(
+	ctx context.Context,
+	query string,
+	count int,
+	rangeCode string,
+) (string, bool, error) {
 	endpoint := strings.TrimSpace(p.endpoint)
 	if endpoint == "" {
 		endpoint = ddgDefaultEndpoint
@@ -1045,7 +1059,7 @@ func (p *DuckDuckGoSearchProvider) Search(
 	key := newDDGCacheKey(endpoint, query, rangeCode, count)
 	output, found := ddgCache.get(key)
 	if found {
-		return output, nil
+		return output, true, nil
 	}
 
 	ddgLimits.configure(p.minInterval, p.maxWait)
@@ -1054,10 +1068,10 @@ func (p *DuckDuckGoSearchProvider) Search(
 		return found
 	})
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	if !send {
-		return output, nil
+		return output, true, nil
 	}
 
 	output, err = p.request(ctx, endpoint, query, count, rangeCode)
@@ -1065,7 +1079,7 @@ func (p *DuckDuckGoSearchProvider) Search(
 		ddgLimits.reportSuccess()
 		ddgCache.put(key, output)
 	}
-	return output, err
+	return output, false, err
 }
 
 func (p *DuckDuckGoSearchProvider) request(
@@ -2285,6 +2299,34 @@ func (t *WebSearchTool) Parameters() map[string]any {
 	}
 }
 
+type cachingSearchProvider interface {
+	searchCached(ctx context.Context, query string, count int, rangeCode string) (string, bool, error)
+}
+
+// searchOutcome names the result of one provider for the log.
+func searchOutcome(ctx context.Context, output string, cached bool, err error, isFallback bool) string {
+	switch {
+	case ctx.Err() != nil:
+		return "canceled"
+	case errors.Is(err, errSearchProviderCooling):
+		return "cooldown"
+	case errors.Is(err, errSearchProviderBlocked):
+		return "blocked"
+	case errors.Is(err, errSearchProviderBusy):
+		return "busy"
+	case err != nil:
+		return "error"
+	case searchOutputEmpty(output):
+		return "empty"
+	case cached:
+		return "cache"
+	case isFallback:
+		return "fallback"
+	default:
+		return "success"
+	}
+}
+
 func (t *WebSearchTool) Execute(ctx context.Context, args map[string]any) *ToolResult {
 	query, ok := args["query"].(string)
 	if !ok || strings.TrimSpace(query) == "" {
@@ -2332,33 +2374,46 @@ func (t *WebSearchTool) Execute(ctx context.Context, args map[string]any) *ToolR
 	}
 
 	var lastErr error
-	for _, candidate := range candidates {
+	for i, candidate := range candidates {
 		count := candidate.maxResults
 		if count64 > 0 && count64 <= 10 {
 			count = min(int(count64), candidate.maxResults)
 		}
-		result, searchErr := candidate.provider.Search(ctx, query, count, rangeCode)
-		if ctx.Err() != nil {
+		var result string
+		var cached bool
+		var searchErr error
+		if provider, ok := candidate.provider.(cachingSearchProvider); ok {
+			result, cached, searchErr = provider.searchCached(ctx, query, count, rangeCode)
+		} else {
+			result, searchErr = candidate.provider.Search(ctx, query, count, rangeCode)
+		}
+		outcome := searchOutcome(ctx, result, cached, searchErr, i > 0)
+		// Warning level on purpose: this is how block rates are measured, and it
+		// must be visible with the usual log level. Never add the query here.
+		logger.WarnCF("web_search", "Search result", map[string]any{
+			"provider": candidate.name,
+			"outcome":  outcome,
+		})
+
+		switch outcome {
+		case "canceled":
 			// The turn was stopped; do not go on to the next provider.
 			return ErrorResult(fmt.Sprintf("search canceled: %v", ctx.Err()))
-		}
-		if searchErr != nil {
+		case "empty":
+			lastErr = searchStateError(candidate.name + " returned no results")
+		case "error":
 			lastErr = searchErr
-			logger.WarnCF("web_search", "Provider failed; trying the next one", map[string]any{
+			logger.WarnCF("web_search", "Search provider failed", map[string]any{
 				"provider": candidate.name,
 				"error":    utils.ErrorForLog(searchErr),
 			})
-			continue
-		}
-		if searchOutputEmpty(result) {
-			lastErr = searchStateError(candidate.name + " returned no results")
-			logger.WarnCF("web_search", "Provider returned no results; trying the next one",
-				map[string]any{"provider": candidate.name})
-			continue
-		}
-		return &ToolResult{
-			ForLLM:  truncateSearchOutput(result, t.maxOutputChars),
-			ForUser: truncateSearchOutput(result, t.maxOutputChars),
+		case "blocked", "cooldown", "busy":
+			lastErr = searchErr
+		default:
+			return &ToolResult{
+				ForLLM:  truncateSearchOutput(result, t.maxOutputChars),
+				ForUser: truncateSearchOutput(result, t.maxOutputChars),
+			}
 		}
 	}
 

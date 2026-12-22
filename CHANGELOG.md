@@ -34,6 +34,9 @@ with the first batch that was built locally before tagging.
 - DuckDuckGo results are kept for 10 minutes, in memory only, for the same query,
   date filter and result count. The cache holds at most 128 results. Errors and
   empty results are not kept.
+- Every web search logs one line per provider with only the provider name and the
+  outcome: `success`, `cache`, `fallback`, `blocked`, `cooldown`, `busy`, `empty`,
+  `error` or `canceled`. It is a warning, so it shows at the usual log level.
 
 ### Fixed
 - Streams now give the same result as normal responses: a server that ignores
