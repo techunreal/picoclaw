@@ -9,6 +9,10 @@ with the first batch that was built locally before tagging.
 ## [Unreleased]
 
 ### Changed
+- CI writes the name and a short error of every failed test as a GitHub
+  annotation, so the reason can be read without signing in. Only short error lines
+  are copied, and anything that looks like a credential is hidden
+  (`scripts/ci-annotate`).
 - CI checks the Web UI with Node 24. Node 22 sorts the `node:test` import
   differently and reported four correctly formatted files.
 

@@ -5,7 +5,8 @@ on:
     branches: [main]
   pull_request:
 
-# No job needs a secret or writes to the repository.
+# No job needs a secret or writes to the repository. Failed tests are written as
+# annotations, which everyone can read without signing in (scripts/ci-annotate).
 permissions:
   contents: read
 
@@ -36,7 +37,11 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Test
-        run: go test -race -tags "$GO_TAGS" ./...
+        id: test
+        run: go test -race -tags "$GO_TAGS" ./... 2>&1 | tee "$RUNNER_TEMP/test.log"
+      - name: Show failed tests
+        if: failure() && steps.test.outcome == 'failure'
+        run: go run ./scripts/ci-annotate "$RUNNER_TEMP/test.log"
 
   windows:
     name: Windows build and tests
@@ -50,8 +55,12 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Build, vet and test
+        id: test
         shell: pwsh
         run: scripts/check-all.ps1 -Only build,vet,test
+      - name: Show failed tests
+        if: failure() && steps.test.outcome == 'failure'
+        run: go run ./scripts/ci-annotate build/check-logs/{build,vet,test}.log
 
   go-checks:
     name: Lint and known vulnerabilities
@@ -97,8 +106,13 @@ jobs:
         if: always()
         run: pnpm run format
       - name: Tests
+        id: test
         if: always()
-        run: pnpm run test
+        run: pnpm run test 2>&1 | tee "$RUNNER_TEMP/test.log"
+      - name: Show failed tests
+        if: failure() && steps.test.outcome == 'failure'
+        working-directory: .
+        run: go run ./scripts/ci-annotate "$RUNNER_TEMP/test.log"
       - name: Encoding
         if: always()
         shell: pwsh
