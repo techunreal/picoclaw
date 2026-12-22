@@ -22,6 +22,7 @@ import {
   isIncognitoSession,
   markIncognitoSession,
   readStoredSessionId,
+  writeStoredSessionId,
 } from "@/features/chat/state"
 import { invalidateSocket } from "@/features/chat/websocket"
 import i18n from "@/i18n"
@@ -482,6 +483,10 @@ export function sendChatMessage({
     const payload: Record<string, unknown> = {
       content: normalizedContent,
       media: imageAttachments.map((attachment) => attachment.url),
+    }
+    // The chat that a page starts with is not stored until it is used.
+    if (!isIncognitoSession(activeSessionIdRef)) {
+      writeStoredSessionId(activeSessionIdRef)
     }
     if (fileAttachments.length > 0) {
       payload.attachments = fileAttachments.map((attachment) => ({

@@ -226,6 +226,19 @@ test("a new connection learns that the turn is still running", async () => {
   assert.equal(buttonsVisible(), true)
 })
 
+test("the first chat of a page is found again after a reload", async () => {
+  const key = "picoclaw:last-session-id"
+  localStorage.removeItem(key)
+  controller.sendChatMessage({ content: "first" })
+  assert.equal(localStorage.getItem(key), chat.getChatState().activeSessionId)
+
+  await controller.newIncognitoChatSession()
+  sockets.at(-1).open(false)
+  assert.equal(controller.sendChatMessage({ content: "secret" }), true)
+  assert.equal(localStorage.getItem(key), null)
+  await controller.newChatSession("main")
+})
+
 test("a rejected regenerate restores the removed answer", () => {
   controller.regenerateLastAnswer()
   assert.deepEqual(contents(), ["question"])

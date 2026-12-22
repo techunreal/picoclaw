@@ -33,6 +33,8 @@ with the first batch that was built locally before tagging.
 - **Reloading the page no longer kills a streaming answer.** Without an open page
   the turn failed with "no active connections" and the answer was lost. The turn
   now goes on, the reloaded page shows the rest, and the answer is saved.
+- A reload opens the same chat again when it was the first one of the page. It
+  opened an empty chat instead, for example after an incognito chat.
 - **The chat header fits narrow windows.** With a long model name the model
   selector covered the agent name and the memory switch, for example at 640 pixels
   or at 800 pixels with the sidebar open. Long names are now shortened, and the
