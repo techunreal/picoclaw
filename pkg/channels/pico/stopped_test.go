@@ -3,6 +3,7 @@ package pico
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/config"
@@ -61,5 +62,51 @@ func TestSend_StoppedNoteWithoutText(t *testing.T) {
 	msg := mustReceivePicoMessage(t, received)
 	if msg.Type != TypeMessageCreate || msg.Payload[PayloadKeyContent] != "" || msg.Payload[PayloadKeyStopped] != true {
 		t.Fatalf("message = %+v", msg)
+	}
+}
+
+// A page reload closes the only connection for a moment. The turn must go on, and
+// the reloaded page must get the answer.
+func TestStream_SurvivesReload(t *testing.T) {
+	_, ch, dial := startTurnStateChannel(t)
+	ch.config.Streaming = config.StreamingConfig{Enabled: true, ThrottleSeconds: 1, MinGrowthChars: 1}
+	streamer, err := ch.BeginStream(context.Background(), "pico:s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reasoning := streamer.(bus.ReasoningStreamer)
+	send := func(text string) {
+		t.Helper()
+		s := streamer.(*picoStreamer)
+		s.lastAt, s.reasoningLastAt = time.Time{}, time.Time{}
+		if err := reasoning.UpdateReasoning(context.Background(), "think "+text); err != nil {
+			t.Fatalf("UpdateReasoning(%q): %v", text, err)
+		}
+		if err := streamer.Update(context.Background(), text); err != nil {
+			t.Fatalf("Update(%q): %v", text, err)
+		}
+	}
+	send("one")
+
+	page := dial()
+	expectTurnState(t, page, false)
+	send("one two")
+	if msg := readPico(t, page); msg.Payload[PayloadKeyContent] != "think one two" {
+		t.Fatalf("reasoning after reload = %+v", msg)
+	}
+	msg := readPico(t, page)
+	if msg.Payload[PayloadKeyContent] != "one two" || msg.Payload["message_id"] == "" {
+		t.Fatalf("answer after reload = %+v", msg)
+	}
+
+	page.Close()
+	for deadline := time.Now().Add(5 * time.Second); ch.currentConnCount() > 0; {
+		if time.Now().After(deadline) {
+			t.Fatal("the connection is still open")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if err := streamer.Finalize(context.Background(), "one two three"); err != nil {
+		t.Fatalf("Finalize without a page: %v", err)
 	}
 }

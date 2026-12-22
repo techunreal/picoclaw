@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"mime"
 	"net/http"
@@ -540,6 +541,17 @@ func (c *PicoChannel) BeginStream(ctx context.Context, chatID string) (channels.
 	}, nil
 }
 
+var errNoConnections = errors.New("no active connections")
+
+// ignoreClosedPage keeps the turn going while the page is reloaded or closed. The
+// next update carries the whole text, and the answer is saved at the end.
+func ignoreClosedPage(err error) error {
+	if errors.Is(err, errNoConnections) {
+		return nil
+	}
+	return err
+}
+
 type picoStreamer struct {
 	channel          *PicoChannel
 	chatID           string
@@ -721,7 +733,7 @@ func (s *picoStreamer) sendLocked(ctx context.Context, content string, contextUs
 		setContextUsagePayload(payload, contextUsage)
 		setTurnUsagePayload(payload, s.turnInputTokens, s.turnOutputTokens)
 		outMsg := newMessage(TypeMessageCreate, payload)
-		if err := s.channel.broadcast(s.chatID, outMsg); err != nil {
+		if err := ignoreClosedPage(s.channel.broadcast(s.chatID, outMsg)); err != nil {
 			return err
 		}
 	} else if content != s.lastContent || contextUsage != nil || s.stopped {
@@ -736,7 +748,8 @@ func (s *picoStreamer) sendLocked(ctx context.Context, content string, contextUs
 			payload[PayloadKeyStopped] = true
 		}
 		setTurnUsagePayload(payload, s.turnInputTokens, s.turnOutputTokens)
-		if err := s.channel.editMessagePayload(ctx, s.chatID, s.messageID, payload, contextUsage); err != nil {
+		err := ignoreClosedPage(s.channel.editMessagePayload(ctx, s.chatID, s.messageID, payload, contextUsage))
+		if err != nil {
 			return err
 		}
 	}
@@ -763,7 +776,7 @@ func (s *picoStreamer) sendReasoningLocked(ctx context.Context, content string) 
 			payload[PayloadKeyModelName] = s.modelName
 		}
 		outMsg := newMessage(TypeMessageCreate, payload)
-		if err := s.channel.broadcastToSession(s.chatID, outMsg); err != nil {
+		if err := ignoreClosedPage(s.channel.broadcastToSession(s.chatID, outMsg)); err != nil {
 			return err
 		}
 	} else if content != s.reasoningContent {
@@ -777,7 +790,7 @@ func (s *picoStreamer) sendReasoningLocked(ctx context.Context, content string) 
 			payload[PayloadKeyModelName] = s.modelName
 		}
 		outMsg := newMessage(TypeMessageUpdate, payload)
-		if err := s.channel.broadcastToSession(s.chatID, outMsg); err != nil {
+		if err := ignoreClosedPage(s.channel.broadcastToSession(s.chatID, outMsg)); err != nil {
 			return err
 		}
 	}
@@ -1022,7 +1035,7 @@ func (c *PicoChannel) broadcastToSession(chatID string, msg PicoMessage) error {
 	}
 
 	if !sent {
-		return fmt.Errorf("no active connections for session %s: %w", sessionID, channels.ErrSendFailed)
+		return fmt.Errorf("%w for session %s: %w", errNoConnections, sessionID, channels.ErrSendFailed)
 	}
 	return nil
 }

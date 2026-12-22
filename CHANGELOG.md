@@ -29,6 +29,9 @@ with the first batch that was built locally before tagging.
   while the answer is still arriving, and its arrow is always visible.
 - Stopping while the app waited to retry a failed model request no longer ends in
   an empty or default answer.
+- **Reloading the page no longer kills a streaming answer.** Without an open page
+  the turn failed with "no active connections" and the answer was lost. The turn
+  now goes on, the reloaded page shows the rest, and the answer is saved.
 - **The chat header fits narrow windows.** With a long model name the model
   selector covered the agent name and the memory switch, for example at 640 pixels
   or at 800 pixels with the sidebar open. Long names are now shortened, and the
