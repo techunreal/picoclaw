@@ -414,6 +414,9 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string) *ToolResult
 	}
 
 	prepareCommandForTermination(cmd)
+	// By default only the shell is killed. On Windows its children could then no
+	// longer be found, and Wait blocked until they closed the output.
+	cmd.Cancel = func() error { return terminateProcessTree(cmd) }
 
 	var stdout = newBoundedBuffer(maxForegroundOutputBytes)
 	var stderr = newBoundedBuffer(maxForegroundOutputBytes)
@@ -445,7 +448,7 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string) *ToolResult
 	select {
 	case err = <-done:
 	case <-cmdCtx.Done():
-		_ = terminateProcessTree(cmd)
+		// cmd.Cancel ends the process tree.
 		select {
 		case err = <-done:
 		case <-time.After(2 * time.Second):

@@ -30,6 +30,9 @@ with the first batch that was built locally before tagging.
   while the answer is still arriving, and its arrow is always visible.
 - Stopping while the app waited to retry a failed model request no longer ends in
   an empty or default answer.
+- **Stopping a command works on Windows.** Programs started by the shell kept
+  running, and the turn stayed busy until they ended by themselves. The same
+  happened after a command timeout.
 - **Reloading the page no longer kills a streaming answer.** Without an open page
   the turn failed with "no active connections" and the answer was lost. The turn
   now goes on, the reloaded page shows the rest, and the answer is saved.
