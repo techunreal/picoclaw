@@ -174,7 +174,7 @@ PicoClaw はほぼすべての Linux デバイスにデプロイできます！
 
 前提条件:
 
-- Go 1.25+
+- Go 1.26+
 - Web UI / launcher のビルドには Node.js 22+ と pnpm 10.33.0+ が必要
 
 ```bash

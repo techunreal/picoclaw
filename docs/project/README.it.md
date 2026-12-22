@@ -174,7 +174,7 @@ In alternativa, scarica il binario per la tua piattaforma dalla pagina delle [Gi
 
 Prerequisiti:
 
-- Go 1.25+
+- Go 1.26+
 - Node.js 22+ e pnpm 10.33.0+ per le build Web UI / launcher
 
 ```bash

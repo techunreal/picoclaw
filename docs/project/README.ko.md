@@ -174,7 +174,7 @@ PicoClaw는 사실상 거의 모든 Linux 장치에 배포할 수 있습니다!
 
 필수 사항:
 
-- Go 1.25+
+- Go 1.26+
 - Web UI / launcher 빌드에는 Node.js 22+와 pnpm 10.33.0+가 필요합니다
 
 ```bash

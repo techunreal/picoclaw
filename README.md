@@ -406,7 +406,7 @@ about models, keys, sessions, skills, or memory.
 
 ## Build from source
 
-Requirements: Go 1.25+, Node.js 20.19+/22.13+, pnpm 10+, Windows x64 for the
+Requirements: Go 1.26+, Node.js 20.19+/22.13+, pnpm 10+, Windows x64 for the
 Office/agent-browser bundle.
 
 ```powershell

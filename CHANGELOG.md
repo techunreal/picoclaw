@@ -18,6 +18,13 @@ with the first batch that was built locally before tagging.
 - Every text file uses LF line endings on all systems, and the files that did not
   match the formatters were formatted once. Nothing else changed: the built Web UI
   is the same line by line, apart from the order of CSS class names.
+- `go.mod` names Go 1.27.5 as the toolchain, so every build uses it. The minimum
+  language version went from 1.25 to 1.26 because `golang.org/x/net` requires it.
+
+### Security
+- Updated `golang.org/x/net`, `brotli`, `klauspost/compress` and `gomarkdown`.
+  govulncheck found 12 vulnerabilities in them that this code can reach; now it
+  finds none. The other `golang.org/x` packages moved only as far as these need.
 
 ## [0.1.64.2] - 2026-12-22
 
