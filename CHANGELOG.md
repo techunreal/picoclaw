@@ -6,6 +6,14 @@ All notable changes to this fork of PicoClaw. Versions use the
 Earlier versions up to `0.1.27` are recorded as git tags. This file starts
 with the first batch that was built locally before tagging.
 
+## [0.1.65] - 2026-12-22
+
+### Added
+- `scripts/check-all.ps1` runs every check with one command and prints a table:
+  build, vet, test, golangci-lint, govulncheck, encoding, tsc, eslint, prettier
+  and the UI tests. The tool versions are fixed. golangci-lint moved to 2.16.0,
+  which can read Go 1.27, and only keeps the rules that find mistakes.
+
 ## [0.1.64.2] - 2026-12-22
 
 ### Changed

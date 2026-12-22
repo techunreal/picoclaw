@@ -1,153 +1,62 @@
 version: "2"
 
-linters:
-  default: all
-  disable:
-    # TODO: Tweak for current project needs
-    - containedctx
-    - cyclop
-    - depguard
-    - dupword
-    - err113
-    - exhaustruct
-    - funcorder
-    - gochecknoglobals
-    - gosmopolitan  # Project legitimately uses CJK text in tests (FTS5, token counting)
-    - godot
-    - intrange
-    - ireturn
-    - nlreturn
-    - noctx
-    - noinlineerr
-    - nonamedreturns
-    - tagliatelle
-    - testpackage
-    - varnamelen
-    - wrapcheck
-    - wsl
-    - wsl_v5
+# Only rules that find mistakes. Style rules are left out on purpose: they reported
+# thousands of places and hid the real findings. The list is explicit, so a new
+# golangci-lint version cannot add rules by itself. The version is set in
+# scripts/check-all.ps1 and .github/workflows/ci.yml.
+run:
+  timeout: 10m
+  build-tags:
+    - goolm
+    - stdjson
 
-    # TODO: Disabled, because they are failing at the moment, we should fix them and enable (step by step)
-    - contextcheck
-    - embeddedstructfieldcheck
-    - errcheck
-    - errchkjson
-    - errorlint
-    - exhaustive
-    - forbidigo
-    - forcetypeassert
-    - funlen
-    - gochecknoinits
-    - gocognit
-    - goconst
-    - gocritic
-    - gocyclo
-    - godox
-    - gosec
+linters:
+  default: none
+  enable:
+    - asciicheck
+    - bidichk
+    - bodyclose
+    - copyloopvar
+    - durationcheck
+    - gocheckcompilerdirectives
+    - gomoddirectives
+    - govet
     - ineffassign
-    - lll
-    - maintidx
-    - mnd
-    - modernize
-    - nestif
-    - nilnil
-    - paralleltest
-    - perfsprint
-    - revive
+    - makezero
+    - misspell
+    - nilnesserr
+    - reassign
+    - rowserrcheck
+    - sqlclosecheck
     - staticcheck
-    - tagalign
-    - testifylint
-    - thelper
-    - unparam
-    - usestdlibvars
-    - usetesting
+    - unused
   settings:
     gomoddirectives:
       replace-allow-list:
         - github.com/bwmarrin/discordgo
-    errcheck:
-      check-type-assertions: true
-      check-blank: true
-    exhaustive:
-      default-signifies-exhaustive: true
-    funlen:
-      lines: 120
-      statements: 40
-    gocognit:
-      min-complexity: 25
-    gocyclo:
-      min-complexity: 20
     govet:
-      enable-all: true
       disable:
-        - fieldalignment
-    lll:
-      line-length: 120
-      tab-width: 4
+        - inline # suggests newer spellings, for example reflect.Pointer
     misspell:
       locale: US
-    mnd:
+    staticcheck:
+      # SA rules find bugs. ST, S and QF are about style.
       checks:
-        - argument
-        - assign
-        - case
-        - condition
-        - operation
-        - return
-    nakedret:
-      max-func-lines: 3
-    revive:
-      enable-all-rules: true
-      rules:
-        - name: add-constant
-          disabled: true
-        - name: argument-limit
-          arguments:
-            - 7
-          severity: warning
-        - name: banned-characters
-          disabled: true
-        - name: cognitive-complexity
-          disabled: true
-        - name: comment-spacings
-          arguments:
-            - nolint
-          severity: warning
-        - name: cyclomatic
-          disabled: true
-        - name: file-header
-          disabled: true
-        - name: function-result-limit
-          arguments:
-            - 3
-          severity: warning
-        - name: function-length
-          disabled: true
-        - name: line-length-limit
-          disabled: true
-        - name: max-public-structs
-          disabled: true
-        - name: modifies-value-receiver
-          disabled: true
-        - name: package-comments
-          disabled: true
-        - name: unused-receiver
-          disabled: true
+        - "SA*"
+        - "-SA1012" # nil context in tests
+        - "-SA1019" # deprecated fields that old configs still need
+        - "-SA2001" # empty critical section, used in a test to wait
+        - "-SA4000" # same value on both sides, used in a test
+        - "-SA4010" # unused append result, harmless
+        - "-SA4023" # interface that is never nil, harmless checks
+        - "-SA9003" # empty branch
   exclusions:
     generated: lax
     rules:
       - linters:
-          - lll
-        source: '^//go:generate '
-      - linters:
-          - funlen
-          - maintidx
-          - gocognit
-          - gocyclo
+          - bodyclose
+          - durationcheck
         path: _test\.go$
-      - linters:
-          - nolintlint
-        path: 'pkg/tools/(i2c\.go|spi\.go)$'
 
 issues:
   max-issues-per-linter: 0
@@ -155,24 +64,4 @@ issues:
 
 formatters:
   enable:
-    - gci
     - gofmt
-    - gofumpt
-    - goimports
-    - golines
-  settings:
-    gci:
-      sections:
-        - standard
-        - default
-        - localmodule
-      custom-order: true
-    gofmt:
-      simplify: true
-      rewrite-rules:
-        - pattern: "interface{}"
-          replacement: "any"
-        - pattern: "a[b:len(a)]"
-          replacement: "a[b:]"
-    golines:
-      max-len: 120
