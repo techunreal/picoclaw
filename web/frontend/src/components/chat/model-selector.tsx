@@ -57,11 +57,11 @@ export function ModelSelector({
       <SelectTrigger
         size="sm"
         title={badgeTitle}
-        className="text-muted-foreground hover:text-foreground focus-visible:border-input h-8 max-w-[160px] min-w-[80px] gap-1.5 bg-transparent shadow-none focus-visible:ring-0 sm:max-w-[220px]"
+        className="text-muted-foreground hover:text-foreground focus-visible:border-input h-8 max-w-[220px] min-w-[80px] shrink gap-1.5 bg-transparent shadow-none focus-visible:ring-0 *:data-[slot=select-value]:block *:data-[slot=select-value]:truncate"
       >
         <SelectValue placeholder={t("chat.noModel")} />
         {badgeLabel && (
-          <span className="bg-primary/10 text-primary hidden shrink-0 rounded px-1 py-0.5 text-[9px] leading-none font-semibold uppercase sm:inline">
+          <span className="bg-primary/10 text-primary hidden shrink-0 rounded px-1 py-0.5 text-[9px] leading-none font-semibold uppercase @4xl:inline">
             {badgeLabel}
           </span>
         )}

@@ -32,7 +32,10 @@ export function ChatMemoryToggle({ sessionId }: ChatMemoryToggleProps) {
   }
 
   return (
-    <label className="text-muted-foreground flex cursor-pointer items-center gap-2 text-xs">
+    <label
+      className="text-muted-foreground flex cursor-pointer items-center gap-2 text-xs"
+      title={enabled ? t("chat.memoryOn") : t("chat.memoryOff")}
+    >
       <Switch
         size="sm"
         checked={enabled}
@@ -40,7 +43,7 @@ export function ChatMemoryToggle({ sessionId }: ChatMemoryToggleProps) {
         onCheckedChange={handleChange}
         aria-label={t("chat.memoryLabel")}
       />
-      <span className="hidden sm:inline">
+      <span className="hidden whitespace-nowrap @4xl:inline">
         {enabled ? t("chat.memoryOn") : t("chat.memoryOff")}
       </span>
     </label>

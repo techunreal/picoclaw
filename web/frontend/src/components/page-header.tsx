@@ -22,12 +22,12 @@ export function PageHeader({
   return (
     <div
       className={cn(
-        "z-40 flex h-14 shrink-0 items-center justify-between px-6 pt-2",
+        "z-40 flex h-14 shrink-0 items-center justify-between gap-3 px-4 pt-2 sm:px-6",
         className,
       )}
     >
       <div className="flex min-w-0 items-center gap-4">
-        <SidebarTrigger className="border-border/60 bg-background text-muted-foreground hover:bg-accent hover:text-foreground hidden h-9 w-9 rounded-lg border sm:flex [&>svg]:size-5">
+        <SidebarTrigger className="border-border/60 bg-background text-muted-foreground hover:bg-accent hover:text-foreground hidden h-9 w-9 shrink-0 rounded-lg border sm:flex [&>svg]:size-5">
           <IconMenu2 />
         </SidebarTrigger>
         {leading}

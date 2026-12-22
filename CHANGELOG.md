@@ -29,6 +29,10 @@ with the first batch that was built locally before tagging.
   while the answer is still arriving, and its arrow is always visible.
 - Stopping while the app waited to retry a failed model request no longer ends in
   an empty or default answer.
+- **The chat header fits narrow windows.** With a long model name the model
+  selector covered the agent name and the memory switch, for example at 640 pixels
+  or at 800 pixels with the sidebar open. Long names are now shortened, and the
+  labels of the other buttons disappear when there is no room for them.
 - **The stop button stays until the turn ends.** It disappeared as soon as the
   first text arrived, for example before a tool call, and in incognito chats it
   did not come back. Typing a message still turns it into the send button.

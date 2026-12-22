@@ -487,7 +487,8 @@ export function ChatPage() {
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="hover:bg-accent flex items-center gap-2 rounded-lg px-1.5 py-1"
+                className="hover:bg-accent flex w-full items-center gap-2 rounded-lg px-1.5 py-1"
+                title={chatAgentName}
               >
                 <AgentAvatar
                   agentId={chatAgentId}
@@ -497,8 +498,8 @@ export function ChatPage() {
                   size="md"
                   className="border-border/50 border"
                 />
-                <span>{chatAgentName}</span>
-                <IconChevronDown className="size-4 opacity-60" />
+                <span className="truncate">{chatAgentName}</span>
+                <IconChevronDown className="size-4 shrink-0 opacity-60" />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="min-w-56">
@@ -524,7 +525,7 @@ export function ChatPage() {
             </DropdownMenuContent>
           </DropdownMenu>
         }
-        className={`transition-shadow ${
+        className={`@container transition-shadow ${
           hasScrolled ? "shadow-xs" : "shadow-none"
         }`}
         titleExtra={
@@ -567,23 +568,27 @@ export function ChatPage() {
 
         {isIncognito && (
           <span
-            className="border-border/60 text-muted-foreground hidden items-center gap-1 rounded-full border px-2 py-0.5 text-xs sm:inline-flex"
+            className="border-border/60 text-muted-foreground inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs"
             title={t("chat.incognitoHint")}
           >
             <IconGhost className="size-3.5" />
-            {t("chat.incognitoBadge")}
+            <span className="sr-only @4xl:not-sr-only">
+              {t("chat.incognitoBadge")}
+            </span>
           </span>
         )}
 
-        <div className="hidden items-center gap-2 sm:flex">
+        <div className="hidden items-center gap-2 @lg:flex">
           <Button
             variant="secondary"
             size="sm"
             onClick={() => void newChat(selectedAgentId)}
+            title={t("chat.newChat")}
+            aria-label={t("chat.newChat")}
             className="h-9 gap-2"
           >
             <IconPlus className="size-4" />
-            <span className="hidden sm:inline">{t("chat.newChat")}</span>
+            <span className="hidden @4xl:inline">{t("chat.newChat")}</span>
           </Button>
 
           <Button
@@ -595,11 +600,13 @@ export function ChatPage() {
             className="h-9 gap-2"
           >
             <IconGhost className="size-4" />
-            <span className="hidden sm:inline">{t("chat.incognitoBadge")}</span>
+            <span className="hidden @4xl:inline">
+              {t("chat.incognitoBadge")}
+            </span>
           </Button>
         </div>
 
-        <div className="sm:hidden">
+        <div className="@lg:hidden">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
