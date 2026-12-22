@@ -21,6 +21,8 @@ with the first batch that was built locally before tagging.
   through a link.** With a folder such as `C:\Users\RUNNER~1\...`, or a symbolic
   link to the workspace, the `exec` guard blocked the workspace's own files as
   "path outside working dir". It now compares real paths on both sides.
+- Two evolution tests failed now and then because they removed their folder while a
+  skill profile was still being written. They now wait for it.
 
 ### Security
 - The `exec` guard follows a symbolic link in the workspace also when the file
