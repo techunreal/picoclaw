@@ -319,7 +319,7 @@ func (p *BraveSearchProvider) Search(
 		}
 
 		if resp.StatusCode != http.StatusOK {
-			lastErr = fmt.Errorf("API error (status %d): %s", resp.StatusCode, string(body))
+			lastErr = newSearchStatusError(resp.StatusCode, "API error (status %d): %s", resp.StatusCode, string(body))
 			if resp.StatusCode == http.StatusTooManyRequests ||
 				resp.StatusCode == http.StatusUnauthorized ||
 				resp.StatusCode == http.StatusForbidden ||
@@ -349,15 +349,9 @@ func (p *BraveSearchProvider) Search(
 			// Log a warning when the API returned 200 but no results.
 			// This helps diagnose API format changes or silent errors
 			// where the response body does not match the expected structure.
-			bodyPreview := string(body)
-			if len(bodyPreview) > 300 {
-				bodyPreview = bodyPreview[:300]
-			}
 			logger.WarnCF("web_search", "Brave API returned empty results",
 				map[string]any{
-					"query":        query,
-					"status":       resp.StatusCode,
-					"body_preview": bodyPreview,
+					"status": resp.StatusCode,
 				})
 			return fmt.Sprintf("No results for: %s", query), nil
 		}
@@ -467,7 +461,7 @@ func (p *TavilySearchProvider) Search(
 		}
 
 		if resp.StatusCode != http.StatusOK {
-			lastErr = fmt.Errorf("tavily api error (status %d): %s", resp.StatusCode, string(body))
+			lastErr = newSearchStatusError(resp.StatusCode, "tavily api error (status %d): %s", resp.StatusCode, string(body))
 			if resp.StatusCode == http.StatusTooManyRequests ||
 				resp.StatusCode == http.StatusUnauthorized ||
 				resp.StatusCode == http.StatusForbidden ||
@@ -660,16 +654,16 @@ func kagiServerURL(baseURL string) string {
 func kagiStatusError(statusCode int) error {
 	switch statusCode {
 	case http.StatusUnauthorized:
-		return fmt.Errorf("Kagi Search API authentication failed (status %d)", statusCode)
+		return newSearchStatusError(statusCode, "Kagi Search API authentication failed (status %d)", statusCode)
 	case http.StatusForbidden:
-		return fmt.Errorf("Kagi Search API request forbidden (status %d)", statusCode)
+		return newSearchStatusError(statusCode, "Kagi Search API request forbidden (status %d)", statusCode)
 	case http.StatusTooManyRequests:
-		return fmt.Errorf("Kagi Search API rate limited (status %d)", statusCode)
+		return newSearchStatusError(statusCode, "Kagi Search API rate limited (status %d)", statusCode)
 	default:
 		if statusCode >= 500 {
-			return fmt.Errorf("Kagi Search API server error (status %d)", statusCode)
+			return newSearchStatusError(statusCode, "Kagi Search API server error (status %d)", statusCode)
 		}
-		return fmt.Errorf("Kagi Search API error (status %d)", statusCode)
+		return newSearchStatusError(statusCode, "Kagi Search API error (status %d)", statusCode)
 	}
 }
 
@@ -851,7 +845,7 @@ func (p *GeminiSearchProvider) Search(
 		return "", fmt.Errorf("failed to read response: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("gemini search api error (status %d): %s", resp.StatusCode, string(body))
+		return "", newSearchStatusError(resp.StatusCode, "gemini search api error (status %d): %s", resp.StatusCode, string(body))
 	}
 
 	var searchResp struct {
@@ -938,7 +932,7 @@ func (p *SogouSearchProvider) Search(
 			return "", fmt.Errorf("failed to read response: %w", err)
 		}
 		if resp.StatusCode != http.StatusOK {
-			return "", fmt.Errorf("Sogou returned status %d", resp.StatusCode)
+			return "", newSearchStatusError(resp.StatusCode, "Sogou returned status %d", resp.StatusCode)
 		}
 
 		html := string(body)
@@ -996,6 +990,33 @@ func (p *SogouSearchProvider) Search(
 	return strings.Join(lines, "\n"), nil
 }
 
+// searchStateError is a fixed text that never contains request data.
+type searchStateError string
+
+func (e searchStateError) Error() string   { return string(e) }
+func (e searchStateError) LogText() string { return string(e) }
+
+// searchStatusError keeps the server's answer for the model, while the log only
+// gets the status: servers often repeat the query in the answer.
+type searchStatusError struct {
+	status  int
+	message string
+}
+
+func newSearchStatusError(status int, format string, args ...any) error {
+	return &searchStatusError{status: status, message: fmt.Sprintf(format, args...)}
+}
+
+func (e *searchStatusError) Error() string   { return e.message }
+func (e *searchStatusError) LogText() string { return fmt.Sprintf("status %d", e.status) }
+
+// webErrorResult gives the full message to the model and a safe text to the log.
+func webErrorResult(message string, err error) *ToolResult {
+	result := ErrorResult(message)
+	result.LogError = utils.ErrorForLog(err)
+	return result
+}
+
 type DuckDuckGoSearchProvider struct {
 	proxy       string
 	client      *http.Client
@@ -1005,8 +1026,8 @@ type DuckDuckGoSearchProvider struct {
 }
 
 var (
-	errSearchProviderBlocked = errors.New("search provider blocked")
-	errSearchProviderBusy    = errors.New("search provider busy")
+	errSearchProviderBlocked = searchStateError("search provider blocked")
+	errSearchProviderBusy    = searchStateError("search provider busy")
 )
 
 const ddgDefaultEndpoint = "https://html.duckduckgo.com/html/"
@@ -1092,7 +1113,7 @@ func (p *DuckDuckGoSearchProvider) request(
 		return "", fmt.Errorf("%w: status %d", errSearchProviderBlocked, resp.StatusCode)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("duckduckgo status %d", resp.StatusCode)
+		return "", newSearchStatusError(resp.StatusCode, "duckduckgo status %d", resp.StatusCode)
 	}
 
 	return p.extractResults(string(body), count, query)
@@ -1381,7 +1402,7 @@ func (p *PerplexitySearchProvider) Search(
 		}
 
 		if resp.StatusCode != http.StatusOK {
-			lastErr = fmt.Errorf("Perplexity API error: %s", string(body))
+			lastErr = newSearchStatusError(resp.StatusCode, "Perplexity API error: %s", string(body))
 			if resp.StatusCode == http.StatusTooManyRequests ||
 				resp.StatusCode == http.StatusUnauthorized ||
 				resp.StatusCode == http.StatusForbidden ||
@@ -1456,7 +1477,7 @@ func (p *SearXNGSearchProvider) Search(
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("SearXNG returned status %d", resp.StatusCode)
+		return "", newSearchStatusError(resp.StatusCode, "SearXNG returned status %d", resp.StatusCode)
 	}
 
 	var result struct {
@@ -1555,7 +1576,7 @@ func (p *GLMSearchProvider) Search(
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("GLM Search API error (status %d): %s", resp.StatusCode, string(body))
+		return "", newSearchStatusError(resp.StatusCode, "GLM Search API error (status %d): %s", resp.StatusCode, string(body))
 	}
 
 	var searchResp struct {
@@ -1651,7 +1672,7 @@ func (p *BaiduSearchProvider) Search(
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("baidu search API error %d: %s", resp.StatusCode, string(body))
+		return "", newSearchStatusError(resp.StatusCode, "baidu search API error %d: %s", resp.StatusCode, string(body))
 	}
 
 	var result struct {
@@ -2325,12 +2346,12 @@ func (t *WebSearchTool) Execute(ctx context.Context, args map[string]any) *ToolR
 			lastErr = searchErr
 			logger.WarnCF("web_search", "Provider failed; trying the next one", map[string]any{
 				"provider": candidate.name,
-				"error":    searchErr.Error(),
+				"error":    utils.ErrorForLog(searchErr),
 			})
 			continue
 		}
 		if searchOutputEmpty(result) {
-			lastErr = fmt.Errorf("%s returned no results", candidate.name)
+			lastErr = searchStateError(candidate.name + " returned no results")
 			logger.WarnCF("web_search", "Provider returned no results; trying the next one",
 				map[string]any{"provider": candidate.name})
 			continue
@@ -2342,7 +2363,7 @@ func (t *WebSearchTool) Execute(ctx context.Context, args map[string]any) *ToolR
 	}
 
 	if lastErr != nil {
-		return ErrorResult(fmt.Sprintf("search failed: %v", lastErr))
+		return webErrorResult(fmt.Sprintf("search failed: %v", lastErr), lastErr)
 	}
 	return ErrorResult("search returned no results")
 }
@@ -2459,7 +2480,7 @@ func (t *WebFetchTool) Execute(ctx context.Context, args map[string]any) *ToolRe
 
 	parsedURL, err := url.Parse(urlStr)
 	if err != nil {
-		return ErrorResult(fmt.Sprintf("invalid URL: %v", err))
+		return webErrorResult(fmt.Sprintf("invalid URL: %v", err), searchStateError("invalid URL"))
 	}
 
 	if parsedURL.Scheme != "http" && parsedURL.Scheme != "https" {
@@ -2530,7 +2551,7 @@ func (t *WebFetchTool) Execute(ctx context.Context, args map[string]any) *ToolRe
 				),
 			)
 		}
-		return ErrorResult(err.Error())
+		return webErrorResult(err.Error(), err)
 	}
 
 	// Cloudflare (and similar WAFs) signal bot challenges with 403 + cf-mitigated: challenge.
@@ -2538,7 +2559,7 @@ func (t *WebFetchTool) Execute(ctx context.Context, args map[string]any) *ToolRe
 	// operators explicitly allow-list for AI assistants.
 	if resp.StatusCode == http.StatusForbidden && resp.Header.Get("Cf-Mitigated") == "challenge" {
 		logger.DebugCF("tool", "Cloudflare challenge detected, retrying with honest User-Agent",
-			map[string]any{"url": urlStr})
+			map[string]any{"host": hostname})
 		honestUA := fmt.Sprintf(userAgentHonest, config.Version)
 		resp2, body2, err2 := doFetch(honestUA)
 		if resp2 != nil && resp2.Body != nil {
@@ -2554,7 +2575,7 @@ func (t *WebFetchTool) Execute(ctx context.Context, args map[string]any) *ToolRe
 					fmt.Sprintf("failed to read response: size exceeded %d bytes limit", t.fetchLimitBytes),
 				)
 			}
-			return ErrorResult(err2.Error())
+			return webErrorResult(err2.Error(), err2)
 		}
 	}
 

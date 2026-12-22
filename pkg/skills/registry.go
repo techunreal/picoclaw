@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
 const (
@@ -306,7 +308,7 @@ func (rm *RegistryManager) SearchAll(ctx context.Context, query string, limit in
 
 			results, err := r.Search(searchCtx, query, limit)
 			if err != nil {
-				slog.Warn("registry search failed", "registry", r.Name(), "error", err)
+				slog.Warn("registry search failed", "registry", r.Name(), "error", utils.ErrorForLog(err))
 				resultsCh <- regResult{err: err}
 				return
 			}

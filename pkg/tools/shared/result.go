@@ -41,6 +41,10 @@ type ToolResult struct {
 	// Used for internal error handling and logging.
 	Err error `json:"-"`
 
+	// LogError replaces ForLLM in the log when a failure text could contain what
+	// the user searched for. ForLLM still carries the full text to the model.
+	LogError string `json:"-"`
+
 	// Media contains media store refs produced by this tool.
 	// When non-empty, the agent will publish these as OutboundMediaMessage.
 	Media []string `json:"media,omitempty"`

@@ -42,6 +42,11 @@ with the first batch that was built locally before tagging.
   the request timeout applies until the answer starts.
 - Stopping a turn cancels a search that is waiting in the queue. It no longer
   goes on to the next provider or uses up a place in the queue.
+- **Search queries stay out of the log.** Failed searches, `web_fetch` and skill
+  searches wrote the full URL or the server's answer, including the query, to
+  `gateway.log`. The log now gets only the reason, such as the status code or the
+  network error, for every search provider and in every chat. URL queries are also
+  removed from the logged errors of all other tools. Existing logs are untouched.
 
 ## [0.1.64] - 2026-12-22
 

@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -343,7 +344,7 @@ func (r *ToolRegistry) ExecuteWithContext(
 			map[string]any{
 				"tool":     name,
 				"duration": duration.Milliseconds(),
-				"error":    result.ForLLM,
+				"error":    toolErrorForLog(result),
 			})
 	} else if result.Async {
 		logger.InfoCF("tool", "Tool started (async)",
@@ -542,4 +543,16 @@ func (r *ToolRegistry) GetAll() []Tool {
 		}
 	}
 	return tools
+}
+
+// urlQueryPattern matches the part of a URL that can carry a search query.
+var urlQueryPattern = regexp.MustCompile(`(https?://[^\s"'<>?#]*)[?#][^\s"'<>]*`)
+
+// toolErrorForLog returns the failure text without URL queries. Tools whose
+// errors can contain more of the user's input provide LogError.
+func toolErrorForLog(result *ToolResult) string {
+	if result.LogError != "" {
+		return result.LogError
+	}
+	return urlQueryPattern.ReplaceAllString(result.ForLLM, "$1")
 }
