@@ -176,6 +176,7 @@ export function ChatPage() {
     messages,
     connectionState,
     isTyping,
+    isTurnActive,
     canRewind,
     activeSessionId,
     contextUsage,
@@ -214,6 +215,11 @@ export function ChatPage() {
       : (messages.find((message) => message.id === editMessageId) ?? null)
 
   const queryClient = useQueryClient()
+  // The session list is polled; refresh it with the turn so that its running
+  // state does not keep the stop button after the turn has ended.
+  useEffect(() => {
+    void queryClient.invalidateQueries({ queryKey: ["sidebar-sessions"] })
+  }, [isTurnActive, queryClient])
   const agentsQuery = useQuery({
     queryKey: ["sidebar-agents"],
     queryFn: getAgents,
@@ -767,6 +773,7 @@ export function ChatPage() {
           stopActiveTurn()
         }}
         isTyping={isTyping}
+        isTurnActive={isTurnActive}
         turnRunning={activeSessionRunning}
         onContextDetail={() => {
           if (sendMessage({ content: "/context", attachments: [] })) {

@@ -63,8 +63,14 @@ export function formatMessageTime(dateRaw: number | string | Date): string {
 
 export function usePicoChat(agentId?: string) {
   const chat = useAtomValue(chatAtom)
-  const { messages, connectionState, isTyping, activeSessionId, contextUsage } =
-    chat
+  const {
+    messages,
+    connectionState,
+    isTyping,
+    isTurnActive,
+    activeSessionId,
+    contextUsage,
+  } = chat
 
   useEffect(() => {
     setChatAgent(agentId ?? "")
@@ -74,6 +80,7 @@ export function usePicoChat(agentId?: string) {
     messages,
     connectionState,
     isTyping,
+    isTurnActive,
     canRewind: canRewindLastTurn(chat),
     activeSessionId,
     contextUsage,

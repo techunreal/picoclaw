@@ -44,8 +44,10 @@ interface ChatComposerProps {
   onSend: () => void
   onStop: () => void
   isTyping: boolean
-  // True while the server reports an active turn for this session, even if the
-  // stream is between messages and isTyping has already dropped.
+  // The gateway is running a turn. isTyping drops as soon as some text arrives,
+  // which can be long before the turn ends.
+  isTurnActive: boolean
+  // The session list reports a running turn. It is polled, so it can be late.
   turnRunning?: boolean
   onContextDetail?: () => void
   inputDisabledReason: ChatInputDisabledReason | null
@@ -68,6 +70,7 @@ export function ChatComposer({
   onSend,
   onStop,
   isTyping,
+  isTurnActive,
   turnRunning,
   onContextDetail,
   inputDisabledReason,
@@ -216,7 +219,7 @@ export function ChatComposer({
                   onDetailClick={onContextDetail}
                 />
               )}
-              {(isTyping || turnRunning) && !hasInput ? (
+              {(isTyping || isTurnActive || turnRunning) && !hasInput ? (
                 <Button
                   type="button"
                   size="icon"

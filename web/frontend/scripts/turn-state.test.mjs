@@ -3,6 +3,8 @@ import path from "node:path"
 import { after, before, beforeEach, test } from "node:test"
 import { fileURLToPath } from "node:url"
 
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
 import { createServer } from "vite"
 
 // Runs the real chat controller against a fake WebSocket.
@@ -50,6 +52,7 @@ let vite
 let controller
 let chat
 let canRewind
+let renderComposer
 let socket
 
 before(async () => {
@@ -85,6 +88,20 @@ before(async () => {
   ;({ canRewindLastTurn: canRewind } = await vite.ssrLoadModule(
     "/src/features/chat/protocol.ts",
   ))
+  const { ChatComposer } = await vite.ssrLoadModule(
+    "/src/components/chat/chat-composer.tsx",
+  )
+  renderComposer = (input) =>
+    renderToStaticMarkup(
+      createElement(ChatComposer, {
+        input,
+        attachments: [],
+        isTyping: chat.getChatState().isTyping,
+        isTurnActive: chat.getChatState().isTurnActive,
+        inputDisabledReason: null,
+        canSend: input !== "",
+      }),
+    )
   const store = getDefaultStore()
   store.set(gatewayAtom, { ...store.get(gatewayAtom), status: "running" })
   controller.initializeChatStore()
@@ -124,6 +141,27 @@ test("buttons stay hidden until the turn really ends", () => {
   assert.equal(buttonsVisible(), false)
   socket.turnState(false)
   assert.equal(buttonsVisible(), true)
+})
+
+test("the stop button stays until the turn really ends", () => {
+  const stopVisible = (input = "") => {
+    const html = renderComposer(input)
+    const stop = html.includes("icon-player-stop-filled")
+    assert.equal(html.includes("icon-arrow-up"), !stop)
+    return stop
+  }
+  assert.equal(stopVisible(), false)
+  controller.sendChatMessage({ content: "next" })
+  assert.equal(stopVisible(), true)
+  socket.turnState(true)
+  // Text before a tool call ends isTyping while the tool still runs.
+  socket.receive("message.create", { message_id: "a2", content: "interim" })
+  socket.receive("typing.stop")
+  assert.equal(chat.getChatState().isTyping, false)
+  assert.equal(stopVisible(), true)
+  assert.equal(stopVisible("a follow-up"), false)
+  socket.turnState(false)
+  assert.equal(stopVisible(), false)
 })
 
 test("a turn that ends without any answer brings the buttons back", () => {

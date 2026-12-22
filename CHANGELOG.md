@@ -6,6 +6,13 @@ All notable changes to this fork of PicoClaw. Versions use the
 Earlier versions up to `0.1.27` are recorded as git tags. This file starts
 with the first batch that was built locally before tagging.
 
+## [0.1.64.2] - 2026-12-22
+
+### Fixed
+- **The stop button stays until the turn ends.** It disappeared as soon as the
+  first text arrived, for example before a tool call, and in incognito chats it
+  did not come back. Typing a message still turns it into the send button.
+
 ## [0.1.64.1] - 2026-12-22
 
 ### Changed
