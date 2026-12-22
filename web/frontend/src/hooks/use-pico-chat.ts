@@ -12,6 +12,7 @@ import {
   stopActiveTurn,
   switchChatSession,
 } from "@/features/chat/controller"
+import { canRewindLastTurn } from "@/features/chat/protocol"
 import { chatAtom } from "@/store/chat"
 
 const UNIX_MS_THRESHOLD = 1e12
@@ -61,8 +62,9 @@ export function formatMessageTime(dateRaw: number | string | Date): string {
 }
 
 export function usePicoChat(agentId?: string) {
+  const chat = useAtomValue(chatAtom)
   const { messages, connectionState, isTyping, activeSessionId, contextUsage } =
-    useAtomValue(chatAtom)
+    chat
 
   useEffect(() => {
     setChatAgent(agentId ?? "")
@@ -72,6 +74,7 @@ export function usePicoChat(agentId?: string) {
     messages,
     connectionState,
     isTyping,
+    canRewind: canRewindLastTurn(chat),
     activeSessionId,
     contextUsage,
     sendMessage: sendChatMessage,

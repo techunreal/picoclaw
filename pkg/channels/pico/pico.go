@@ -114,6 +114,7 @@ type PicoChannel struct {
 	deleteMessageFn    func(context.Context, string, string) error
 	// broadcastFn lets tests intercept outbound broadcasts. nil → broadcastToSession.
 	broadcastFn func(chatID string, msg PicoMessage) error
+	turns       sync.Map // sessionID -> *sessionTurn
 }
 
 // NewPicoChannel creates a new Pico Protocol channel.
@@ -1078,6 +1079,7 @@ func (c *PicoChannel) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		"incognito":  pc.incognito,
 	})
 
+	c.sendTurnState(pc)
 	go c.readLoop(pc)
 }
 
@@ -1266,6 +1268,15 @@ func (c *PicoChannel) handleMessageSend(pc *picoConn, msg PicoMessage) {
 		sessionID = pc.sessionID
 	}
 
+	regenerate, _ := msg.Payload["regenerate"].(bool)
+	editLast, _ := msg.Payload["edit_last"].(bool)
+	if (regenerate || editLast) && c.isTurnActive(sessionID) {
+		// Refuse here, before typing and placeholder start for a turn that will
+		// never run. The agent loop checks again to close the remaining race.
+		pc.writeJSON(newTurnInProgressError(msg.ID))
+		return
+	}
+
 	chatID := "pico:" + sessionID
 	senderID := "pico-user"
 
@@ -1280,10 +1291,10 @@ func (c *PicoChannel) handleMessageSend(pc *picoConn, msg PicoMessage) {
 	if pc.incognito {
 		metadata["incognito"] = "true"
 	}
-	if regenerate, _ := msg.Payload["regenerate"].(bool); regenerate {
+	if regenerate {
 		metadata["regenerate"] = "true"
 	}
-	if editLast, _ := msg.Payload["edit_last"].(bool); editLast {
+	if editLast {
 		metadata["edit_last"] = "true"
 	}
 	if pc.agentID != "" {

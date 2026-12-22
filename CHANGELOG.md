@@ -20,6 +20,10 @@ with the first batch that was built locally before tagging.
   are never executed.
 - `</think:ID>` cleanup never leaves an empty answer. The chat page now uses the
   same rules as the gateway, checked by one shared test table (`pnpm test`).
+- **Regenerate/edit during a running turn** is refused with a clear message
+  instead of being queued as a normal message. The chat restores what it had
+  removed. The buttons now follow a new `turn.state` signal, so they return only
+  when the whole turn has ended, also after an error, a stop or a reconnect.
 
 ## [0.1.63] - 2026-11-28
 

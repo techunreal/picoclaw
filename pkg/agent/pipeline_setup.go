@@ -195,20 +195,14 @@ func regenerateRequested(opts processOptions) bool {
 	if opts.Dispatch.InboundContext == nil {
 		return false
 	}
-	return strings.EqualFold(
-		strings.TrimSpace(opts.Dispatch.InboundContext.Raw["regenerate"]),
-		"true",
-	)
+	return rawFlag(opts.Dispatch.InboundContext.Raw, "regenerate")
 }
 
 func editLastRequested(opts processOptions) bool {
 	if opts.Dispatch.InboundContext == nil {
 		return false
 	}
-	return strings.EqualFold(
-		strings.TrimSpace(opts.Dispatch.InboundContext.Raw["edit_last"]),
-		"true",
-	)
+	return rawFlag(opts.Dispatch.InboundContext.Raw, "edit_last")
 }
 
 // prepareRewind rewinds the session to just before the last user message.

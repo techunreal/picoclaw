@@ -45,6 +45,12 @@ interface SessionConnection {
   closedByUs: boolean
 }
 
+const NO_ACTIVE_TURN = {
+  isTyping: false,
+  isTurnActive: false,
+  pendingRewind: undefined,
+}
+
 const connections = new Map<string, SessionConnection>()
 const backgroundSnapshots = new Map<string, ChatSessionSnapshot>()
 const MAX_BACKGROUND_CONNECTIONS = 4
@@ -79,6 +85,8 @@ function snapshotActiveSession(): ChatSessionSnapshot {
   return {
     messages: state.messages,
     isTyping: state.isTyping,
+    isTurnActive: state.isTurnActive,
+    pendingRewind: state.pendingRewind,
     contextUsage: state.contextUsage,
   }
 }
@@ -103,11 +111,15 @@ function applySessionPatch(sessionId: string): ApplyChatSessionPatch {
     const prev = backgroundSnapshots.get(sessionId) ?? {
       messages: [],
       isTyping: false,
+      isTurnActive: false,
     }
     const next = typeof patch === "function" ? patch(prev) : patch
     backgroundSnapshots.set(sessionId, {
       messages: next.messages ?? prev.messages,
       isTyping: next.isTyping ?? prev.isTyping,
+      isTurnActive: next.isTurnActive ?? prev.isTurnActive,
+      pendingRewind:
+        "pendingRewind" in next ? next.pendingRewind : prev.pendingRewind,
       contextUsage:
         next.contextUsage !== undefined ? next.contextUsage : prev.contextUsage,
     })
@@ -250,6 +262,8 @@ function connectSession(sessionId: string, agentId: string) {
     connection.socket = null
     connection.connecting = false
     if (connection.closedByUs) return
+    // The turn state is unknown now; the gateway sends it on reconnect.
+    applySessionPatch(sessionId)(NO_ACTIVE_TURN)
     if (sessionId === activeSessionIdRef) {
       updateChatStore({ connectionState: "disconnected" })
     }
@@ -305,7 +319,7 @@ export function disconnectChat() {
   backgroundSnapshots.clear()
   updateChatStore({
     connectionState: "disconnected",
-    isTyping: false,
+    ...NO_ACTIVE_TURN,
   })
 }
 
@@ -574,6 +588,7 @@ export function regenerateLastAnswer() {
   updateChatStore((prev) => ({
     messages: prev.messages.slice(0, lastUserIndex + 1),
     isTyping: true,
+    pendingRewind: { requestId: id, messages: previousMessages },
   }))
   try {
     socket.send(
@@ -590,6 +605,7 @@ export function regenerateLastAnswer() {
     updateChatStore(() => ({
       messages: previousMessages,
       isTyping: false,
+      pendingRewind: undefined,
     }))
     return false
   }
@@ -654,6 +670,7 @@ export function editLastUserMessage(
   updateChatStore((prev) => ({
     messages: [...prev.messages.slice(0, lastUserIndex), editedMessage],
     isTyping: true,
+    pendingRewind: { requestId: id, messages: previousMessages },
   }))
   try {
     socket.send(
@@ -670,6 +687,7 @@ export function editLastUserMessage(
     updateChatStore(() => ({
       messages: previousMessages,
       isTyping: false,
+      pendingRewind: undefined,
     }))
     return false
   }
@@ -697,6 +715,8 @@ export async function switchChatSession(sessionId: string, agentId?: string) {
     updateChatStore({
       messages: cached.messages,
       isTyping: cached.isTyping,
+      isTurnActive: cached.isTurnActive,
+      pendingRewind: cached.pendingRewind,
       contextUsage: cached.contextUsage,
       hasHydratedActiveSession: true,
     })
@@ -706,7 +726,7 @@ export async function switchChatSession(sessionId: string, agentId?: string) {
       if (activeSessionIdRef !== sessionId) return
       updateChatStore({
         messages: historyMessages,
-        isTyping: false,
+        ...NO_ACTIVE_TURN,
         hasHydratedActiveSession: true,
         contextUsage: undefined,
       })
@@ -749,7 +769,7 @@ export async function newChatSession(agentId?: string) {
   setActiveSessionId(generateSessionId())
   updateChatStore({
     messages: [],
-    isTyping: false,
+    ...NO_ACTIVE_TURN,
     hasHydratedActiveSession: true,
     contextUsage: undefined,
   })
@@ -771,7 +791,7 @@ export async function newIncognitoChatSession(agentId?: string) {
   setActiveSessionId(sessionId)
   updateChatStore({
     messages: [],
-    isTyping: false,
+    ...NO_ACTIVE_TURN,
     hasHydratedActiveSession: true,
     contextUsage: undefined,
   })

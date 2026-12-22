@@ -195,6 +195,11 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 					continue
 				}
 
+				if isRewindRequest(msg.Context.Raw) {
+					al.rejectRewindDuringTurn(ctx, msg, sessionKey)
+					continue
+				}
+
 				msg = al.prepareInboundMessageForAgent(ctx, msg)
 
 				// Another turn is already active (or reserved) for this session — enqueue
@@ -219,6 +224,8 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 			// draining the inbound channel. The goroutine blocks on the semaphore.
 			go func(m bus.InboundMessage, ph *turnState) {
 				var releaseSession bool
+				// Deferred first, so the end is reported after all other cleanup.
+				defer al.reportTurn(m.Channel, m.ChatID)()
 				// Acquire semaphore slot (blocks if at capacity)
 				select {
 				case al.workerSem <- struct{}{}:

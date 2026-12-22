@@ -176,6 +176,7 @@ export function ChatPage() {
     messages,
     connectionState,
     isTyping,
+    canRewind,
     activeSessionId,
     contextUsage,
     sendMessage,
@@ -703,7 +704,7 @@ export function ChatPage() {
                     modelName={msg.modelName}
                     toolCalls={msg.toolCalls}
                     timestamp={msg.timestamp}
-                    canRegenerate={!isTyping && msg.id === lastAssistantId}
+                    canRegenerate={canRewind && msg.id === lastAssistantId}
                     onRegenerate={regenerateLast}
                   />
                 ) : (
@@ -712,7 +713,7 @@ export function ChatPage() {
                     attachments={msg.attachments}
                     timestamp={msg.timestamp}
                     canEdit={
-                      !isTyping &&
+                      canRewind &&
                       lastUserIndex >= 0 &&
                       msg.id === messages[lastUserIndex]?.id
                     }

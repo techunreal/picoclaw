@@ -14,6 +14,19 @@ type TypingCapable interface {
 	StartTyping(ctx context.Context, chatID string) (stop func(), err error)
 }
 
+// TurnStateCapable — channels whose clients need to know whether a turn is
+// running. Typing indicators are not enough: they stop at the first outbound
+// message, which can be long before the turn ends.
+type TurnStateCapable interface {
+	// TurnStarted and TurnEnded are called in pairs, also when a turn fails, is
+	// stopped or panics.
+	TurnStarted(chatID string)
+	TurnEnded(chatID string)
+	// RejectTurnInProgress tells the client that the request was refused because
+	// a turn is still running.
+	RejectTurnInProgress(chatID, requestID string)
+}
+
 // MessageEditor — channels that can edit an existing message.
 // messageID is always string; channels convert platform-specific types internally.
 type MessageEditor interface {

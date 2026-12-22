@@ -9,6 +9,7 @@ import type {
   ChatAttachment,
   ChatMessage,
   ContextUsage,
+  PendingRewind,
 } from "@/store/chat"
 
 export interface PicoMessage {
@@ -23,16 +24,36 @@ export interface PicoMessage {
 export interface ChatSessionSnapshot {
   messages: ChatMessage[]
   isTyping: boolean
+  isTurnActive: boolean
+  pendingRewind?: PendingRewind
   contextUsage?: ContextUsage
 }
 
 export type ChatSessionPatch = Partial<ChatSessionSnapshot>
 
 export type ApplyChatSessionPatch = (
-  patch:
-    | ChatSessionPatch
-    | ((prev: ChatSessionSnapshot) => ChatSessionPatch),
+  patch: ChatSessionPatch | ((prev: ChatSessionSnapshot) => ChatSessionPatch),
 ) => void
+
+/** Regenerate and edit are only possible after the whole turn has ended. */
+export function canRewindLastTurn(
+  state: Pick<ChatSessionSnapshot, "isTyping" | "isTurnActive">,
+): boolean {
+  return !state.isTyping && !state.isTurnActive
+}
+
+// Puts back what a refused regenerate or edit removed and keeps messages that
+// arrived since then.
+function restoreRewind(
+  rewind: PendingRewind,
+  current: ChatMessage[],
+): ChatMessage[] {
+  const restored = new Set(rewind.messages.map((message) => message.id))
+  return [
+    ...rewind.messages,
+    ...current.filter((message) => !restored.has(message.id)),
+  ]
+}
 
 function parseAttachments(
   payload: Record<string, unknown>,
@@ -247,6 +268,17 @@ export function handlePicoMessage(
       apply({ isTyping: false })
       break
 
+    case "turn.state": {
+      // Sent on connect and on every change, also when a turn fails or is stopped.
+      const active = payload.active === true
+      apply({
+        isTurnActive: active,
+        isTyping: active,
+        ...(active ? {} : { pendingRewind: undefined }),
+      })
+      break
+    }
+
     case "error": {
       const requestId =
         typeof payload.request_id === "string" ? payload.request_id : ""
@@ -257,12 +289,22 @@ export function handlePicoMessage(
       if (errorMessage) {
         toast.error(errorMessage)
       }
-      apply((prev) => ({
-        messages: requestId
-          ? prev.messages.filter((msg) => msg.id !== requestId)
-          : prev.messages,
-        isTyping: false,
-      }))
+      apply((prev) => {
+        const rewind = prev.pendingRewind
+        if (requestId && rewind?.requestId === requestId) {
+          return {
+            messages: restoreRewind(rewind, prev.messages),
+            pendingRewind: undefined,
+            isTyping: prev.isTurnActive,
+          }
+        }
+        return {
+          messages: requestId
+            ? prev.messages.filter((msg) => msg.id !== requestId)
+            : prev.messages,
+          isTyping: false,
+        }
+      })
       break
     }
 

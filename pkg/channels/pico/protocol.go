@@ -19,8 +19,11 @@ const (
 	TypeMediaCreate   = "media.create"
 	TypeTypingStart   = "typing.start"
 	TypeTypingStop    = "typing.stop"
-	TypeError         = "error"
-	TypePong          = "pong"
+	// TypeTurnState reports whether a turn is running for the session. It is sent
+	// on connect and on every change.
+	TypeTurnState = "turn.state"
+	TypeError     = "error"
+	TypePong      = "pong"
 
 	PayloadKeyContent     = "content"
 	PayloadKeyThought     = "thought"
@@ -29,6 +32,7 @@ const (
 	PayloadKeyToolCalls   = "tool_calls"
 	PayloadKeyModelName   = "model_name"
 	PayloadKeyUsage       = "usage"
+	PayloadKeyActive      = "active"
 
 	MessageKindThought   = "thought"
 	MessageKindToolCalls = "tool_calls"

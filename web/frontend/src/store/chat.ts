@@ -64,6 +64,12 @@ export interface ContextUsage {
   used_percent: number
 }
 
+/** Messages to restore when the gateway refuses a regenerate or edit. */
+export interface PendingRewind {
+  requestId: string
+  messages: ChatMessage[]
+}
+
 export type ConnectionState =
   | "disconnected"
   | "connecting"
@@ -74,6 +80,9 @@ export interface ChatStoreState {
   messages: ChatMessage[]
   connectionState: ConnectionState
   isTyping: boolean
+  /** The gateway is running a turn; isTyping can drop long before it ends. */
+  isTurnActive: boolean
+  pendingRewind?: PendingRewind
   activeSessionId: string
   hasHydratedActiveSession: boolean
   contextUsage?: ContextUsage
@@ -85,6 +94,7 @@ const DEFAULT_CHAT_STATE: ChatStoreState = {
   messages: [],
   connectionState: "disconnected",
   isTyping: false,
+  isTurnActive: false,
   activeSessionId: getInitialActiveSessionId(),
   hasHydratedActiveSession: false,
 }
