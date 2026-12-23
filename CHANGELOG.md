@@ -56,6 +56,8 @@ with the first batch that was built locally before tagging.
   slow profile upload no longer blocks other settings changes.
 - A skill ZIP may hold at most 5,000 entries and 200 MB, counted while it is
   extracted. After an error no extracted files are left.
+- "Fetch models" reads at most 4 MB and its errors no longer quote the answer of the
+  server.
 - The `exec` guard follows a symbolic link in the workspace also when the file
   behind it does not exist yet. Before, a command could create new files outside the
   workspace through such a link.

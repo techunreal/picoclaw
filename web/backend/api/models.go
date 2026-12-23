@@ -1920,6 +1920,34 @@ func firstPositiveInt(values ...int) int {
 	return 0
 }
 
+const maxModelListBytes = 4 << 20
+
+// errModelListShape does not quote the answer. The address is free to choose, so a
+// quote would let the caller read answers of services on this computer.
+var errModelListShape = errors.New("decode response: unrecognized shape")
+
+func readModelList(body io.Reader) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(body, maxModelListBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read response: %w", err)
+	}
+	if len(data) > maxModelListBytes {
+		return nil, fmt.Errorf("the model list is larger than %d MB", maxModelListBytes>>20)
+	}
+	return data, nil
+}
+
+func decodeModelList(body io.Reader, target any) error {
+	data, err := readModelList(body)
+	if err != nil {
+		return err
+	}
+	if json.Unmarshal(data, target) != nil {
+		return errModelListShape
+	}
+	return nil
+}
+
 func fetchUpstreamModelsWithClient(
 	ctx context.Context,
 	provider, apiBase, apiKey string,
@@ -1981,7 +2009,7 @@ func fetchNearAIModelsWithClient(
 			} `json:"metadata"`
 		} `json:"models"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
+	if err := decodeModelList(resp.Body, &parsed); err != nil {
 		return nil, err
 	}
 
@@ -2027,9 +2055,9 @@ func fetchOpenAICompatibleModelsWithClient(
 		return nil, fmt.Errorf("upstream returned status %d", resp.StatusCode)
 	}
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := readModelList(resp.Body)
 	if err != nil {
-		return nil, fmt.Errorf("read response: %w", err)
+		return nil, err
 	}
 
 	type modelItem struct {
@@ -2083,11 +2111,7 @@ func fetchOpenAICompatibleModelsWithClient(
 		return models, nil
 	}
 
-	preview := body
-	if len(preview) > 256 {
-		preview = preview[:256]
-	}
-	return nil, fmt.Errorf("decode response: unrecognized shape: %s", strings.TrimSpace(string(preview)))
+	return nil, errModelListShape
 }
 
 func fetchOllamaModelsWithClient(
@@ -2116,7 +2140,7 @@ func fetchOllamaModelsWithClient(
 			Model string `json:"model"`
 		} `json:"models"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
+	if err := decodeModelList(resp.Body, &parsed); err != nil {
 		return nil, err
 	}
 
