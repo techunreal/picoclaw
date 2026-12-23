@@ -109,6 +109,7 @@ type processOptions struct {
 	SendResponse            bool                   // Whether to send response via bus
 	AllowInterimPicoPublish bool                   // Whether pico tool-call interim text can be published when SendResponse is false
 	SuppressToolFeedback    bool                   // Whether to suppress inline tool feedback messages
+	InputOrigin             string                 // Message.Origin of UserMessage; empty for a real user
 	NoHistory               bool                   // If true, don't load session history (for heartbeat)
 	SkipInitialSteeringPoll bool                   // If true, skip the steering poll at loop start (used by Continue)
 	InboundContext          *bus.InboundContext    // Normalized inbound facts for events/hooks
@@ -181,6 +182,10 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 				al.processMessageSync(ctx, msg)
 				continue
 			}
+			background := isBackgroundResult(msg)
+			if background && (al.isSessionForgotten(sessionKey) || al.GetRegistry().isRemoved(agentID)) {
+				continue // the chat or its agent was deleted
+			}
 
 			// Atomically claim the session key with a unique placeholder sentinel
 			// to prevent a TOCTOU race where multiple messages for the same session
@@ -193,6 +198,10 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 				phase:  TurnPhaseSetup,
 			}
 			if _, loaded := al.activeTurnStates.LoadOrStore(sessionKey, placeholder); loaded {
+				if background {
+					_ = al.enqueueSteeringMessage(sessionKey, agentID, backgroundResultMessage(msg))
+					continue
+				}
 				if al.tryHandleStopCommand(ctx, msg, sessionKey) {
 					continue
 				}
@@ -222,15 +231,18 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 			}
 
 			// A new message to a deleted chat starts it again.
-			al.setSessionForgotten(sessionKey, false)
+			if !background {
+				al.setSessionForgotten(sessionKey, false)
+			}
 
 			// Session claimed — spawn a worker goroutine that acquires a semaphore
 			// slot. The goroutine is spawned immediately so the main loop keeps
 			// draining the inbound channel. The goroutine blocks on the semaphore.
 			go func(m bus.InboundMessage, ph *turnState) {
 				var releaseSession bool
+				channel, chatID := messageOrigin(m)
 				// Deferred first, so the end is reported after all other cleanup.
-				defer al.reportTurn(m.Channel, m.ChatID)()
+				defer al.reportTurn(channel, chatID)()
 				// Acquire semaphore slot (blocks if at capacity)
 				select {
 				case al.workerSem <- struct{}{}:
@@ -282,19 +294,19 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 				defer func() { <-al.workerSem }() // Release slot
 
 				if al.channelManager != nil {
-					defer al.channelManager.InvokeTypingStop(m.Channel, m.ChatID)
+					defer al.channelManager.InvokeTypingStop(channel, chatID)
 				}
 
 				if al.takePendingStop(sessionKey) {
 					al.releaseSessionTurnState(sessionKey, nil)
 					target := &continuationTarget{
 						SessionKey: sessionKey,
-						Channel:    m.Channel,
-						ChatID:     m.ChatID,
+						Channel:    channel,
+						ChatID:     chatID,
 					}
 					continued, continueErr := al.drainQueuedSteeringContinuations(ctx, target)
 					if continueErr != nil {
-						al.maybePublishError(ctx, m.Channel, m.ChatID, sessionKey, continueErr)
+						al.maybePublishError(ctx, channel, chatID, sessionKey, continueErr)
 						return
 					}
 					if continued != "" {

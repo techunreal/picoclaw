@@ -1,6 +1,9 @@
 package protocoltypes
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 type ToolCall struct {
 	ID               string         `json:"id"`
@@ -99,12 +102,53 @@ type Message struct {
 	// Stopped marks the answer of a turn that the user stopped. It is only for
 	// the chat; its text may be incomplete or empty.
 	Stopped bool `json:"stopped,omitempty"`
+	// Origin is set when the runtime wrote a message with the role "user". It is only
+	// for the history; providers do not get it.
+	Origin string `json:"origin,omitempty"`
 
 	// Prompt metadata is internal to the agent runtime. It records where a
 	// message or system part came from without changing provider/session JSON.
 	PromptLayer  string `json:"-"`
 	PromptSlot   string `json:"-"`
 	PromptSource string `json:"-"`
+}
+
+// Values of Message.Origin.
+const (
+	// OriginBackgroundResult is the result of a background task that the chat showed.
+	OriginBackgroundResult = "background_result"
+	// OriginRuntime is a note for the model that the chat never showed.
+	OriginRuntime = "runtime"
+)
+
+// Prefixes of the texts that BackgroundResultText and others write.
+const (
+	backgroundResultPrefix = "[System: "
+	SubTurnResultPrefix    = "[SubTurn Result] "
+	LoadedImageText        = "[Loaded image from tool result above]"
+)
+
+// BackgroundResultText is what the model reads when a background task ends.
+func BackgroundResultText(source, result string) string {
+	return backgroundResultPrefix + source + "] " + result
+}
+
+// BackgroundResult returns the result without the note for the model.
+func (m Message) BackgroundResult() string {
+	if _, result, ok := strings.Cut(m.Content, "] "); ok && strings.HasPrefix(m.Content, backgroundResultPrefix) {
+		return result
+	}
+	return m.Content
+}
+
+// IsSynthetic reports whether the runtime wrote a message with the role "user". Versions
+// before 0.1.67 did not store the origin, so their fixed texts are recognized too.
+func (m Message) IsSynthetic() bool {
+	if m.Role != "user" {
+		return false
+	}
+	return m.Origin != "" || strings.HasPrefix(m.Content, SubTurnResultPrefix) ||
+		m.Content == LoadedImageText || strings.HasPrefix(m.Content, backgroundResultPrefix+"async:")
 }
 
 type ToolDefinition struct {

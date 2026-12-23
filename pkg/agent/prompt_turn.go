@@ -1,11 +1,11 @@
 package agent
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 	"github.com/sipeed/picoclaw/pkg/session"
 )
 
@@ -285,6 +285,13 @@ func userPromptMessage(content string, media []string) providers.Message {
 	return promptMessageWithMetadata(msg, PromptLayerTurn, PromptSlotMessage, PromptSourceUserMessage)
 }
 
+// inputMessage is the message that started the turn, as the history stores it.
+func (ts *turnState) inputMessage() providers.Message {
+	msg := userPromptMessage(ts.userMessage, ts.media)
+	msg.Origin = ts.opts.InputOrigin
+	return msg
+}
+
 func toolResultPromptMessage(content, toolCallID string, media []string) providers.Message {
 	msg := providers.Message{
 		Role:       "tool",
@@ -300,7 +307,8 @@ func toolResultPromptMessage(content, toolCallID string, media []string) provide
 func toolImageFollowUpPromptMessage(media []string) providers.Message {
 	msg := providers.Message{
 		Role:    "user",
-		Content: "[Loaded image from tool result above]",
+		Content: protocoltypes.LoadedImageText,
+		Origin:  protocoltypes.OriginRuntime,
 	}
 	if len(media) > 0 {
 		msg.Media = append([]string(nil), media...)
@@ -314,7 +322,9 @@ func steeringPromptMessage(msg providers.Message) providers.Message {
 
 func subTurnResultPromptMessage(content string) providers.Message {
 	return promptMessageWithMetadata(
-		providers.Message{Role: "user", Content: fmt.Sprintf("[SubTurn Result] %s", content)},
+		providers.Message{
+			Role: "user", Content: protocoltypes.SubTurnResultPrefix + content, Origin: protocoltypes.OriginRuntime,
+		},
 		PromptLayerTurn,
 		PromptSlotSubTurn,
 		PromptSourceSubTurnResult,
@@ -323,7 +333,7 @@ func subTurnResultPromptMessage(content string) providers.Message {
 
 func interruptPromptMessage(content string) providers.Message {
 	return promptMessageWithMetadata(
-		providers.Message{Role: "user", Content: content},
+		providers.Message{Role: "user", Content: content, Origin: protocoltypes.OriginRuntime},
 		PromptLayerTurn,
 		PromptSlotInterrupt,
 		PromptSourceInterrupt,

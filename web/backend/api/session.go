@@ -19,6 +19,7 @@ import (
 	ppid "github.com/sipeed/picoclaw/pkg/pid"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/providers/messageutil"
+	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 	"github.com/sipeed/picoclaw/pkg/session"
 	"github.com/sipeed/picoclaw/pkg/sessionpurge"
 	"github.com/sipeed/picoclaw/pkg/utils"
@@ -549,9 +550,16 @@ func sessionTranscriptMessages(
 			continue
 
 		case "user":
+			role, content := "user", msg.Content
+			if msg.IsSynthetic() {
+				if msg.Origin != protocoltypes.OriginBackgroundResult {
+					continue
+				}
+				role, content = "assistant", msg.BackgroundResult()
+			}
 			chatMsg := sessionChatMessage{
-				Role:        "user",
-				Content:     msg.Content,
+				Role:        role,
+				Content:     content,
 				ModelName:   msg.ModelName,
 				CreatedAt:   msg.CreatedAt,
 				Media:       append([]string(nil), msg.Media...),

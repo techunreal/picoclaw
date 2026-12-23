@@ -22,7 +22,8 @@ func (al *AgentLoop) runTurnWithSteering(ctx context.Context, initialMsg bus.Inb
 	// Process the initial message
 	response, err := al.processMessage(ctx, initialMsg)
 	if err != nil {
-		if !al.maybePublishError(ctx, initialMsg.Channel, initialMsg.ChatID, initialMsg.SessionKey, err) {
+		channel, chatID := messageOrigin(initialMsg)
+		if !al.maybePublishError(ctx, channel, chatID, initialMsg.SessionKey, err) {
 			return // context canceled
 		}
 		response = ""
@@ -98,6 +99,9 @@ func (al *AgentLoop) drainQueuedSteeringContinuations(
 }
 
 func (al *AgentLoop) resolveSteeringTarget(msg bus.InboundMessage) (string, string, bool) {
+	if isBackgroundResult(msg) {
+		return msg.SessionKey, msg.Context.AgentID, true
+	}
 	if msg.Channel == "system" {
 		return "", "", false
 	}

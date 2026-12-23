@@ -80,6 +80,11 @@ func newIncognitoLoop(t *testing.T) (*AgentLoop, *incognitoProvider, string, fun
 
 func filesContainingSecrets(t *testing.T, dir string) []string {
 	t.Helper()
+	return filesContaining(t, dir, secretQuestion, secretAnswer, secretArgument)
+}
+
+func filesContaining(t *testing.T, dir string, texts ...string) []string {
+	t.Helper()
 	var found []string
 	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
@@ -89,7 +94,7 @@ func filesContainingSecrets(t *testing.T, dir string) []string {
 		if err != nil {
 			return err
 		}
-		for _, secret := range []string{secretQuestion, secretAnswer, secretArgument} {
+		for _, secret := range texts {
 			if bytes.Contains(data, []byte(secret)) {
 				rel, _ := filepath.Rel(dir, path)
 				found = append(found, filepath.ToSlash(rel)+": "+secret)

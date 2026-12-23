@@ -17,6 +17,13 @@ import (
 )
 
 func (al *AgentLoop) buildContinuationTarget(msg bus.InboundMessage) (*continuationTarget, error) {
+	if isBackgroundResult(msg) {
+		channel, chatID := messageOrigin(msg)
+		if constants.IsInternalChannel(channel) {
+			return nil, nil
+		}
+		return &continuationTarget{SessionKey: msg.SessionKey, Channel: channel, ChatID: chatID}, nil
+	}
 	if msg.Channel == "system" {
 		return nil, nil
 	}
@@ -73,7 +80,21 @@ func (al *AgentLoop) ProcessAsAgent(
 		SessionKey: sessionKey,
 	}
 
-	return al.processMessage(ctx, msg)
+	response, err := al.processMessage(ctx, msg)
+	if err != nil {
+		return response, err
+	}
+	// A background result can arrive too late for the running turn. Nobody else looks
+	// into the queue of this session.
+	target, targetErr := al.buildContinuationTarget(msg)
+	if targetErr != nil {
+		return response, nil
+	}
+	continued, err := al.drainQueuedSteeringContinuations(ctx, target)
+	if continued != "" && response != "" {
+		response += "\n\n"
+	}
+	return response + continued, err
 }
 
 // AgentExecPermission reports whether an agent exists and may use exec. AGENT.md is
@@ -171,9 +192,13 @@ func (al *AgentLoop) processMessage(ctx context.Context, msg bus.InboundMessage)
 		},
 	)
 
-	// Route system messages to processSystemMessage
+	if isBackgroundResult(msg) {
+		return al.processBackgroundResult(ctx, msg)
+	}
+
 	if msg.Channel == "system" {
-		return al.processSystemMessage(ctx, msg)
+		logger.WarnCF("agent", "Ignored a system message without a session", map[string]any{"sender_id": msg.SenderID})
+		return "", nil
 	}
 
 	route, agent, routeErr := al.resolveMessageRoute(msg)
@@ -275,88 +300,5 @@ func (al *AgentLoop) allocateRouteSession(route routing.ResolvedRoute, msg bus.I
 		AgentID:       route.AgentID,
 		Context:       normalizedInboundContext(msg),
 		SessionPolicy: route.SessionPolicy,
-	})
-}
-
-func (al *AgentLoop) processSystemMessage(
-	ctx context.Context,
-	msg bus.InboundMessage,
-) (string, error) {
-	if msg.Channel != "system" {
-		return "", fmt.Errorf(
-			"processSystemMessage called with non-system message channel: %s",
-			msg.Channel,
-		)
-	}
-
-	logger.InfoCF("agent", "Processing system message",
-		map[string]any{
-			"sender_id": msg.SenderID,
-			"chat_id":   msg.ChatID,
-		})
-
-	// Parse origin channel from chat_id (format: "channel:chat_id")
-	var originChannel, originChatID string
-	if idx := strings.Index(msg.ChatID, ":"); idx > 0 {
-		originChannel = msg.ChatID[:idx]
-		originChatID = msg.ChatID[idx+1:]
-	} else {
-		originChannel = "cli"
-		originChatID = msg.ChatID
-	}
-
-	// Extract subagent result from message content
-	// Format: "Task 'label' completed.\n\nResult:\n<actual content>"
-	content := msg.Content
-	if idx := strings.Index(content, "Result:\n"); idx >= 0 {
-		content = content[idx+8:] // Extract just the result part
-	}
-
-	// Skip internal channels - only log, don't send to user
-	if constants.IsInternalChannel(originChannel) {
-		logger.InfoCF("agent", "Subagent completed (internal channel)",
-			map[string]any{
-				"sender_id":   msg.SenderID,
-				"content_len": len(content),
-				"channel":     originChannel,
-			})
-		return "", nil
-	}
-
-	// Use default agent for system messages
-	agent := al.GetRegistry().GetDefaultAgent()
-	if agent == nil {
-		return "", fmt.Errorf("no default agent for system message")
-	}
-
-	// Use the origin session for context
-	sessionKey := session.BuildMainSessionKey(agent.ID)
-	incognito := isIncognitoMessage(msg.Context.Raw)
-	if incognito {
-		// The main session is stored on disk. A background result of an incognito
-		// chat gets its own in-memory session instead.
-		sessionKey = fmt.Sprintf("incognito-task-%d", al.turnSeq.Add(1))
-	}
-	dispatch := DispatchRequest{
-		SessionKey:  sessionKey,
-		UserMessage: fmt.Sprintf("[System: %s] %s", msg.SenderID, msg.Content),
-	}
-	if originChannel != "" || originChatID != "" {
-		dispatch.InboundContext = &bus.InboundContext{
-			Channel:  originChannel,
-			ChatID:   originChatID,
-			ChatType: "direct",
-			SenderID: msg.SenderID,
-		}
-		if incognito {
-			dispatch.InboundContext.Raw = map[string]string{"incognito": "true"}
-		}
-	}
-
-	return al.runAgentLoop(ctx, agent, processOptions{
-		Dispatch:        dispatch,
-		DefaultResponse: "Background task completed.",
-		EnableSummary:   false,
-		SendResponse:    true,
 	})
 }

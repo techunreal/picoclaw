@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 	"github.com/sipeed/picoclaw/pkg/session"
 )
 
@@ -27,5 +29,30 @@ func TestReminderRunDoesNotHideItsChat(t *testing.T) {
 	title := e.request(http.MethodPatch, "/api/sessions/chat", `{"title":"renamed"}`)
 	if title.Code != http.StatusOK || !strings.Contains(e.request(http.MethodGet, "/api/sessions", "").Body.String(), "renamed") {
 		t.Errorf("rename changed the wrong session: %d", title.Code)
+	}
+}
+
+// What the runtime wrote for the model is not shown as if the user had written it. A
+// background result was displayed when it arrived, so it stays after a reload.
+func TestHistoryHidesRuntimeMessages(t *testing.T) {
+	user := func(content, origin string) providers.Message {
+		return providers.Message{Role: "user", Content: content, Origin: origin}
+	}
+	history := []providers.Message{
+		user("a real question", ""),
+		{Role: "assistant", Content: "started"},
+		user(protocoltypes.BackgroundResultText("async:spawn", "found [1] it"), protocoltypes.OriginBackgroundResult),
+		{Role: "assistant", Content: "it is done"},
+		user("note for the model", protocoltypes.OriginRuntime),
+		user("[SubTurn Result] from an older version", ""),
+		user("[System] is a normal text", ""),
+	}
+	var got []string
+	for _, msg := range detailSessionMessages(history, 100) {
+		got = append(got, msg.Role+": "+msg.Content)
+	}
+	want := "user: a real question|assistant: started|assistant: found [1] it|assistant: it is done|user: [System] is a normal text"
+	if joined := strings.Join(got, "|"); joined != want {
+		t.Errorf("history = %s\nwant      %s", joined, want)
 	}
 }

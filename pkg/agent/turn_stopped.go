@@ -112,7 +112,7 @@ func (al *AgentLoop) storeStoppedTurn(ctx context.Context, ts *turnState, stoppe
 	sessions := ts.agent.Sessions
 	if len(ts.persistedMessagesSnapshot()) == 0 &&
 		(strings.TrimSpace(ts.userMessage) != "" || len(ts.media) > 0) {
-		question := userPromptMessage(ts.userMessage, ts.media)
+		question := ts.inputMessage()
 		sessions.AddFullMessage(ts.sessionKey, question)
 		ts.recordPersistedMessage(question)
 		ts.ingestMessage(ctx, al, question)

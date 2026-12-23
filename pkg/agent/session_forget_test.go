@@ -35,6 +35,9 @@ func (p *blockingProvider) Chat(
 	p.requests = append(p.requests, append([]providers.Message(nil), messages...))
 	p.mu.Unlock()
 	last := messages[len(messages)-1].Content
+	if last == "use helper" {
+		return &providers.LLMResponse{ToolCalls: []providers.ToolCall{{ID: "h1", Name: "helper"}}}, nil
+	}
 	if strings.Contains(last, "slow") {
 		p.started <- last
 		canceled := ctx.Done()

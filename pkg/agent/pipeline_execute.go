@@ -544,22 +544,7 @@ toolLoop:
 					ContentLen: len(content),
 				},
 			)
-			pubCtx, pubCancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer pubCancel()
-			var raw map[string]string
-			if ts.isIncognito() {
-				raw = map[string]string{"incognito": "true"}
-			}
-			_ = al.bus.PublishInbound(pubCtx, bus.InboundMessage{
-				Context: bus.InboundContext{
-					Raw:      raw,
-					Channel:  "system",
-					ChatID:   fmt.Sprintf("%s:%s", ts.channel, ts.chatID),
-					ChatType: "direct",
-					SenderID: fmt.Sprintf("async:%s", asyncToolName),
-				},
-				Content: content,
-			})
+			al.publishBackgroundResult(ts, asyncToolName, content, !result.Silent && result.ForUser != "")
 		}
 
 		toolStart := time.Now()
