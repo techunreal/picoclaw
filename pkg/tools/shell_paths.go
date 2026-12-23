@@ -3,15 +3,16 @@ package tools
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
 )
 
-// This file finds out which relative paths in a command lead out of the workspace,
-// through a link or with "cd ..". It knows words, quotes and simple cd commands, but
-// it is no shell: variables, wildcards and what a program does by itself are not
-// followed.
+// This file finds the paths in a command that lead out of the workspace: relative
+// paths through a link or after "cd ..", paths in the home folder and Windows paths
+// with a drive letter. It knows words, quotes and simple cd commands, but it is no
+// shell: variables, wildcards and what a program does by itself are not followed.
 
 const (
 	guardOutside = "Command blocked by safety guard (path outside working dir)"
@@ -257,36 +258,91 @@ func isHomePath(word string) bool {
 		(word[1] == '/' || runtime.GOOS == "windows" && word[1] == '\\')
 }
 
-// checkWord checks the relative paths that a word can hold: the word itself, the
-// value of --option=value, -Ivalue or -Path:value, and the entries of a,b.
-// Absolute paths are checked by guardCommand.
+// drivePath finds the start of a path such as C:\folder.
+var drivePath = regexp.MustCompile(`[A-Za-z]:\\`)
+
+// checkWord checks the paths that a word can hold: the word itself, the value of
+// --option=value, -Ivalue or -Path:value, and the entries of a,b. Absolute paths
+// that start with "/" are checked by guardCommand.
 func (p *commandPaths) checkWord(word, dir string, isCommand bool) string {
 	if isCommand && !strings.ContainsAny(word, `/\`) {
 		return "" // a program from PATH
 	}
-	candidates := append([]string{word}, strings.FieldsFunc(word, func(r rune) bool {
-		return r == '=' || r == ',' || r == ':' || r == '@'
-	})...)
-	if len(word) > 2 && word[0] == '-' && word[1] != '-' {
-		candidates = append(candidates, word[2:])
+	// A comma can also be part of a name, so the whole word counts as well.
+	for _, entry := range append([]string{word}, strings.Split(word, ",")...) {
+		if runtime.GOOS == "windows" {
+			drives := drivePath.FindAllStringIndex(entry, -1)
+			for _, at := range drives {
+				if problem := p.checkDrivePath(entry[at[0]:]); problem != "" {
+					return problem
+				}
+			}
+			if len(drives) > 0 {
+				entry = entry[:drives[0][0]]
+			}
+		}
+		if problem := p.checkEntry(entry, dir); problem != "" {
+			return problem
+		}
 	}
-	for _, candidate := range candidates {
-		if candidate == "" || filepath.VolumeName(candidate) != "" {
+	return ""
+}
+
+func (p *commandPaths) checkDrivePath(path string) string {
+	// The word can go on after the path, as in a script for python -c or in a list
+	// of folders. Every other path in it is checked by itself.
+	if end := strings.IndexAny(path, `"'`); end >= 0 {
+		path = path[:end]
+	}
+	if end := strings.IndexByte(path[2:], ':'); end >= 0 {
+		path = path[:2+end] // next path or alternate data stream
+	}
+	return p.checkPath(path)
+}
+
+func (p *commandPaths) checkPath(path string) string {
+	resolved, err := resolveLinks(path)
+	if err != nil {
+		return guardBadLink
+	}
+	if !p.inside(resolved) {
+		return guardOutside
+	}
+	return ""
+}
+
+func (p *commandPaths) checkEntry(entry, dir string) string {
+	values := append([]string{entry}, strings.FieldsFunc(entry, func(r rune) bool { return r == '=' || r == ':' })...)
+	for _, value := range values {
+		if !isHomePath(value) {
 			continue
 		}
-		path := dir + string(filepath.Separator) + candidate
-		if os.IsPathSeparator(candidate[0]) {
-			if !isRootedPath(candidate, dir) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return guardOutside
+		}
+		if problem := p.checkPath(home + value[1:]); problem != "" {
+			return problem
+		}
+	}
+
+	if len(entry) > 2 && entry[0] == '-' && entry[1] != '-' {
+		values = append(values, entry[2:])
+	}
+	for _, value := range values {
+		value = strings.TrimPrefix(value, "@")
+		if value == "" || filepath.VolumeName(value) != "" {
+			continue
+		}
+		path := dir + string(filepath.Separator) + value
+		if os.IsPathSeparator(value[0]) {
+			if !isRootedPath(value, dir) {
 				continue
 			}
-			path = filepath.VolumeName(dir) + candidate
+			path = filepath.VolumeName(dir) + value
 		}
-		resolved, err := resolveLinks(path)
-		if err != nil {
-			return guardBadLink
-		}
-		if !p.inside(resolved) {
-			return guardOutside
+		if problem := p.checkPath(path); problem != "" {
+			return problem
 		}
 	}
 	return ""

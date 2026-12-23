@@ -119,8 +119,9 @@ var (
 		regexp.MustCompile(`\\u[0-9a-fA-F]{4}`),
 	}
 
-	// absolutePathPattern matches absolute file paths in commands (Unix and Windows).
-	absolutePathPattern = regexp.MustCompile(`[A-Za-z]:\\[^\\\"']+|/[^\s\"']+`)
+	// absolutePathPattern matches absolute file paths with slashes in commands. Paths
+	// such as C:\folder can hold spaces and are found by word, see commandPaths.
+	absolutePathPattern = regexp.MustCompile(`/[^\s\"']+`)
 
 	// safePaths are kernel pseudo-devices that are always safe to reference in
 	// commands, regardless of workspace restriction. They contain no user data
@@ -1209,14 +1210,10 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 		// file:// URIs are still validated against the workspace boundary.
 		webSchemes := []string{"http:", "https:", "ftp:", "ftps:", "sftp:", "ssh:", "git:"}
 
-		// On Windows, expand ~ and PowerShell environment variables ($env:VAR) before path checking
+		// Expand PowerShell environment variables ($env:VAR and ${env:VAR}) before the
+		// paths are checked.
 		if runtime.GOOS == "windows" {
-			// Expand PowerShell environment variables ($env:VAR and ${env:VAR})
 			cmd = expandPowerShellEnvVars(cmd)
-			// Also expand ~ for completeness
-			if home, err := os.UserHomeDir(); err == nil {
-				cmd = strings.ReplaceAll(cmd, "~", filepath.FromSlash(home))
-			}
 		}
 
 		matchIndices := absolutePathPattern.FindAllStringIndex(cmd, -1)

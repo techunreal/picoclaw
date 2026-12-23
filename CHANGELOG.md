@@ -13,6 +13,11 @@ with the first batch that was built locally before tagging.
   it.** It said "no such agent here" although the gateway always creates main. Now the
   warning is shown and main can be ticked; it stays off until you do. Agents that may
   hand work to such a main can also be saved on the Agents page.
+- **`exec` on Windows no longer blocks `git diff HEAD~1` and full paths of the agent's own
+  files** such as `type "C:\...\workspace\my file.txt"`. `~` means the home folder only at
+  the start of a path, and a full path is compared as a whole, spaces included. Paths
+  outside, in the home folder, in a neighbor folder with a similar name or behind a
+  link stay blocked.
 
 ### Security
 - **An agent can no longer give itself more tools through its own `AGENT.md`.**
