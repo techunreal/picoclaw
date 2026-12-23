@@ -15,6 +15,18 @@ with the first batch that was built locally before tagging.
   file can have. Text, other fields and shorter lists can still be saved, and the Web
   UI and imports are not affected. An agent that may use `exec`, or an MCP server that
   writes files, can still change the file.
+- **`cron` no longer runs commands for an agent without `exec`.** Such an agent cannot
+  add a command, put one into a task, or change, reschedule or enable a command task.
+  The permission is checked again when the task runs, also right after `exec` was
+  removed from `AGENT.md`. A command task without a saved owner, from an older version,
+  does not run and says why.
+- **A scheduled message now runs as the agent that scheduled it.** It used to run as the
+  default agent, usually main, with all of its tools. Tasks from the Web UI and tasks
+  without an owner still use the default agent. If the agent was deleted, the task does
+  not run.
+- An agent can no longer change the message or command of a task that belongs to another
+  agent. It can still disable or remove it. An agent that rewrites a task without an
+  owner becomes its owner.
 
 ## [0.1.66] - 2026-12-23
 

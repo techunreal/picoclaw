@@ -54,15 +54,13 @@ func (al *AgentLoop) PublishResponseIfNeeded(ctx context.Context, channel, chatI
 		return
 	}
 
+	// Any agent may have run the turn, and each has a message tool of its own.
 	alreadySentToSameChat := false
-	defaultAgent := al.GetRegistry().GetDefaultAgent()
-	if defaultAgent != nil {
-		if tool, ok := defaultAgent.Tools.Get("message"); ok {
-			if mt, ok := tool.(*tools.MessageTool); ok {
-				alreadySentToSameChat = mt.HasSentTo(sessionKey, channel, chatID)
-			}
+	al.GetRegistry().ForEachTool("message", func(tool tools.Tool) {
+		if mt, ok := tool.(*tools.MessageTool); ok && mt.HasSentTo(sessionKey, channel, chatID) {
+			alreadySentToSameChat = true
 		}
-	}
+	})
 
 	if alreadySentToSameChat {
 		if al.channelManager != nil && channel != "" && chatID != "" {

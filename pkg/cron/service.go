@@ -31,6 +31,9 @@ type CronPayload struct {
 	Command string `json:"command,omitempty"`
 	Channel string `json:"channel,omitempty"`
 	To      string `json:"to,omitempty"`
+	// AgentID is the agent that scheduled the job. The job runs with its permissions.
+	// Jobs from the Web UI and from versions before 0.1.66.1 have none.
+	AgentID string `json:"agentId,omitempty"`
 }
 
 type CronJobState struct {
@@ -544,6 +547,12 @@ func (cs *CronService) AddJob(
 	message string,
 	channel, to string,
 ) (*CronJob, error) {
+	return cs.AddJobWithPayload(name, schedule, CronPayload{Message: message, Channel: channel, To: to})
+}
+
+// AddJobWithPayload adds a job that also has an owner or a command. It is saved in
+// one step, so it never exists without them.
+func (cs *CronService) AddJobWithPayload(name string, schedule CronSchedule, payload CronPayload) (*CronJob, error) {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 
@@ -552,17 +561,13 @@ func (cs *CronService) AddJob(
 	// One-time tasks (at) should be deleted after execution
 	deleteAfterRun := (schedule.Kind == "at")
 
+	payload.Kind = "agent_turn"
 	job := CronJob{
 		ID:       generateID(),
 		Name:     name,
 		Enabled:  true,
 		Schedule: schedule,
-		Payload: CronPayload{
-			Kind:    "agent_turn",
-			Message: message,
-			Channel: channel,
-			To:      to,
-		},
+		Payload:  payload,
 		State: CronJobState{
 			NextRunAtMS: cs.computeNextRun(&schedule, now),
 		},

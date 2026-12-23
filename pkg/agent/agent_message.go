@@ -5,6 +5,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
@@ -44,6 +45,15 @@ func (al *AgentLoop) ProcessDirectWithChannel(
 	ctx context.Context,
 	content, sessionKey, channel, chatID string,
 ) (string, error) {
+	return al.ProcessAsAgent(ctx, "", content, sessionKey, channel, chatID)
+}
+
+// ProcessAsAgent is ProcessDirectWithChannel for a certain agent. Without an ID the
+// routing rules choose the agent.
+func (al *AgentLoop) ProcessAsAgent(
+	ctx context.Context,
+	agentID, content, sessionKey, channel, chatID string,
+) (string, error) {
 	if err := al.ensureHooksInitialized(ctx); err != nil {
 		return "", err
 	}
@@ -57,12 +67,30 @@ func (al *AgentLoop) ProcessDirectWithChannel(
 			ChatID:   chatID,
 			ChatType: "direct",
 			SenderID: "cron",
+			AgentID:  agentID,
 		},
 		Content:    content,
 		SessionKey: sessionKey,
 	}
 
 	return al.processMessage(ctx, msg)
+}
+
+// AgentExecPermission reports whether an agent exists and may use exec. AGENT.md is
+// read again, so removing exec there counts before the next restart.
+func (al *AgentLoop) AgentExecPermission(agentID string) (exists, allowed bool) {
+	if strings.TrimSpace(agentID) == "" {
+		return false, false
+	}
+	agent, ok := al.GetRegistry().GetAgent(agentID)
+	if !ok {
+		return false, false
+	}
+	if _, ok := agent.Tools.Get("exec"); !ok {
+		return true, false
+	}
+	names, limited := AgentDefinitionTools(agent.Workspace)
+	return true, !limited || slices.Contains(names, "exec")
 }
 
 func (al *AgentLoop) ProcessHeartbeat(

@@ -18,7 +18,11 @@ import (
 
 // JobExecutor is the interface for executing cron jobs through the agent
 type JobExecutor interface {
-	ProcessDirectWithChannel(ctx context.Context, content, sessionKey, channel, chatID string) (string, error)
+	// ProcessAsAgent runs content as a turn of the given agent. Without an ID the
+	// routing rules choose the agent.
+	ProcessAsAgent(ctx context.Context, agentID, content, sessionKey, channel, chatID string) (string, error)
+	// AgentExecPermission reports whether an agent exists and may use exec now.
+	AgentExecPermission(agentID string) (exists, allowed bool)
 	// PublishResponseIfNeeded sends response to the outbound bus only when the
 	// agent did not already deliver content through the message tool in this round.
 	PublishResponseIfNeeded(ctx context.Context, channel, chatID, sessionKey, response string)
@@ -172,6 +176,11 @@ func (t *CronTool) addJob(ctx context.Context, args map[string]any) *ToolResult 
 		return ErrorResult("no session context (channel/chat_id not set). Use this tool in an active conversation.")
 	}
 
+	agentID, errResult := callingAgent(ctx)
+	if errResult != nil {
+		return errResult
+	}
+
 	message, ok := args["message"].(string)
 	if !ok || message == "" {
 		return ErrorResult("message is required for add")
@@ -230,30 +239,23 @@ func (t *CronTool) addJob(ctx context.Context, args map[string]any) *ToolResult 
 		if !t.allowCommand && !commandConfirm {
 			return ErrorResult("command_confirm=true is required when allow_command is disabled")
 		}
+		if errResult := t.requireExec(agentID); errResult != nil {
+			return errResult
+		}
 	}
 
 	// Truncate message for job name (max 30 chars)
 	messagePreview := utils.Truncate(message, 30)
 
-	job, err := t.cronService.AddJob(
-		messagePreview,
-		schedule,
-		message,
-		channel,
-		chatID,
-	)
+	job, err := t.cronService.AddJobWithPayload(messagePreview, schedule, cron.CronPayload{
+		Message: message,
+		Command: command,
+		Channel: channel,
+		To:      chatID,
+		AgentID: agentID,
+	})
 	if err != nil {
 		return ErrorResult(fmt.Sprintf("Error adding job: %v", err))
-	}
-
-	// Apply optional payload fields and persist in a single UpdateJob call
-	needsUpdate := false
-	if command != "" {
-		job.Payload.Command = command
-		needsUpdate = true
-	}
-	if needsUpdate {
-		t.cronService.UpdateJob(job)
 	}
 
 	return SilentResult(fmt.Sprintf("Cron job added: %s (id: %s)", job.Name, job.ID))
@@ -324,6 +326,29 @@ func (t *CronTool) updateJob(ctx context.Context, args map[string]any) *ToolResu
 		return ErrorResult(fmt.Sprintf("Job %s is not accessible from this channel", jobID))
 	}
 
+	agentID, errResult := callingAgent(ctx)
+	if errResult != nil {
+		return errResult
+	}
+	// Even a new time makes a command run when it otherwise would not.
+	if job.Payload.Command != "" {
+		if errResult := t.requireExec(agentID); errResult != nil {
+			return errResult
+		}
+	}
+	_, changesMessage := args["message"]
+	_, changesCommand := args["command"]
+	if changesMessage || changesCommand {
+		// A job runs with the permissions of its owner, so nobody else may decide
+		// what it does. Whoever rewrites a job without an owner becomes its owner.
+		if owner := job.Payload.AgentID; owner != "" && owner != agentID {
+			return ErrorResult(fmt.Sprintf(
+				"Job %s belongs to the agent %q. Only that agent can change its message or command. "+
+					"You can disable or remove it, or add a job of your own.", jobID, owner))
+		}
+		job.Payload.AgentID = agentID
+	}
+
 	patches := 0
 
 	name, namePresent, nameErr := optionalNonEmptyString(args, "name")
@@ -360,6 +385,9 @@ func (t *CronTool) updateJob(ctx context.Context, args map[string]any) *ToolResu
 	}
 	if commandPresent {
 		if errResult := t.validateCommandMutation(ctx, args); errResult != nil {
+			return errResult
+		}
+		if errResult := t.requireExec(agentID); errResult != nil {
 			return errResult
 		}
 		job.Payload.Command = command
@@ -515,6 +543,25 @@ func (t *CronTool) validateCommandMutation(ctx context.Context, args map[string]
 	return nil
 }
 
+func callingAgent(ctx context.Context) (string, *ToolResult) {
+	agentID := strings.TrimSpace(ToolAgentID(ctx))
+	if agentID == "" {
+		return "", ErrorResult("no agent context. Use this tool in an active conversation.")
+	}
+	return agentID, nil
+}
+
+// requireExec refuses commands for an agent that could not run them itself.
+func (t *CronTool) requireExec(agentID string) *ToolResult {
+	if t.executor != nil {
+		if _, allowed := t.executor.AgentExecPermission(agentID); allowed {
+			return nil
+		}
+	}
+	return ErrorResult("This agent has no exec tool, so it cannot schedule, change or enable commands. " +
+		"Schedule a message instead. If a command is needed, ask the user to give this agent exec in the Web UI.")
+}
+
 func isCommandAllowedRemote(channel, chatID string, allowed []string) bool {
 	if channel == "" {
 		return false
@@ -579,6 +626,16 @@ func (t *CronTool) enableJob(ctx context.Context, args map[string]any, enable bo
 		return ErrorResult(fmt.Sprintf("Job %s is not accessible from this channel", jobID))
 	}
 
+	if enable && job.Payload.Command != "" {
+		agentID, errResult := callingAgent(ctx)
+		if errResult == nil {
+			errResult = t.requireExec(agentID)
+		}
+		if errResult != nil {
+			return errResult
+		}
+	}
+
 	updatedJob := t.cronService.EnableJob(jobID, enable)
 	if updatedJob == nil {
 		return ErrorResult(fmt.Sprintf("Job %s not found", jobID))
@@ -589,6 +646,37 @@ func (t *CronTool) enableJob(ctx context.Context, args map[string]any, enable bo
 		status = "disabled"
 	}
 	return SilentResult(fmt.Sprintf("Cron job '%s' %s", updatedJob.Name, status))
+}
+
+// commandProblem says why the command of a job must not run. The owner is checked
+// every time, because it may have lost exec since the job was scheduled.
+func (t *CronTool) commandProblem(owner string) string {
+	if !t.execEnabled || t.execTool == nil {
+		return "command execution is disabled"
+	}
+	if owner == "" {
+		return "the agent that scheduled it was not saved with the task. Remove the task and let the agent add it again"
+	}
+	exists, allowed := false, false
+	if t.executor != nil {
+		exists, allowed = t.executor.AgentExecPermission(owner)
+	}
+	if !exists {
+		return fmt.Sprintf("the agent %q no longer exists", owner)
+	}
+	if !allowed {
+		return fmt.Sprintf("the agent %q is not allowed to use exec", owner)
+	}
+	return ""
+}
+
+func (t *CronTool) publish(channel, chatID, content string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	t.msgBus.PublishOutbound(ctx, bus.OutboundMessage{
+		Context: bus.NewOutboundContext(channel, chatID, ""),
+		Content: content,
+	})
 }
 
 // ExecuteJob executes a cron job through the agent
@@ -607,14 +695,8 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) string {
 
 	// Execute command if present
 	if job.Payload.Command != "" {
-		if !t.execEnabled || t.execTool == nil {
-			output := "Error executing scheduled command: command execution is disabled"
-			pubCtx, pubCancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer pubCancel()
-			t.msgBus.PublishOutbound(pubCtx, bus.OutboundMessage{
-				Context: bus.NewOutboundContext(channel, chatID, ""),
-				Content: output,
-			})
+		if problem := t.commandProblem(job.Payload.AgentID); problem != "" {
+			t.publish(channel, chatID, "Error executing scheduled command: "+problem)
 			return "ok"
 		}
 
@@ -633,20 +715,25 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) string {
 			output = fmt.Sprintf("Scheduled command '%s' executed:\n%s", job.Payload.Command, result.ForLLM)
 		}
 
-		pubCtx, pubCancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer pubCancel()
-		t.msgBus.PublishOutbound(pubCtx, bus.OutboundMessage{
-			Context: bus.NewOutboundContext(channel, chatID, ""),
-			Content: output,
-		})
+		t.publish(channel, chatID, output)
 		return "ok"
+	}
+
+	// Without this check the turn would fall back to the default agent.
+	if owner := job.Payload.AgentID; owner != "" {
+		if exists, _ := t.executor.AgentExecPermission(owner); !exists {
+			t.publish(channel, chatID, fmt.Sprintf(
+				"The scheduled task %q did not run: the agent %q no longer exists.", job.Name, owner))
+			return "ok"
+		}
 	}
 
 	sessionKey := fmt.Sprintf("agent:cron-%s-%s", job.ID, uuid.New().String())
 
 	// Call agent with the job message
-	response, err := t.executor.ProcessDirectWithChannel(
+	response, err := t.executor.ProcessAsAgent(
 		ctx,
+		job.Payload.AgentID,
 		job.Payload.Message,
 		sessionKey,
 		channel,
