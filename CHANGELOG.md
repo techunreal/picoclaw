@@ -6,7 +6,7 @@ All notable changes to this fork of PicoClaw. Versions use the
 Earlier versions up to `0.1.27` are recorded as git tags. This file starts
 with the first batch that was built locally before tagging.
 
-## [Unreleased]
+## [0.1.66] - 2026-12-23
 
 ### Added
 - **"Import agent" shows what a bundle asks for before anything is saved:** model,
@@ -30,7 +30,6 @@ with the first batch that was built locally before tagging.
   "path outside working dir". It now compares real paths on both sides.
 - Two evolution tests failed now and then because they removed their folder while a
   skill profile was still being written. They now wait for it.
-
 - **A failed Web UI test fails CI again.** The step that writes the test log lost
   `pipefail`, so it stayed green when a test failed.
 
@@ -53,7 +52,8 @@ with the first batch that was built locally before tagging.
   `github.com` or `codeload.github.com`, redirects included, and without the ClawHub
   token.
 - Profile, skill and bundle uploads stop at their size limit and answer with 413. A
-  slow profile upload no longer blocks other settings changes.
+  slow profile upload no longer blocks other settings changes. The Web UI checks the
+  size before it sends a file, so that the reason is shown.
 - A skill ZIP may hold at most 5,000 entries and 200 MB, counted while it is
   extracted. After an error no extracted files are left.
 - "Fetch models" reads at most 4 MB and its errors no longer quote the answer of the

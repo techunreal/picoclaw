@@ -1,4 +1,5 @@
 import { launcherFetch } from "@/api/http"
+import { uploadSizeError } from "@/lib/upload-size"
 
 export interface AgentModelConfig {
   primary?: string
@@ -364,7 +365,15 @@ export interface AgentBundleChoice {
   allowAgents: string[]
 }
 
-export function inspectAgentBundle(file: File): Promise<AgentBundlePreview> {
+async function checkUploadSize(files: File[], limitMB: number): Promise<void> {
+  const message = uploadSizeError(files, limitMB)
+  if (message) throw new AgentApiError("upload_too_large", message, 413)
+}
+
+export async function inspectAgentBundle(
+  file: File,
+): Promise<AgentBundlePreview> {
+  await checkUploadSize([file], 100)
   const body = new FormData()
   body.append("file", file)
   return request<AgentBundlePreview>("/api/agents/import-bundle/inspect", {
@@ -411,9 +420,10 @@ function buildProfileFormData(upload: ProfileUpload): FormData {
   return body
 }
 
-export function inspectAgentProfile(
+export async function inspectAgentProfile(
   upload: ProfileUpload,
 ): Promise<ProfilePreview> {
+  await checkUploadSize(upload.zip ? [upload.zip] : (upload.files ?? []), 20)
   return request<ProfilePreview>("/api/agents/import/inspect", {
     method: "POST",
     body: buildProfileFormData(upload),

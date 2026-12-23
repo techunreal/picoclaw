@@ -1,4 +1,5 @@
 import { launcherFetch } from "@/api/http"
+import { uploadSizeError } from "@/lib/upload-size"
 
 export interface SkillSupportItem {
   id: string
@@ -210,6 +211,8 @@ export async function installSkill(
 }
 
 export async function importSkill(file: File): Promise<SkillActionResponse> {
+  const tooLarge = uploadSizeError([file], 1)
+  if (tooLarge) throw new Error(tooLarge)
   const formData = new FormData()
   formData.set("file", file)
 

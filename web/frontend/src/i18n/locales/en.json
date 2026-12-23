@@ -320,7 +320,7 @@
     "bundleReadFailed": "Could not read the agent bundle.",
     "bundleAgent": "Agent",
     "bundleFiles": "Files",
-    "bundleFilesValue": "{{count}} files, {{size}}",
+    "bundleFilesValue": "{{count}} ({{size}})",
     "bundleModel": "Model",
     "bundleModelDefault": "{{model}} (default model)",
     "bundleModelMissing": "Not configured here and left out: {{models}}. The default model is used when the main model is missing.",
