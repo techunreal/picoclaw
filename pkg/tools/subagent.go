@@ -33,6 +33,7 @@ type SubTurnConfig struct {
 	Temperature        float64
 	Async              bool          // true for async (spawn), false for sync (subagent)
 	Critical           bool          // continue running after parent finishes gracefully
+	ResultHandled      bool          // the caller delivers the returned result itself
 	Timeout            time.Duration // 0 = use default (5 minutes)
 	MaxContextRunes    int           // 0 = auto, -1 = no limit, >0 = explicit limit
 	ActualSystemPrompt string

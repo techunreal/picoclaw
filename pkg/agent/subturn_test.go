@@ -324,7 +324,7 @@ func TestSpawnSubTurn_OrphanResultRouting(t *testing.T) {
 	parent.Finish(false)
 
 	// Call deliverSubTurnResult directly to simulate a delayed child
-	deliverSubTurnResult(al, parent, "delayed-child", &tools.ToolResult{ForLLM: "late result"})
+	deliverSubTurnResult(al, parent, "delayed-child", &tools.ToolResult{ForLLM: "late result"}, false)
 
 	time.Sleep(10 * time.Millisecond) // let event goroutine flush
 	// Verify Orphan event is emitted
@@ -681,7 +681,7 @@ func TestDeliverSubTurnResultNoDeadlock(t *testing.T) {
 		go func(id int) {
 			defer wg.Done()
 			result := &tools.ToolResult{ForLLM: fmt.Sprintf("result-%d", id)}
-			deliverSubTurnResult(nil, parent, fmt.Sprintf("child-%d", id), result)
+			deliverSubTurnResult(nil, parent, fmt.Sprintf("child-%d", id), result, false)
 		}(i)
 	}
 
@@ -810,7 +810,7 @@ func TestFinishedChannelClosedState(t *testing.T) {
 
 	// Verify deliverSubTurnResult correctly uses Finished() channel and treats as orphan
 	result := &tools.ToolResult{ForLLM: "late result"}
-	deliverSubTurnResult(nil, ts, "child-1", result) // Will emit orphan due to <-ts.Finished() case
+	deliverSubTurnResult(nil, ts, "child-1", result, false) // Will emit orphan due to <-ts.Finished() case
 }
 
 // TestFinalPollCapturesLateResults verifies that the final poll before Finish()

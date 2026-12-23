@@ -94,7 +94,7 @@ func TestDeliverSubTurnResult_RaceWithFinish(t *testing.T) {
 			expected = append(expected, id)
 			wg.Go(func() {
 				<-start
-				deliverSubTurnResult(al, parent, id, &tools.ToolResult{ForLLM: id})
+				deliverSubTurnResult(al, parent, id, &tools.ToolResult{ForLLM: id}, false)
 			})
 		}
 		wg.Go(func() { // the parent reads some results and then ends
@@ -160,14 +160,14 @@ func TestFinish_ReportsUnreadResults(t *testing.T) {
 			log := newDeliveryLog(t, al)
 			parent := newDeliveryParent("parent", 4)
 
-			deliverSubTurnResult(al, parent, "read", &tools.ToolResult{ForLLM: "read"})
+			deliverSubTurnResult(al, parent, "read", &tools.ToolResult{ForLLM: "read"}, false)
 			if result := <-parent.pendingResults; result.ForLLM != "read" {
 				t.Fatalf("result = %+v", result)
 			}
-			deliverSubTurnResult(al, parent, "unread", &tools.ToolResult{ForLLM: "unread"})
+			deliverSubTurnResult(al, parent, "unread", &tools.ToolResult{ForLLM: "unread"}, false)
 			parent.Finish(hard)
 			parent.Finish(hard)
-			deliverSubTurnResult(al, parent, "late", &tools.ToolResult{ForLLM: "late"})
+			deliverSubTurnResult(al, parent, "late", &tools.ToolResult{ForLLM: "late"}, false)
 			log.waitOrphans(t, "unread", "late")
 		})
 	}
@@ -188,6 +188,6 @@ func TestRunTurn_ReportsResultsAfterItsEnd(t *testing.T) {
 	if parent.isFinished.Load() || parent.parentEnded.Load() {
 		t.Error("a normal end must not stop the children")
 	}
-	deliverSubTurnResult(al, parent, "late", &tools.ToolResult{ForLLM: "late"})
+	deliverSubTurnResult(al, parent, "late", &tools.ToolResult{ForLLM: "late"}, false)
 	log.waitOrphans(t, "late")
 }

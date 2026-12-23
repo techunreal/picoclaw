@@ -151,6 +151,7 @@ Task: %s`,
 				Temperature:   t.temperature,
 				Async:         true, // Async execution
 				Critical:      true, // Background spawn should survive parent turn completion
+				ResultHandled: cb != nil,
 				TargetAgentID: targetAgentID,
 			})
 			if err != nil {

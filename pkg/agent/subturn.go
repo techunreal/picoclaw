@@ -142,6 +142,10 @@ type SubTurnConfig struct {
 	//   - All SubTurns are canceled regardless of Critical flag
 	Critical bool
 
+	// ResultHandled means that the caller delivers the returned result itself, as the
+	// spawn tool does. A parent that ended without reading it did not lose it then.
+	ResultHandled bool
+
 	// Timeout is the maximum duration for this SubTurn.
 	// If the SubTurn runs longer than this, it will be canceled.
 	// Default is 5 minutes (defaultSubTurnTimeout) if not specified.
@@ -233,6 +237,7 @@ func (s *AgentLoopSpawner) SpawnSubTurn(
 		MaxTokens:          cfg.MaxTokens,
 		Async:              cfg.Async,
 		Critical:           cfg.Critical,
+		ResultHandled:      cfg.ResultHandled,
 		Timeout:            cfg.Timeout,
 		MaxContextRunes:    cfg.MaxContextRunes,
 		TargetAgentID:      cfg.TargetAgentID,
@@ -470,7 +475,7 @@ func spawnSubTurn(
 			if delivery == nil { // panicked before it had a result
 				delivery = failedSubTurnResult(err)
 			}
-			deliverSubTurnResult(al, parentTS, childID, delivery)
+			deliverSubTurnResult(al, parentTS, childID, delivery, cfg.ResultHandled)
 		}
 
 		status := "completed"
@@ -532,6 +537,7 @@ const (
 	orphanParentFinished        = "parent_finished"         // the parent had already ended
 	orphanParentFinishedWaiting = "parent_finished_waiting" // it ended while its queue was full
 	orphanParentFinishedUnread  = "parent_finished_unread"  // it ended without reading the queued result
+	orphanNotPublished          = "not_published"           // the message bus did not take it
 )
 
 // queuedResult remembers where a result in pendingResults came from, so that it
@@ -539,6 +545,13 @@ const (
 type queuedResult struct {
 	al      *AgentLoop
 	childID string
+	handled bool // see SubTurnConfig.ResultHandled
+}
+
+func (r queuedResult) reportOrphan(parentTS *turnState, reason string) {
+	if !r.handled {
+		reportOrphanResult(r.al, parentTS, r.childID, reason)
+	}
 }
 
 // deliverSubTurnResult puts a sub-turn result into the parent turn's
@@ -549,7 +562,8 @@ type queuedResult struct {
 // return value to avoid double delivery.
 //
 // While the parent runs, the call waits for a free place in the channel. No result
-// is lost silently: the parent reads it, or agent.subturn.orphan reports it. The
+// is lost silently: the parent reads it, its caller delivers it (handled), or
+// agent.subturn.orphan reports it. The
 // channel is never closed; the end of the parent is signaled by Finished(), which
 // is closed before the parent looks for unread results. A result that is queued
 // after that is therefore found here.
@@ -558,11 +572,14 @@ type queuedResult struct {
 //   - agent.subturn.result_delivered: the result was queued for the parent
 //   - agent.subturn.orphan: the parent ended without reading the result. It can
 //     follow result_delivered when the parent ends later.
-func deliverSubTurnResult(al *AgentLoop, parentTS *turnState, childID string, result *tools.ToolResult) {
+func deliverSubTurnResult(
+	al *AgentLoop, parentTS *turnState, childID string, result *tools.ToolResult, handled bool,
+) {
+	origin := queuedResult{al: al, childID: childID, handled: handled}
 	finished := parentTS.Finished()
 	select {
 	case <-finished:
-		reportOrphanResult(al, parentTS, childID, orphanParentFinished)
+		origin.reportOrphan(parentTS, orphanParentFinished)
 		return
 	default:
 	}
@@ -573,11 +590,11 @@ func deliverSubTurnResult(al *AgentLoop, parentTS *turnState, childID string, re
 		if parentTS.queuedResults == nil {
 			parentTS.queuedResults = make(map[*tools.ToolResult]queuedResult)
 		}
-		parentTS.queuedResults[result] = queuedResult{al: al, childID: childID}
+		parentTS.queuedResults[result] = origin
 	}
 	parentTS.mu.Unlock()
 	if resultChan == nil {
-		reportOrphanResult(al, parentTS, childID, orphanParentFinished)
+		origin.reportOrphan(parentTS, orphanParentFinished)
 		return
 	}
 
@@ -585,7 +602,7 @@ func deliverSubTurnResult(al *AgentLoop, parentTS *turnState, childID string, re
 	case resultChan <- result:
 	case <-finished:
 		parentTS.takeQueuedResult(result)
-		reportOrphanResult(al, parentTS, childID, orphanParentFinishedWaiting)
+		origin.reportOrphan(parentTS, orphanParentFinishedWaiting)
 		return
 	}
 

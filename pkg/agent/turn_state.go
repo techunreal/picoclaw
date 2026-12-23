@@ -866,7 +866,7 @@ func (ts *turnState) reportUnreadResults() {
 		if !ok {
 			return
 		}
-		reportOrphanResult(origin.al, ts, origin.childID, orphanParentFinishedUnread)
+		origin.reportOrphan(ts, orphanParentFinishedUnread)
 	}
 }
 
