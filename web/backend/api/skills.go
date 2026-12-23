@@ -124,6 +124,7 @@ type installSkillRequest struct {
 	OwnerHandle      string `json:"owner_handle,omitempty"`
 	InstallKind      string `json:"install_kind,omitempty"`
 	AcceptSuspicious bool   `json:"accept_suspicious,omitempty"`
+	AcceptUnverified bool   `json:"accept_unverified,omitempty"`
 }
 
 type installSkillResponse struct {
@@ -753,7 +754,10 @@ func (h *Handler) handleInstallSkill(w http.ResponseWriter, r *http.Request) {
 	defer os.RemoveAll(stagedWorkspaceRoot)
 
 	result, err := installSkillFromRegistry(
-		r.Context(),
+		skills.WithInstallPolicy(r.Context(), skills.InstallPolicy{
+			AllowSuspicious: req.AcceptSuspicious,
+			AllowUnverified: req.AcceptUnverified,
+		}),
 		registry,
 		req.Slug,
 		req.Version,
@@ -772,31 +776,23 @@ func (h *Handler) handleInstallSkill(w http.ResponseWriter, r *http.Request) {
 			)
 			return
 		}
+		var blocked *skills.InstallBlockedError
+		if errors.As(err, &blocked) {
+			writeSkillInstallBlocked(w, registry.Name(), blocked)
+			return
+		}
 		writeSkillInstallFailure(w, registry.Name(), err)
 		return
 	}
-	if result.IsMalwareBlocked {
-		writeSkillJSONError(
-			w,
-			http.StatusForbidden,
-			"malware_blocked",
-			fmt.Sprintf("Skill %q is flagged as malicious and cannot be installed.", req.Slug),
-			nil,
-		)
-		return
-	}
-	if result.IsSuspicious && !req.AcceptSuspicious {
-		writeSkillJSONError(
-			w,
-			http.StatusConflict,
-			"suspicious_skill",
-			"This skill is flagged as suspicious. Review it before installing.",
-			map[string]any{
-				"slug":     req.Slug,
-				"registry": registry.Name(),
-				"summary":  result.Summary,
-			},
-		)
+	// ClawHub refuses before the download; these checks cover the other registries.
+	if result.IsMalwareBlocked || (result.IsSuspicious && !req.AcceptSuspicious) {
+		blocked := &skills.InstallBlockedError{
+			Slug: req.Slug, Reason: skills.InstallBlockedSuspicious, Summary: result.Summary,
+		}
+		if result.IsMalwareBlocked {
+			blocked.Reason = skills.InstallBlockedMalware
+		}
+		writeSkillInstallBlocked(w, registry.Name(), blocked)
 		return
 	}
 
@@ -1519,6 +1515,23 @@ func writeSkillJSONError(
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(payload)
+}
+
+// writeSkillInstallBlocked reports a refused skill. The UI asks the user when the
+// status is 409; malware cannot be accepted.
+func writeSkillInstallBlocked(w http.ResponseWriter, registryName string, blocked *skills.InstallBlockedError) {
+	details := map[string]any{"slug": blocked.Slug, "registry": registryName, "summary": blocked.Summary}
+	switch blocked.Reason {
+	case skills.InstallBlockedMalware:
+		writeSkillJSONError(w, http.StatusForbidden, "malware_blocked",
+			fmt.Sprintf("Skill %q is flagged as malicious and cannot be installed.", blocked.Slug), nil)
+	case skills.InstallBlockedSuspicious:
+		writeSkillJSONError(w, http.StatusConflict, "suspicious_skill",
+			"This skill is flagged as suspicious. Review it before installing.", details)
+	default:
+		writeSkillJSONError(w, http.StatusConflict, "unverified_skill",
+			"The registry did not answer the malware check for this skill.", details)
+	}
 }
 
 // writeSkillInstallFailure translates registry errors into actionable HTTP

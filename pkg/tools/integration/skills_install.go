@@ -3,6 +3,7 @@ package integrationtools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -72,6 +73,9 @@ func (t *InstallSkillTool) Parameters() map[string]any {
 		"required": []string{"slug"},
 	}
 }
+
+// installNeedsPerson tells the model what to do instead of trying again.
+const installNeedsPerson = "Do not try another way. The user can review and install it in the Web UI under Skills, Discover."
 
 func (t *InstallSkillTool) Execute(ctx context.Context, args map[string]any) *ToolResult {
 	// Install lock to prevent concurrent directory operations.
@@ -175,11 +179,16 @@ func (t *InstallSkillTool) Execute(ctx context.Context, args map[string]any) *To
 				})
 		}
 		restorePreviousInstall()
+		var blocked *skills.InstallBlockedError
+		if errors.As(err, &blocked) && blocked.Reason != skills.InstallBlockedMalware {
+			return ErrorResult(fmt.Sprintf("%v. %s", err, installNeedsPerson))
+		}
 		return ErrorResult(fmt.Sprintf("failed to install %q: %v", slug, err))
 	}
 
-	// Moderation: block malware.
-	if result.IsMalwareBlocked {
+	// Nobody can approve a warning here, so a flagged skill is refused. ClawHub
+	// already refuses before the download; this covers the other registries.
+	if result.IsMalwareBlocked || result.IsSuspicious {
 		rmErr := os.RemoveAll(targetDir)
 		if rmErr != nil {
 			logger.ErrorCF("tool", "Failed to remove partial install",
@@ -190,7 +199,10 @@ func (t *InstallSkillTool) Execute(ctx context.Context, args map[string]any) *To
 				})
 		}
 		restorePreviousInstall()
-		return ErrorResult(fmt.Sprintf("skill %q is flagged as malicious and cannot be installed", slug))
+		if result.IsMalwareBlocked {
+			return ErrorResult(fmt.Sprintf("skill %q is flagged as malicious and cannot be installed", slug))
+		}
+		return ErrorResult(fmt.Sprintf("skill %q is flagged as suspicious. %s", slug, installNeedsPerson))
 	}
 
 	if !workspaceHasValidInstalledSkill(t.workspace, dirName) {
@@ -241,12 +253,7 @@ func (t *InstallSkillTool) Execute(ctx context.Context, args map[string]any) *To
 		}
 	}
 
-	// Build result with moderation warning if suspicious.
-	var output string
-	if result.IsSuspicious {
-		output = fmt.Sprintf("⚠️ Warning: skill %q is flagged as suspicious (may contain risky patterns).\n\n", slug)
-	}
-	output += fmt.Sprintf("Successfully installed skill %q v%s from %s registry.\nLocation: %s\n",
+	output := fmt.Sprintf("Successfully installed skill %q v%s from %s registry.\nLocation: %s\n",
 		slug, result.Version, registry.Name(), targetDir)
 
 	if result.Summary != "" {

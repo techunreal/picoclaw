@@ -1220,6 +1220,10 @@
           "suspicious_description": "The registry flags this skill as suspicious. Install it anyway?",
           "suspicious_confirm": "Install anyway"
         },
+        "unverified": {
+          "title": "This skill could not be checked",
+          "description": "The registry did not answer the malware check, so nobody can say whether this skill is safe. Try again later, or review SKILL.md and any scripts before you install it."
+        },
         "suspicious": {
           "title": "Suspicious skill",
           "description": "The registry flags this skill as suspicious. Review SKILL.md and any scripts before installing.",

@@ -82,6 +82,9 @@ func skillsInstallFromRegistry(cfg *config.Config, registryName, target string) 
 		return fmt.Errorf("\u2717 failed to create skills directory: %w", err)
 	}
 
+	// The person at the terminal sees the warning about a suspicious skill below. A
+	// skill that could not be checked needs the approval step of the Web UI.
+	ctx = skills.WithInstallPolicy(ctx, skills.InstallPolicy{AllowSuspicious: true})
 	result, err := registry.DownloadAndInstall(ctx, target, "", targetDir)
 	if err != nil {
 		rmErr := os.RemoveAll(targetDir)

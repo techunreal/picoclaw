@@ -403,6 +403,10 @@ func (c *ClawHubRegistry) GetSkillMetaForOwner(ctx context.Context, slug, ownerH
 		return nil, fmt.Errorf("failed to parse skill metadata: %w", err)
 	}
 
+	if (resp.Skill == nil || resp.Skill.Slug == "") && resp.Slug == "" {
+		return nil, errors.New("skill metadata does not describe a skill")
+	}
+
 	meta := &SkillMeta{RegistryName: c.Name()}
 	if resp.Skill != nil {
 		meta.Slug = resp.Skill.Slug
@@ -477,7 +481,8 @@ func (c *ClawHubRegistry) DownloadAndInstallForOwner(
 
 	owner := normalizeOwnerHandle(ownerHandle)
 
-	// Step 1: Fetch metadata (with fallback), but keep ambiguity errors.
+	// Step 1: Fetch metadata and stop before the download when the skill is
+	// flagged or could not be checked, unless a person accepted that.
 	result := &InstallResult{}
 	meta, err := c.GetSkillMetaForOwner(ctx, slug, owner)
 	if err != nil {
@@ -486,6 +491,9 @@ func (c *ClawHubRegistry) DownloadAndInstallForOwner(
 			return nil, ambiguous
 		}
 		meta = nil
+	}
+	if blocked := checkInstallAllowed(ctx, slug, meta, err); blocked != nil {
+		return nil, blocked
 	}
 
 	if meta != nil {
@@ -582,11 +590,7 @@ func (c *ClawHubRegistry) installFromHandoff(
 
 	archiveURL := handoffString(raw, "archiveUrl", "archive_url")
 	if archiveURL != "" {
-		parsed, err := url.Parse(archiveURL)
-		if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" {
-			return fmt.Errorf("GitHub handoff has an invalid archive URL")
-		}
-		tmpPath, contentType, err := c.downloadToTempFileWithRetry(ctx, archiveURL, "")
+		tmpPath, contentType, err := c.downloadGitHubArchive(ctx, archiveURL)
 		if err != nil {
 			return fmt.Errorf("failed to download GitHub archive: %w", err)
 		}
@@ -620,6 +624,54 @@ func (c *ClawHubRegistry) installFromHandoff(
 		return fmt.Errorf("failed to install GitHub handoff: %w", err)
 	}
 	return nil
+}
+
+// checkGitHubArchiveURL allows only HTTPS downloads from GitHub. The address comes
+// from the registry and could otherwise point to a service on this computer.
+func checkGitHubArchiveURL(u *url.URL) error {
+	host := strings.ToLower(u.Host)
+	if u.Scheme != "https" || u.User != nil || (host != "github.com" && host != "codeload.github.com") {
+		return errors.New("the archive address must be an https address on github.com or codeload.github.com")
+	}
+	return nil
+}
+
+// downloadGitHubArchive checks the address and every redirect, and does not send
+// the ClawHub token.
+func (c *ClawHubRegistry) downloadGitHubArchive(ctx context.Context, address string) (string, string, error) {
+	parsed, err := url.Parse(address)
+	if err != nil {
+		return "", "", errors.New("GitHub handoff has an invalid archive URL")
+	}
+	if err := checkGitHubArchiveURL(parsed); err != nil {
+		return "", "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), nil)
+	if err != nil {
+		return "", "", err
+	}
+	req.Header.Set("Accept", "application/zip, */*;q=0.8")
+	client := *c.client
+	// A refused redirect must not be tried again, so it ends the request instead of
+	// failing it.
+	var refused error
+	client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+		if refused = checkGitHubArchiveURL(next.URL); refused == nil && len(via) >= 5 {
+			refused = errors.New("too many redirects")
+		}
+		if refused != nil {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}
+	path, contentType, err := c.downloadRequest(&client, req, "")
+	if refused != nil {
+		if err == nil {
+			_ = os.Remove(path)
+		}
+		return "", "", refused
+	}
+	return path, contentType, err
 }
 
 // newClawHubHandoffInstaller is a test seam for GitHub-backed handoff installs.
@@ -942,8 +994,13 @@ func (c *ClawHubRegistry) downloadToTempFileWithRetry(
 	if err != nil {
 		return "", "", err
 	}
+	return c.downloadRequest(c.client, req, slug)
+}
 
-	resp, err := utils.DoRequestWithRetry(c.client, req)
+func (c *ClawHubRegistry) downloadRequest(
+	client *http.Client, req *http.Request, slug string,
+) (string, string, error) {
+	resp, err := utils.DoRequestWithRetry(client, req)
 	if err != nil {
 		return "", "", err
 	}

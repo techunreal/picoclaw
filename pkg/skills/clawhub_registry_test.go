@@ -494,48 +494,6 @@ func TestClawHubRegistryDownloadWithOwnerHandle(t *testing.T) {
 	require.NoError(t, statErr)
 }
 
-func TestClawHubRegistryInstallsGitHubHandoffArchive(t *testing.T) {
-	zipData := createTestZip(t, map[string]string{
-		"SKILL.md": "---\nname: handoff\ndescription: Handoff skill\n---\n# Handoff",
-	})
-	var serverURL string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/v1/skills/handoff":
-			json.NewEncoder(w).Encode(map[string]any{
-				"skill":         map[string]any{"slug": "handoff", "summary": "Handoff"},
-				"latestVersion": map[string]any{"version": "1.0.0"},
-				"owner":         map[string]any{"handle": "acme"},
-			})
-		case "/api/v1/download":
-			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(map[string]any{
-				"repo":       "acme/skills",
-				"commit":     "abc123",
-				"path":       "skills/handoff",
-				"archiveUrl": serverURL + "/archive.zip",
-			})
-		case "/archive.zip":
-			w.Header().Set("Content-Type", "application/zip")
-			w.Write(zipData)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
-	serverURL = srv.URL
-
-	reg := newTestRegistry(srv.URL, "")
-	targetDir := t.TempDir()
-	_, err := reg.DownloadAndInstallForOwner(
-		context.Background(), "handoff", "", "acme", targetDir,
-	)
-	require.NoError(t, err)
-	data, readErr := os.ReadFile(filepath.Join(targetDir, "SKILL.md"))
-	require.NoError(t, readErr)
-	assert.Contains(t, string(data), "Handoff skill")
-}
-
 func TestClawHubRegistryInstallsGitHubHandoffRepoPath(t *testing.T) {
 	originalFactory := newClawHubHandoffInstaller
 	defer func() { newClawHubHandoffInstaller = originalFactory }()

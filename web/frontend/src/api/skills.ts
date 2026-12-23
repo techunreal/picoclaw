@@ -99,6 +99,7 @@ export interface InstallSkillRequest {
   owner_handle?: string
   install_kind?: string
   accept_suspicious?: boolean
+  accept_unverified?: boolean
 }
 
 export class SkillApiError extends Error {

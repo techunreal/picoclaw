@@ -3057,3 +3057,52 @@ func buildSkillZip(t *testing.T, files map[string]string) []byte {
 	}
 	return buf.Bytes()
 }
+
+func TestHandleInstallSkillUnverifiedRequiresConfirmation(t *testing.T) {
+	configPath, cleanup := setupOAuthTestEnv(t)
+	defer cleanup()
+	cfg, err := config.LoadConfig(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace := filepath.Join(t.TempDir(), "workspace")
+	cfg.Agents.Defaults.Workspace = workspace
+
+	zipData := buildSkillZip(t, map[string]string{"SKILL.md": "---\nname: unchecked\ndescription: d\n---\n# x\n"})
+	downloads := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/download" {
+			downloads++
+			w.Header().Set("Content-Type", "application/zip")
+			_, _ = w.Write(zipData)
+			return
+		}
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer server.Close()
+	setClawHubBaseURL(cfg, server.URL)
+	if err := config.SaveConfig(configPath, cfg); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	NewHandler(configPath).RegisterRoutes(mux)
+
+	install := func(fields string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/skills/install",
+			strings.NewReader(`{"slug":"unchecked","registry":"clawhub"`+fields+`}`)))
+		return rec
+	}
+	for _, fields := range []string{"", `,"accept_suspicious":true`} {
+		rec := install(fields)
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"unverified_skill"`) {
+			t.Errorf("%q: status %d, body %s", fields, rec.Code, rec.Body.String())
+		}
+	}
+	if downloads != 0 {
+		t.Errorf("%d download(s) before the user agreed", downloads)
+	}
+	if rec := install(`,"accept_unverified":true`); rec.Code != http.StatusOK {
+		t.Errorf("accepted: status %d, body %s", rec.Code, rec.Body.String())
+	}
+}

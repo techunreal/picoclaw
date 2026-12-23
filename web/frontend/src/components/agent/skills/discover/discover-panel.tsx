@@ -122,10 +122,18 @@ export function DiscoverPanel({ onViewInstalled }: DiscoverPanelProps) {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {t("pages.agent.skills.suspicious.title")}
+              {t(
+                discover.suspiciousInstall?.reason === "unverified"
+                  ? "pages.agent.skills.unverified.title"
+                  : "pages.agent.skills.suspicious.title",
+              )}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {t("pages.agent.skills.suspicious.description")}
+              {t(
+                discover.suspiciousInstall?.reason === "unverified"
+                  ? "pages.agent.skills.unverified.description"
+                  : "pages.agent.skills.suspicious.description",
+              )}
               {discover.suspiciousInstall?.summary ? (
                 <span className="mt-2 block font-mono text-xs">
                   {discover.suspiciousInstall.summary}

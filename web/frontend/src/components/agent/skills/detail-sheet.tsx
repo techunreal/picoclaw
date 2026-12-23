@@ -102,7 +102,11 @@ export function DetailSheet({
   const [updateMode, setUpdateMode] = useState<"update" | "reinstall" | null>(
     null,
   )
-  const [suspiciousOpen, setSuspiciousOpen] = useState(false)
+  // Why an update needs an answer, and what was accepted so far.
+  const [updateWarning, setUpdateWarning] = useState<{
+    reason: "suspicious" | "unverified"
+    accepted: InstallSkillRequest
+  } | null>(null)
 
   const editable = Boolean(selectedSkillDetail?.editable)
   const detailViews: SkillDetailView[] = editable
@@ -178,16 +182,19 @@ export function DetailSheet({
     onSuccess: () => {
       toast.success(t("pages.agent.skills.updates.success"))
       setUpdateMode(null)
-      setSuspiciousOpen(false)
+      setUpdateWarning(null)
       void queryClient.invalidateQueries({ queryKey: ["skills"] })
     },
-    onError: (err) => {
+    onError: (err, input) => {
       if (
         err instanceof SkillApiError &&
         err.status === 409 &&
-        err.code === "suspicious_skill"
+        (err.code === "suspicious_skill" || err.code === "unverified_skill")
       ) {
-        setSuspiciousOpen(true)
+        setUpdateWarning({
+          reason: err.code === "unverified_skill" ? "unverified" : "suspicious",
+          accepted: input,
+        })
         return
       }
       toast.error(
@@ -198,7 +205,7 @@ export function DetailSheet({
     },
   })
 
-  const runUpdate = (acceptSuspicious = false) => {
+  const runUpdate = () => {
     if (
       !selectedSkillDetail?.can_update ||
       !selectedSkillDetail.registry_name ||
@@ -211,7 +218,17 @@ export function DetailSheet({
       slug: selectedSkillDetail.registry_slug,
       owner_handle: selectedSkillDetail.owner_handle,
       force: true,
-      accept_suspicious: acceptSuspicious || undefined,
+    })
+  }
+
+  const confirmUpdateWarning = () => {
+    if (!updateWarning) return
+    setUpdateWarning(null)
+    updateMutation.mutate({
+      ...updateWarning.accepted,
+      ...(updateWarning.reason === "unverified"
+        ? { accept_unverified: true }
+        : { accept_suspicious: true }),
     })
   }
 
@@ -545,14 +562,27 @@ export function DetailSheet({
         </AlertDialogContent>
       </AlertDialog>
 
-      <AlertDialog open={suspiciousOpen} onOpenChange={setSuspiciousOpen}>
+      <AlertDialog
+        open={updateWarning !== null}
+        onOpenChange={(next) => {
+          if (!next) setUpdateWarning(null)
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {t("pages.agent.skills.updates.suspicious_title")}
+              {t(
+                updateWarning?.reason === "unverified"
+                  ? "pages.agent.skills.unverified.title"
+                  : "pages.agent.skills.updates.suspicious_title",
+              )}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {t("pages.agent.skills.updates.suspicious_description")}
+              {t(
+                updateWarning?.reason === "unverified"
+                  ? "pages.agent.skills.unverified.description"
+                  : "pages.agent.skills.updates.suspicious_description",
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -561,7 +591,7 @@ export function DetailSheet({
             </AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
-              onClick={() => runUpdate(true)}
+              onClick={confirmUpdateWarning}
               disabled={updateMutation.isPending}
             >
               {t("pages.agent.skills.updates.suspicious_confirm")}

@@ -45,6 +45,13 @@ with the first batch that was built locally before tagging.
   added and removed tools and has to be confirmed, in the dialog and on the server.
 - A new agent from a profile gets `exec` and `cron` only when you tick them.
 - A bundle can no longer replace the locked `picoclaw-agent` skill.
+- ClawHub skills are checked before they are downloaded. A skill that is flagged as
+  malware is refused, and a skill that could not be checked needs a separate approval
+  in the Web UI. The agent tool `install_skill` refuses suspicious and unchecked
+  skills, because nobody can approve them there.
+- Skill archives that ClawHub points to are only downloaded over HTTPS from
+  `github.com` or `codeload.github.com`, redirects included, and without the ClawHub
+  token.
 - The `exec` guard follows a symbolic link in the workspace also when the file
   behind it does not exist yet. Before, a command could create new files outside the
   workspace through such a link.

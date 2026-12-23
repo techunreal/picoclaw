@@ -36,6 +36,8 @@ interface AmbiguousInstallState {
 }
 
 interface SuspiciousInstallState {
+  /** The registry flags the skill, or it could not be checked at all. */
+  reason: "suspicious" | "unverified"
   variables: InstallSkillRequest
   summary?: string
 }
@@ -118,11 +120,13 @@ export function useSkillsDiscover() {
       if (
         err instanceof SkillApiError &&
         err.status === 409 &&
-        err.code === "suspicious_skill"
+        (err.code === "suspicious_skill" || err.code === "unverified_skill")
       ) {
         const current = installMutation.variables
         if (current) {
           setSuspiciousInstall({
+            reason:
+              err.code === "unverified_skill" ? "unverified" : "suspicious",
             variables: current,
             summary: err.summary,
           })
@@ -239,6 +243,7 @@ export function useSkillsDiscover() {
     // "suspicious" card is never installed silently.
     if (result.security?.status === "suspicious") {
       setSuspiciousInstall({
+        reason: "suspicious",
         variables,
         summary: result.security.summary,
       })
@@ -268,7 +273,12 @@ export function useSkillsDiscover() {
       return
     }
     setSuspiciousInstall(null)
-    installMutation.mutate({ ...pending.variables, accept_suspicious: true })
+    installMutation.mutate({
+      ...pending.variables,
+      ...(pending.reason === "unverified"
+        ? { accept_unverified: true }
+        : { accept_suspicious: true }),
+    })
   }
 
   const handleSortChange = (nextSort: SkillSearchSort) => {
