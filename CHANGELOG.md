@@ -58,6 +58,10 @@ with the first batch that was built locally before tagging.
   extracted. After an error no extracted files are left.
 - "Fetch models" reads at most 4 MB and its errors no longer quote the answer of the
   server.
+- The text of a PDF is read page by page and stops at 64 KB, after 10 seconds or at a
+  page that unpacks to more than 32 MB. At most two PDF files are read at a time. A
+  file that makes the parser hang in a single step cannot be stopped, but it can only
+  take one of these two places until the launcher is restarted.
 - The `exec` guard follows a symbolic link in the workspace also when the file
   behind it does not exist yet. Before, a command could create new files outside the
   workspace through such a link.

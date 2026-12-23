@@ -15,7 +15,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/h2non/filetype"
-	"github.com/ledongthuc/pdf"
 
 	"github.com/sipeed/picoclaw/pkg/audio/asr"
 	"github.com/sipeed/picoclaw/pkg/config"
@@ -217,6 +216,16 @@ func (h *Handler) respondWithPDFText(w http.ResponseWriter, name string, data []
 			"This PDF has no extractable text. Scanned PDFs are not supported yet.")
 		return
 	}
+	if errors.Is(err, errPDFTimeout) {
+		writeChatAttachmentError(w, http.StatusUnprocessableEntity, "pdf_timeout",
+			"Reading this PDF took too long. Try a smaller file or paste the text.")
+		return
+	}
+	if errors.Is(err, errPDFBusy) {
+		writeChatAttachmentError(w, http.StatusServiceUnavailable, "pdf_busy",
+			"Other PDF files are still being read. Try again in a moment.")
+		return
+	}
 	if err != nil {
 		logger.WarnCF("chat", "Failed to extract PDF text", map[string]any{
 			"filename": name,
@@ -334,47 +343,6 @@ func respondWithTextFile(w http.ResponseWriter, name, ext string, data []byte) {
 		Text:        text,
 		Truncated:   truncated,
 	})
-}
-
-// extractPDFText returns up to maxExtractedAttachmentText bytes of PDF text.
-// The parser is third-party code, so panics on malformed input are converted
-// into errors instead of taking down the launcher.
-func extractPDFText(data []byte) (text string, truncated bool, err error) {
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			text = ""
-			truncated = false
-			err = fmt.Errorf("pdf parser panic: %v", recovered)
-		}
-	}()
-
-	reader, err := pdf.NewReader(bytes.NewReader(data), int64(len(data)))
-	if err != nil {
-		return "", false, err
-	}
-
-	plain, err := reader.GetPlainText()
-	if err != nil {
-		return "", false, err
-	}
-	if plain == nil {
-		return "", false, errNoExtractableText
-	}
-
-	raw, err := io.ReadAll(io.LimitReader(plain, int64(maxExtractedAttachmentText)+1))
-	if err != nil {
-		return "", false, err
-	}
-
-	text = normalizeChatAttachmentText(string(raw))
-	if len(raw) > maxExtractedAttachmentText {
-		truncated = true
-		text = truncateChatAttachmentText(text, maxExtractedAttachmentText)
-	}
-	if strings.TrimSpace(text) == "" {
-		return "", false, errNoExtractableText
-	}
-	return text, truncated, nil
 }
 
 func isPDFPayload(data []byte) bool {
