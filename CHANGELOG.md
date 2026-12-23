@@ -35,6 +35,8 @@ with the first batch that was built locally before tagging.
   owner becomes its owner.
 - The file tools no longer write to `cron/jobs.json`, where an agent could have added a
   command by hand. The `cron` tool, the Web UI and `picoclaw cron` keep working.
+- When you import an agent bundle, every agent it wants to hand work to that can run
+  shell commands starts unticked, like main and `"*"`.
 
 ## [0.1.66] - 2026-12-23
 

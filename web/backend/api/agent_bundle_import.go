@@ -22,8 +22,8 @@ import (
 	"github.com/sipeed/picoclaw/pkg/skills"
 )
 
-// commandTools can run shell commands. cron belongs here: a scheduled job may hold
-// a command, which runs even when the agent itself has no exec tool.
+// commandTools can run shell commands. cron only does so for an agent that also has
+// exec, but it keeps working after the chat has ended, so it needs a tick too.
 var commandTools = []string{"cron", "exec"}
 
 // agentBundlePreview shows what a bundle asks for before anything is saved.
@@ -554,7 +554,8 @@ func planBundleTargets(cfg *config.Config, incoming config.AgentConfig, preview 
 			break
 		}
 		preview.AllowAgents = append(preview.AllowAgents, target)
-		if target.Exists && !target.Main {
+		// Such an agent runs commands with its own tools for whoever asks it to.
+		if target.Exists && !target.Main && !target.RunsCommands {
 			preview.DefaultAllowAgents = append(preview.DefaultAllowAgents, id)
 		}
 	}

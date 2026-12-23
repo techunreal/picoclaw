@@ -303,13 +303,18 @@ func TestImportAgentBundleTargetsAreShownAndMainIsOptIn(t *testing.T) {
 			t.Errorf("target %q = %q, want %q", id, got[id], text)
 		}
 	}
-	if !slices.Equal(preview.DefaultAllow, []string{"alpha", "beta"}) {
+	// alpha has no list of tools, so it may use exec and stays off like main.
+	if !slices.Equal(preview.DefaultAllow, []string{"beta"}) {
 		t.Errorf("default targets = %v", preview.DefaultAllow)
 	}
 
 	imported, _ := importGuest(t, configPath, zipBytes, nil)
-	if !slices.Equal(imported.Subagents.AllowAgents, []string{"alpha", "beta"}) {
+	if !slices.Equal(imported.Subagents.AllowAgents, []string{"beta"}) {
 		t.Errorf("saved targets = %v", imported.Subagents.AllowAgents)
+	}
+	imported, _ = importGuest(t, configPath, zipBytes, map[string]any{"allow_agents": []string{"alpha", "beta"}})
+	if !slices.Equal(imported.Subagents.AllowAgents, []string{"alpha", "beta"}) {
+		t.Errorf("the user ticked alpha: %v", imported.Subagents.AllowAgents)
 	}
 	imported, _ = importGuest(t, configPath, zipBytes, map[string]any{"allow_agents": []string{"*"}})
 	if !slices.Equal(imported.Subagents.AllowAgents, []string{"*"}) {
