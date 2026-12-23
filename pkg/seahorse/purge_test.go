@@ -3,6 +3,7 @@ package seahorse
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"strings"
@@ -82,6 +83,12 @@ var purgeTables = []string{
 	"conversations", "messages", "message_parts", "summaries", "context_items", "messages_fts", "summaries_fts",
 }
 
+func only(key string) Choose {
+	return func([]string) ([]string, error) { return []string{key}, nil }
+}
+
+func all(keys []string) ([]string, error) { return keys, nil }
+
 func TestPurgeConversationsLeavesNoTraceInTheFiles(t *testing.T) {
 	engine, path := newFileEngine(t)
 	fillConversation(t, engine, "agent:main:other", "ordinary text")
@@ -98,7 +105,7 @@ func TestPurgeConversationsLeavesNoTraceInTheFiles(t *testing.T) {
 	}
 
 	// The engine stays open, like in a running gateway.
-	result, err := PurgeConversations(context.Background(), path, func(key string) bool { return key == "doomed" })
+	result, err := PurgeConversations(context.Background(), path, only("doomed"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +133,7 @@ func TestLateWritesToADeletedConversationAreRefused(t *testing.T) {
 	engine, path := newFileEngine(t)
 	id := fillConversation(t, engine, "doomed", "ordinary text")
 	ctx := context.Background()
-	if _, err := PurgeConversations(ctx, path, func(string) bool { return true }); err != nil {
+	if _, err := PurgeConversations(ctx, path, all); err != nil {
 		t.Fatal(err)
 	}
 	// A summary in the background still knows the old conversation.
@@ -146,10 +153,53 @@ func TestLateWritesToADeletedConversationAreRefused(t *testing.T) {
 
 func TestPurgeConversationsWithoutDatabase(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "seahorse.db")
-	if _, err := PurgeConversations(context.Background(), path, func(string) bool { return true }); err != nil {
+	if _, err := PurgeConversations(context.Background(), path, all); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Error("a purge created a database")
+	}
+}
+
+func TestShrinkRemovesWhatOlderVersionsLeft(t *testing.T) {
+	engine, path := newFileEngine(t)
+	fillConversation(t, engine, "kept", "ordinary text")
+	for range 20 {
+		fillConversation(t, engine, "doomed", purgeWord+strings.Repeat(" filler", 2000))
+	}
+	// Older versions deleted without overwriting, on a connection like this one.
+	old, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conv, _ := engine.store.GetConversationBySessionKey(context.Background(), "doomed")
+	if err := (&Store{db: old}).ClearConversation(context.Background(), conv.ConversationID); err != nil {
+		t.Fatal(err)
+	}
+	_ = old.Close()
+	ctx := context.Background()
+	if _, err := PurgeConversations(ctx, path, only("doomed")); err != nil {
+		t.Fatal(err)
+	}
+	if len(filesWithPurgeWord(t, path)) == 0 {
+		t.Fatal("nothing was left in unused parts, so the test proves nothing")
+	}
+	before, err := ReadStats(ctx, path)
+	if err != nil || before.FreeBytes == 0 || before.Messages["kept"] != 3 {
+		t.Fatalf("stats = %+v, %v", before, err)
+	}
+	if err := Shrink(ctx, path); err != nil {
+		t.Fatal(err)
+	}
+	after, err := ReadStats(ctx, path)
+	if err != nil || after.FreeBytes != 0 || after.Bytes >= before.Bytes {
+		t.Errorf("stats = %+v, %v; before %+v", after, err, before)
+	}
+	if found := filesWithPurgeWord(t, path); len(found) > 0 {
+		t.Errorf("old text is still in the file: %v", found)
+	}
+	hits, err := engine.store.SearchMessages(ctx, SearchInput{Pattern: "ordinary", AllConversations: true})
+	if err != nil || len(hits) == 0 || hits[0].Rank == 0 {
+		t.Errorf("search after shrinking = %v, %v", hits, err)
 	}
 }

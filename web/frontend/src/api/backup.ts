@@ -102,3 +102,42 @@ export async function restoreBackup(id: string): Promise<BackupRestoreResult> {
   }
   return (await res.json()) as BackupRestoreResult
 }
+
+/** Records in the search database that belong to no chat any more. */
+export interface ChatDatabase {
+  chats: number
+  messages: number
+  kept: number
+  bytes: number
+  free_bytes: number
+  problems?: string[]
+}
+
+export interface ChatDatabaseCleanResult {
+  chats: number
+  messages: number
+  bytes: number
+}
+
+export async function getChatDatabase(): Promise<ChatDatabase> {
+  const res = await launcherFetch("/api/backup/chat-database")
+  if (!res.ok) {
+    throw await parseError(res)
+  }
+  return (await res.json()) as ChatDatabase
+}
+
+/** Deletes the orphaned records; chats is the number that the user agreed to. */
+export async function cleanChatDatabase(
+  chats: number,
+): Promise<ChatDatabaseCleanResult> {
+  const res = await launcherFetch("/api/backup/chat-database/clean", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chats }),
+  })
+  if (!res.ok) {
+    throw await parseError(res)
+  }
+  return (await res.json()) as ChatDatabaseCleanResult
+}

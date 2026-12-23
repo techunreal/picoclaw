@@ -86,6 +86,8 @@ func (h *Handler) registerBackupRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/backup/export", h.handleBackupExport)
 	mux.HandleFunc("POST /api/backup/inspect", h.handleBackupInspect)
 	mux.HandleFunc("POST /api/backup/restore", h.handleBackupRestore)
+	mux.HandleFunc("GET /api/backup/chat-database", h.handleChatDatabase)
+	mux.HandleFunc("POST /api/backup/chat-database/clean", h.handleCleanChatDatabase)
 }
 
 func (h *Handler) handleBackupExport(w http.ResponseWriter, r *http.Request) {

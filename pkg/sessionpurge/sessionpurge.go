@@ -60,8 +60,11 @@ func (s Session) HasKeyPrefix(prefix string) bool {
 func (s Session) id() string { return s.Dir + string(filepath.Separator) + s.Base }
 
 // names reports whether the database could keep the chat under this session key.
-func (s Session) names(key string) bool {
-	return key == s.Meta.Key || memory.SanitizeKey(key) == s.Base || s.hasAlias(key)
+func (s Session) names(key string) bool { return s.isKey(key) || s.hasAlias(key) }
+
+// Windows does not tell file names apart by case.
+func (s Session) isKey(key string) bool {
+	return key == s.Meta.Key || strings.EqualFold(memory.SanitizeKey(key), s.Base)
 }
 
 func (s Session) hasAlias(key string) bool {
@@ -179,30 +182,29 @@ func Delete(ctx context.Context, dirs []string, doomed []Session) (Result, error
 		}
 	}
 	doomed = unique
-	var staying []Session
-	unknownAliases := false
-	for _, s := range List(dirs).Sessions {
-		if gone[s.id()] {
-			continue
+	choose := func(keys []string) ([]string, error) {
+		var staying []Session
+		unknownAliases := false
+		for _, s := range List(dirs).Sessions {
+			if !gone[s.id()] {
+				staying = append(staying, s)
+				unknownAliases = unknownAliases || s.Unreadable
+			}
 		}
-		staying = append(staying, s)
-		unknownAliases = unknownAliases || s.Unreadable
-	}
-
-	matches := func(key string) bool {
-		if memory.IsMainSessionAlias(key) && !anySession(doomed, func(s Session) bool { return key == s.Meta.Key }) {
-			return false
+		var chosen []string
+		for _, key := range keys {
+			// Only its own key is certain while another chat may use the same alias.
+			certain := anySession(doomed, func(s Session) bool { return s.isKey(key) })
+			alias := !unknownAliases && !memory.IsMainSessionAlias(key) &&
+				anySession(doomed, func(s Session) bool { return s.hasAlias(key) })
+			if (certain || alias) && !anySession(staying, func(s Session) bool { return s.names(key) }) {
+				chosen = append(chosen, key)
+			}
 		}
-		if anySession(staying, func(s Session) bool { return s.names(key) }) {
-			return false
-		}
-		if unknownAliases {
-			return anySession(doomed, func(s Session) bool { return key == s.Meta.Key || memory.SanitizeKey(key) == s.Base })
-		}
-		return anySession(doomed, func(s Session) bool { return s.names(key) })
+		return chosen, nil
 	}
 	for _, dir := range uniqueDirs(dirs, doomed) {
-		messages, err := purgeDatabase(ctx, dir, matches)
+		messages, err := purgeDatabase(ctx, dir, choose)
 		if err != nil {
 			return result, err
 		}

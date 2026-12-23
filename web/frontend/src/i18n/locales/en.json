@@ -1916,6 +1916,23 @@
       "config": "Config",
       "workspace": "Workspace",
       "globalSkills": "Global skills"
+    },
+    "database": {
+      "title": "Clean up chat database",
+      "description": "Older versions kept the messages of deleted chats and agents in the search database, where agents could still find them. Here you can delete them for good. Your existing chats are not touched.",
+      "counting": "Counting...",
+      "found": "{{chats}} deleted chats with {{messages}} messages are still in the database.",
+      "nothing": "No messages of deleted chats were found.",
+      "size": "Database size: {{size}}, of which {{free}} is unused. {{kept}} existing chats stay.",
+      "readFailed": "Could not read the chat database.",
+      "uncertain": "Cleaning up is not possible now, because these files or folders cannot be read. A chat that still exists could be deleted by mistake.",
+      "clean": "Clean up",
+      "cleaning": "Cleaning up...",
+      "confirmTitle": "Delete the messages of deleted chats?",
+      "confirmDescription": "{{chats}} chats with {{messages}} messages are deleted for good and the file is made smaller. This cannot be undone. {{kept}} existing chats stay. Running chats may pause for a few seconds.",
+      "confirm": "Delete for good",
+      "done": "Deleted {{chats}} chats with {{messages}} messages. The database now has {{size}}.",
+      "failed": "Could not clean up the chat database."
     }
   },
   "browserApproval": {

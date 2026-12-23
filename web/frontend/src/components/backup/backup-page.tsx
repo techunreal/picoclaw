@@ -21,6 +21,8 @@ import {
   inspectBackup,
   restoreBackup,
 } from "@/api/backup"
+import { ChatDatabaseSection } from "@/components/backup/chat-database-section"
+import { formatBytes } from "@/components/backup/format-bytes"
 import { PageHeader } from "@/components/page-header"
 import {
   AlertDialog,
@@ -33,20 +35,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) {
-    return `${bytes} B`
-  }
-  const units = ["KB", "MB", "GB"]
-  let value = bytes / 1024
-  let unit = 0
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024
-    unit += 1
-  }
-  return `${value.toFixed(value >= 10 ? 1 : 2)} ${units[unit]}`
-}
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof BackupApiError ? error.message : fallback
@@ -313,6 +301,8 @@ export function BackupPage() {
               </div>
             </div>
           </section>
+
+          <ChatDatabaseSection />
         </div>
       </div>
 
