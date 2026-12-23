@@ -95,6 +95,19 @@ func startIgnoringTermProcess(t *testing.T) *exec.Cmd {
 func resetGatewayTestState(t *testing.T) {
 	t.Helper()
 
+	// Before and after: other tests leave a gateway behind.
+	clearState := func() {
+		gateway.mu.Lock()
+		gateway.cmd = nil
+		gateway.pidData = nil
+		gateway.owned = false
+		gateway.bootDefaultModel = ""
+		gateway.bootConfigSignature = ""
+		setGatewayRuntimeStatusLocked("stopped")
+		gateway.mu.Unlock()
+	}
+	clearState()
+
 	originalHealthGet := gatewayHealthGet
 	originalProcessMatcher := gatewayProcessMatcher
 	originalExecCommand := gatewayExecCommand
@@ -110,14 +123,7 @@ func resetGatewayTestState(t *testing.T) {
 		gatewayRestartForceKillWindow = originalRestartForceKillWindow
 		gatewayRestartPollInterval = originalRestartPollInterval
 
-		gateway.mu.Lock()
-		gateway.cmd = nil
-		gateway.pidData = nil
-		gateway.owned = false
-		gateway.bootDefaultModel = ""
-		gateway.bootConfigSignature = ""
-		setGatewayRuntimeStatusLocked("stopped")
-		gateway.mu.Unlock()
+		clearState()
 	})
 }
 

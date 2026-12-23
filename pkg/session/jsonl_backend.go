@@ -28,11 +28,20 @@ type JSONLBackend struct {
 	// them again.
 	forgottenMu sync.RWMutex
 	forgotten   map[string]struct{}
+	allGone     bool // the agent was deleted
 }
 
 // ForgettableSessionStore stops writing sessions that were deleted.
 type ForgettableSessionStore interface {
 	SetSessionForgotten(sessionKey string, forgotten bool)
+	SetAllForgotten(forgotten bool)
+}
+
+// SetAllForgotten does the same for all sessions, for a deleted agent.
+func (b *JSONLBackend) SetAllForgotten(forgotten bool) {
+	b.forgottenMu.Lock()
+	defer b.forgottenMu.Unlock()
+	b.allGone = forgotten
 }
 
 // SetSessionForgotten drops all writes of a deleted session until it is lifted.
@@ -54,7 +63,7 @@ func (b *JSONLBackend) isForgotten(sessionKey string) bool {
 	b.forgottenMu.RLock()
 	defer b.forgottenMu.RUnlock()
 	_, ok := b.forgotten[sessionKey]
-	return ok
+	return ok || b.allGone
 }
 
 // EphemeralSessionStore marks sessions that must stay in memory only.

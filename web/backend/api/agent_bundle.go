@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/routing"
 )
 
@@ -76,7 +77,18 @@ func (h *Handler) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 
 	workspace, source := effectiveAgentWorkspace(cfg, agentCfg)
 	managedRoot := filepath.Dir(derivedAgentWorkspace(cfg, "probe"))
-	canDeleteFiles := source != "default" && pathInsideDir(managedRoot, workspace)
+	shared := workspaceIsShared(cfg, id, workspace)
+	canDeleteFiles := source != "default" && !shared && pathInsideDir(managedRoot, workspace)
+
+	// The chats go before the config changes. If that fails, the agent is still in the
+	// list and can be deleted again.
+	deleted, err := h.deleteAgentRecords(r.Context(), cfg, id)
+	if err != nil {
+		logger.ErrorCF("agents", "Could not delete the chats of an agent",
+			map[string]any{"agent_id": id, "error": err.Error()})
+		writeDeletionError(w, err)
+		return
+	}
 
 	cfg.Agents.List = append(cfg.Agents.List[:index], cfg.Agents.List[index+1:]...)
 	removeAgentReferences(cfg, id)
@@ -95,7 +107,8 @@ func (h *Handler) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 			filesDeleted = true
 		}
 	} else {
-		warning = "The agent was removed from config, but its workspace is outside the managed agents folder and was left on disk."
+		warning = "The agent and its chats were deleted, but its other files were left on disk: " +
+			"its workspace is outside the managed agents folder or used by another agent."
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -103,6 +116,8 @@ func (h *Handler) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 		"id":               id,
 		"workspace":        workspace,
 		"files_deleted":    filesDeleted,
+		"chats_deleted":    deleted.Chats,
+		"tasks_deleted":    deleted.Tasks,
 		"warning":          warning,
 		"restart_required": true,
 	})

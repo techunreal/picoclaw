@@ -37,15 +37,6 @@ type deletionEnv struct {
 func newDeletionEnv(t *testing.T) *deletionEnv {
 	t.Helper()
 	resetGatewayTestState(t)
-	gateway.mu.Lock()
-	previousCmd, previousPID := gateway.cmd, gateway.pidData
-	gateway.cmd, gateway.pidData = nil, nil
-	gateway.mu.Unlock()
-	t.Cleanup(func() {
-		gateway.mu.Lock()
-		defer gateway.mu.Unlock()
-		gateway.cmd, gateway.pidData = previousCmd, previousPID
-	})
 	home := os.Getenv("PICOCLAW_HOME")
 	cfg := config.DefaultConfig()
 	cfg.Agents.Defaults.Workspace = filepath.Join(home, "workspace")

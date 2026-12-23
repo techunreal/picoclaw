@@ -256,6 +256,9 @@ func (al *AgentLoop) resolveMessageRoute(msg bus.InboundMessage) (routing.Resolv
 	inboundCtx := normalizedInboundContext(msg)
 	route := registry.ResolveRoute(inboundCtx)
 
+	if registry.isRemoved(route.AgentID) {
+		return routing.ResolvedRoute{}, nil, errAgentRemoved(route.AgentID)
+	}
 	agent, ok := registry.GetAgent(route.AgentID)
 	if !ok {
 		agent = registry.GetDefaultAgent()

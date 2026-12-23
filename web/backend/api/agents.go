@@ -93,6 +93,7 @@ func (h *Handler) registerAgentRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/agents/hidden", h.handleAgentHidden)
 	mux.HandleFunc("PUT /api/agents/{id}/model", h.handleSetAgentModel)
 	mux.HandleFunc("DELETE /api/agents/{id}", h.handleDeleteAgent)
+	mux.HandleFunc("GET /api/agents/{id}/deletion", h.handleAgentDeletionPreview)
 	mux.HandleFunc("GET /api/agents/{id}/export", h.handleExportAgent)
 	mux.HandleFunc("GET /api/agents/{id}/prompt-size", h.handleAgentPromptSize)
 	mux.HandleFunc("POST /api/agents/import-bundle/inspect", h.handleInspectAgentBundle)

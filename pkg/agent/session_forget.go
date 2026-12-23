@@ -27,7 +27,7 @@ func (al *AgentLoop) ForgetSessions(ctx context.Context, sessionKeys []string) e
 			al.setSessionForgotten(key, true)
 		}
 	}
-	err := al.stopTurns(ctx, func(sessionKey string, _ *turnState) bool { return keys[sessionKey] })
+	err := al.stopTurns(ctx, func(sessionKey string, _, _ *turnState) bool { return keys[sessionKey] })
 	if err != nil {
 		for key := range keys {
 			al.setSessionForgotten(key, false)
@@ -36,9 +36,12 @@ func (al *AgentLoop) ForgetSessions(ctx context.Context, sessionKeys []string) e
 	return err
 }
 
-// stopTurns stops all turns that match and waits for their end. A sub-agent is matched
-// by the session and turn that started it. Turns that are only queued have an empty state.
-func (al *AgentLoop) stopTurns(ctx context.Context, match func(sessionKey string, root *turnState) bool) error {
+// stopTurns stops all turns that match and waits for their end. For a sub-agent, root and
+// sessionKey belong to the chat that it works for. Turns that are only queued have an
+// empty state.
+func (al *AgentLoop) stopTurns(
+	ctx context.Context, match func(sessionKey string, ts, root *turnState) bool,
+) error {
 	ctx, cancel := context.WithTimeout(ctx, forgetTimeout)
 	defer cancel()
 
@@ -61,7 +64,7 @@ func (al *AgentLoop) stopTurns(ctx context.Context, match func(sessionKey string
 			if ts.depth > 0 {
 				sessionKey = root.sessionKey
 			}
-			if !match(sessionKey, root) {
+			if !match(sessionKey, ts, root) {
 				return true
 			}
 			running++
@@ -95,6 +98,11 @@ func (ts *turnState) root() *turnState {
 		ts = ts.parentTurnState
 	}
 	return ts
+}
+
+// isTurnForgotten reports whether the chat or the agent of a turn was deleted.
+func (al *AgentLoop) isTurnForgotten(ts *turnState) bool {
+	return al.isSessionForgotten(ts.root().sessionKey) || al.GetRegistry().isRemoved(ts.agentID)
 }
 
 func (al *AgentLoop) isSessionForgotten(sessionKey string) bool {

@@ -72,7 +72,7 @@ func newForgetTest(t *testing.T) *forgetTest {
 			Workspace: filepath.Join(home, "workspace"), ModelName: "test-model", MaxTokens: 4096,
 			MaxToolIterations: 10, MaxParallelTurns: 4, ContextManager: "seahorse",
 		},
-		List: []config.AgentConfig{{ID: "main", Default: true}, {ID: "research"}},
+		List: []config.AgentConfig{{ID: "main", Default: true, Subagents: &config.SubagentsConfig{AllowAgents: []string{"*"}}}, {ID: "research"}},
 	}}
 	provider := &blockingProvider{started: make(chan string, 8), release: make(chan struct{})}
 	msgBus := bus.NewMessageBus()
@@ -241,6 +241,8 @@ func TestDeletingAChatStopsItsBackgroundWork(t *testing.T) {
 func TestNothingIsDeletedWhileATurnDoesNotStop(t *testing.T) {
 	f := newForgetTest(t)
 	f.provider.stubborn = true
+	release := sync.OnceFunc(func() { close(f.provider.release) })
+	defer release()
 	f.send(t, "", "busy", secretQuestion)
 	f.waitIdle(t, 1)
 	f.send(t, "", "busy", "slow "+secretQuestion)
@@ -255,6 +257,6 @@ func TestNothingIsDeletedWhileATurnDoesNotStop(t *testing.T) {
 	if f.al.isSessionForgotten(key) {
 		t.Error("the chat stays blocked although it was not deleted")
 	}
-	close(f.provider.release)
+	release()
 	f.waitIdle(t, 2)
 }

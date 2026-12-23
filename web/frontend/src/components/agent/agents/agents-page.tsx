@@ -83,6 +83,7 @@ export function AgentsPage() {
     deleteTarget,
     setDeleteTarget,
     deleteAgent,
+    deletionPreview,
     exportAgent,
     exportingId,
     isSaving,
@@ -597,13 +598,23 @@ export function AgentsPage() {
                 id: deleteTarget?.id ?? "",
               })}
             </AlertDialogDescription>
+            <p className="text-sm font-medium" role="status">
+              {deletionPreview.data
+                ? t("agents.deleteContents", {
+                    chats: deletionPreview.data.chats,
+                    tasks: deletionPreview.data.tasks,
+                  })
+                : deletionPreview.isError
+                  ? t("agents.deleteContentsFailed")
+                  : t("agents.deleteContentsLoading")}
+            </p>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={isSaving}>
               {t("common.cancel")}
             </AlertDialogCancel>
             <AlertDialogAction
-              disabled={isSaving}
+              disabled={isSaving || deletionPreview.isPending}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
               onClick={(event) => {
                 event.preventDefault()

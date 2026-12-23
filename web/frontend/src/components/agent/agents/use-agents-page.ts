@@ -11,6 +11,7 @@ import {
   type DispatchRule,
   deleteAgent as deleteAgentRequest,
   exportAgentBundle,
+  getAgentDeletionPreview,
   getAgents,
   toAgentConfig,
   updateAgents,
@@ -89,6 +90,14 @@ export function useAgentsPage() {
     onError: (error) => {
       toast.error(agentErrorMessage(error, t("agents.saveFailed")))
     },
+  })
+
+  const deletionPreview = useQuery({
+    queryKey: ["agent-deletion", deleteTarget?.id],
+    queryFn: () => getAgentDeletionPreview(deleteTarget?.id ?? ""),
+    enabled: deleteTarget !== null,
+    gcTime: 0,
+    retry: false,
   })
 
   const deleteMutation = useMutation({
@@ -246,6 +255,7 @@ export function useAgentsPage() {
     deleteTarget,
     setDeleteTarget,
     deleteAgent,
+    deletionPreview,
     exportAgent,
     exportingId,
     isSaving: saveMutation.isPending || deleteMutation.isPending,

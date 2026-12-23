@@ -16,7 +16,37 @@ type AgentRegistry struct {
 	cfg      *config.Config
 	agents   map[string]*AgentInstance
 	resolver *routing.RouteResolver
+	removed  map[string]struct{} // agents that were deleted since the start
 	mu       sync.RWMutex
+}
+
+// remove takes a deleted agent out of the registry. It returns nil for an unknown one.
+func (r *AgentRegistry) remove(agentID string) *AgentInstance {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	agent := r.agents[agentID]
+	delete(r.agents, agentID)
+	if r.removed == nil {
+		r.removed = make(map[string]struct{})
+	}
+	r.removed[agentID] = struct{}{}
+	return agent
+}
+
+func (r *AgentRegistry) restore(agentID string, agent *AgentInstance) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.removed, agentID)
+	if agent != nil {
+		r.agents[agentID] = agent
+	}
+}
+
+func (r *AgentRegistry) isRemoved(agentID string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	_, ok := r.removed[agentID]
+	return ok
 }
 
 // NewAgentRegistry creates a registry from config, instantiating all agents.
@@ -133,7 +163,7 @@ func (r *AgentRegistry) allowedMCPServers() map[string]struct{} {
 // CanSpawnSubagent checks if parentAgentID is allowed to spawn targetAgentID.
 func (r *AgentRegistry) CanSpawnSubagent(parentAgentID, targetAgentID string) bool {
 	parent, ok := r.GetAgent(parentAgentID)
-	if !ok {
+	if !ok || r.isRemoved(routing.NormalizeAgentID(targetAgentID)) {
 		return false
 	}
 	return agentAllowsSubagent(parent, routing.NormalizeAgentID(targetAgentID))

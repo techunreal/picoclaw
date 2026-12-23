@@ -176,7 +176,7 @@ func (t *CronTool) addJob(ctx context.Context, args map[string]any) *ToolResult 
 		return ErrorResult("no session context (channel/chat_id not set). Use this tool in an active conversation.")
 	}
 
-	agentID, errResult := callingAgent(ctx)
+	agentID, errResult := t.callingAgent(ctx)
 	if errResult != nil {
 		return errResult
 	}
@@ -326,7 +326,7 @@ func (t *CronTool) updateJob(ctx context.Context, args map[string]any) *ToolResu
 		return ErrorResult(fmt.Sprintf("Job %s is not accessible from this channel", jobID))
 	}
 
-	agentID, errResult := callingAgent(ctx)
+	agentID, errResult := t.callingAgent(ctx)
 	if errResult != nil {
 		return errResult
 	}
@@ -543,10 +543,16 @@ func (t *CronTool) validateCommandMutation(ctx context.Context, args map[string]
 	return nil
 }
 
-func callingAgent(ctx context.Context) (string, *ToolResult) {
+func (t *CronTool) callingAgent(ctx context.Context) (string, *ToolResult) {
 	agentID := strings.TrimSpace(ToolAgentID(ctx))
 	if agentID == "" {
 		return "", ErrorResult("no agent context. Use this tool in an active conversation.")
+	}
+	// The turn of an agent that is being deleted may still be running.
+	if t.executor != nil {
+		if exists, _ := t.executor.AgentExecPermission(agentID); !exists {
+			return "", ErrorResult(fmt.Sprintf("the agent %q no longer exists", agentID))
+		}
 	}
 	return agentID, nil
 }
@@ -627,7 +633,7 @@ func (t *CronTool) enableJob(ctx context.Context, args map[string]any, enable bo
 	}
 
 	if enable && job.Payload.Command != "" {
-		agentID, errResult := callingAgent(ctx)
+		agentID, errResult := t.callingAgent(ctx)
 		if errResult == nil {
 			errResult = t.requireExec(agentID)
 		}
@@ -728,7 +734,7 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) string {
 		}
 	}
 
-	sessionKey := fmt.Sprintf("agent:cron-%s-%s", job.ID, uuid.New().String())
+	sessionKey := cron.SessionKeyPrefix(job.ID) + uuid.New().String()
 
 	// Call agent with the job message
 	response, err := t.executor.ProcessAsAgent(

@@ -88,41 +88,41 @@ type deletionError struct {
 func (e *deletionError) Error() string { return e.message }
 
 // forgetInGateway asks a running gateway to stop working on something and to stop
-// storing it. Without a gateway there is nothing to do. An error means that the
+// storing it. Without a gateway there is nothing to do and asked is false. An error means that the
 // gateway could store it again, so nothing may be deleted.
-func (h *Handler) forgetInGateway(ctx context.Context, path string, request, response any) error {
+func (h *Handler) forgetInGateway(ctx context.Context, path string, request, response any) (asked bool, err error) {
 	if !h.gatewayAvailableForProxy() {
 		// The process can be there before it answers.
 		if ppid.ReadPidFileWithCheck(globalConfigDir()) != nil {
-			return &deletionError{
+			return false, &deletionError{
 				http.StatusServiceUnavailable, "gateway_starting",
 				"The gateway is starting or not responding. Nothing was deleted. Try again in a moment.",
 			}
 		}
-		return nil
+		return false, nil
 	}
 	pidData := ppid.ReadPidFileWithCheck(globalConfigDir())
 	if pidData == nil || strings.TrimSpace(pidData.Token) == "" {
-		return &deletionError{
+		return false, &deletionError{
 			http.StatusServiceUnavailable, "gateway_token_unavailable",
 			"The gateway session token is unavailable. Nothing was deleted. Restart the gateway and try again.",
 		}
 	}
 	payload, err := json.Marshal(request)
 	if err != nil {
-		return err
+		return false, err
 	}
 	target := h.gatewayProxyURL()
 	target.Path = path
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target.String(), bytes.NewReader(payload))
 	if err != nil {
-		return err
+		return false, err
 	}
 	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(pidData.Token))
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
 	if err != nil {
-		return &deletionError{
+		return true, &deletionError{
 			http.StatusBadGateway, "gateway_error", "The gateway did not answer. Nothing was deleted.",
 		}
 	}
@@ -136,12 +136,12 @@ func (h *Handler) forgetInGateway(ctx context.Context, path string, request, res
 		if json.Unmarshal(body, &problem) != nil || problem.Error == "" {
 			problem.Code, problem.Error = "gateway_error", "The gateway could not handle the request. Nothing was deleted."
 		}
-		return &deletionError{resp.StatusCode, problem.Code, problem.Error}
+		return true, &deletionError{resp.StatusCode, problem.Code, problem.Error}
 	}
 	if response == nil {
-		return nil
+		return true, nil
 	}
-	return json.Unmarshal(body, response)
+	return true, json.Unmarshal(body, response)
 }
 
 func writeDeletionError(w http.ResponseWriter, err error) {

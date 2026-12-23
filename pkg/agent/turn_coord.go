@@ -40,6 +40,11 @@ func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipel
 	al.registerActiveTurn(ts)
 	defer al.clearActiveTurn(ts)
 	defer ts.endResultDelivery()
+	// Checked after registering: either this sees that the agent was deleted, or
+	// ForgetAgent sees the turn.
+	if al.GetRegistry().isRemoved(ts.agentID) {
+		return turnResult{}, errAgentRemoved(ts.agentID)
+	}
 
 	if al.takePendingStop(ts.sessionKey) {
 		_ = ts.requestHardAbort()
@@ -62,7 +67,7 @@ func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipel
 			ts.eventMeta("runTurn", "turn.end"),
 			TurnEndPayload{
 				Status:                turnStatus,
-				Incognito:             ts.isIncognito(),
+				Incognito:             ts.isIncognito() || al.isTurnForgotten(ts),
 				Workspace:             ts.workspace,
 				Iterations:            ts.currentIteration(),
 				Duration:              time.Since(ts.startedAt),

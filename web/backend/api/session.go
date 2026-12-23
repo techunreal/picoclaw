@@ -1171,7 +1171,7 @@ func (h *Handler) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "session not found", http.StatusNotFound)
 		return
 	}
-	if err := h.forgetInGateway(r.Context(), "/sessions/forget", map[string]any{
+	if _, err := h.forgetInGateway(r.Context(), "/sessions/forget", map[string]any{
 		"keys": chatSessionKeys(doomed),
 	}, nil); err != nil {
 		writeDeletionError(w, err)

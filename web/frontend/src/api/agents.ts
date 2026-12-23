@@ -297,6 +297,19 @@ export function deleteAgent(agentId: string): Promise<DeleteAgentResponse> {
   )
 }
 
+export interface AgentDeletionPreview {
+  chats: number
+  tasks: number
+}
+
+export function getAgentDeletionPreview(
+  agentId: string,
+): Promise<AgentDeletionPreview> {
+  return request<AgentDeletionPreview>(
+    `/api/agents/${encodeURIComponent(agentId)}/deletion`,
+  )
+}
+
 export async function exportAgentBundle(agentId: string): Promise<Blob> {
   const res = await launcherFetch(
     `/api/agents/${encodeURIComponent(agentId)}/export`,

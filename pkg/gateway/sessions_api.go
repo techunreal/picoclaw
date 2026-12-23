@@ -10,6 +10,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/agent"
 	"github.com/sipeed/picoclaw/pkg/channels"
+	"github.com/sipeed/picoclaw/pkg/cron"
 )
 
 const sessionsAPIBasePath = "/sessions/"
@@ -17,20 +18,22 @@ const sessionsAPIBasePath = "/sessions/"
 // sessionForgetter is the part of agent.AgentLoop the sessions API needs.
 type sessionForgetter interface {
 	ForgetSessions(ctx context.Context, sessionKeys []string) error
+	ForgetAgent(ctx context.Context, agentID string) error
 }
 
 type sessionsAPIHandler struct {
 	loop  sessionForgetter
+	cron  *cron.CronService
 	token string
 }
 
 // registerSessionsAPI mounts the internal API that the launcher calls before it deletes
-// a chat, so that the running gateway does not store the chat again.
-func registerSessionsAPI(manager *channels.Manager, loop sessionForgetter, token string) {
+// a chat or an agent, so that the running gateway does not store it again.
+func registerSessionsAPI(manager *channels.Manager, loop sessionForgetter, cronService *cron.CronService, token string) {
 	if manager == nil || loop == nil {
 		return
 	}
-	manager.Mount(sessionsAPIBasePath, &sessionsAPIHandler{loop: loop, token: token})
+	manager.Mount(sessionsAPIBasePath, &sessionsAPIHandler{loop: loop, cron: cronService, token: token})
 }
 
 func (h *sessionsAPIHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -38,7 +41,8 @@ func (h *sessionsAPIHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeSubagentsAPIError(w, http.StatusUnauthorized, "unauthorized", "Invalid or missing gateway token.")
 		return
 	}
-	if strings.Trim(strings.TrimPrefix(r.URL.Path, "/sessions"), "/") != "forget" {
+	action := strings.Trim(strings.TrimPrefix(r.URL.Path, "/sessions"), "/")
+	if action != "forget" && action != "forget-agent" {
 		writeSubagentsAPIError(w, http.StatusNotFound, "not_found", "Endpoint not found.")
 		return
 	}
@@ -47,10 +51,15 @@ func (h *sessionsAPIHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var request struct {
-		Keys []string `json:"keys"`
+		Keys    []string `json:"keys"`
+		AgentID string   `json:"agent_id"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&request); err != nil {
 		writeSubagentsAPIError(w, http.StatusBadRequest, "invalid_json", "Invalid JSON request body.")
+		return
+	}
+	if action == "forget-agent" {
+		h.forgetAgent(w, r, request.AgentID)
 		return
 	}
 	if err := h.loop.ForgetSessions(r.Context(), request.Keys); err != nil {
@@ -58,6 +67,28 @@ func (h *sessionsAPIHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeSubagentsJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// forgetAgent also removes the tasks of the agent, because the running service would
+// write them back to the file.
+func (h *sessionsAPIHandler) forgetAgent(w http.ResponseWriter, r *http.Request, agentID string) {
+	if strings.TrimSpace(agentID) == "" {
+		writeSubagentsAPIError(w, http.StatusBadRequest, "invalid_agent", "Agent id is required.")
+		return
+	}
+	if err := h.loop.ForgetAgent(r.Context(), agentID); err != nil {
+		writeForgetError(w, err)
+		return
+	}
+	var jobIDs []string
+	if h.cron != nil {
+		var err error
+		if jobIDs, err = h.cron.RemoveJobsOfAgent(agentID); err != nil {
+			writeForgetError(w, err)
+			return
+		}
+	}
+	writeSubagentsJSON(w, http.StatusOK, map[string]any{"job_ids": jobIDs})
 }
 
 func writeForgetError(w http.ResponseWriter, err error) {

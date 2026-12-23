@@ -517,7 +517,7 @@ func setupAndStartServices(
 	registerSubagentsAPI(runningServices.ChannelManager, agentLoop, authToken)
 	registerAgentsAPI(runningServices.ChannelManager, agentLoop, authToken)
 	registerTurnsAPI(runningServices.ChannelManager, agentLoop, authToken)
-	registerSessionsAPI(runningServices.ChannelManager, agentLoop, authToken)
+	registerSessionsAPI(runningServices.ChannelManager, agentLoop, runningServices.CronService, authToken)
 	registerUsageAPI(runningServices.ChannelManager, agentLoop, authToken, cfg)
 	registerMemoryAPI(runningServices.ChannelManager, authToken)
 	registerBrowserSettingsAPI(runningServices.ChannelManager, authToken)

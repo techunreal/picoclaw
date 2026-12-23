@@ -16,6 +16,7 @@ import (
 	"github.com/adhocore/gronx"
 
 	"github.com/sipeed/picoclaw/pkg/fileutil"
+	"github.com/sipeed/picoclaw/pkg/routing"
 )
 
 type CronSchedule struct {
@@ -674,6 +675,45 @@ func (cs *CronService) RemoveJob(jobID string) bool {
 	defer cs.mu.Unlock()
 
 	return cs.removeJobUnsafe(jobID)
+}
+
+// RemoveJobsOfAgent removes the tasks that an agent scheduled and returns their IDs. A
+// later agent with the same ID must not inherit them. Tasks without an owner stay.
+func (cs *CronService) RemoveJobsOfAgent(agentID string) ([]string, error) {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+
+	var removed []string
+	kept := make([]CronJob, 0, len(cs.store.Jobs))
+	for _, job := range cs.store.Jobs {
+		if job.OwnedBy(agentID) {
+			removed = append(removed, job.ID)
+		} else {
+			kept = append(kept, job)
+		}
+	}
+	if len(removed) == 0 {
+		return nil, nil
+	}
+	previous := cs.store.Jobs
+	cs.store.Jobs = kept
+	if err := cs.saveStoreUnsafe(); err != nil {
+		cs.store.Jobs = previous
+		return nil, err
+	}
+	cs.notify()
+	return removed, nil
+}
+
+// OwnedBy reports whether the agent scheduled the job.
+func (job CronJob) OwnedBy(agentID string) bool {
+	owner := strings.TrimSpace(job.Payload.AgentID)
+	return owner != "" && routing.NormalizeAgentID(owner) == routing.NormalizeAgentID(agentID)
+}
+
+// SessionKeyPrefix is the start of the session keys of all runs of a job.
+func SessionKeyPrefix(jobID string) string {
+	return "agent:cron-" + jobID + "-"
 }
 
 func (cs *CronService) removeJobUnsafe(jobID string) bool {

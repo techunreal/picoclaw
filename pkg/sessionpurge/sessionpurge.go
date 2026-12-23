@@ -49,6 +49,14 @@ func (s Session) AgentID() string {
 	return ""
 }
 
+// HasKeyPrefix reports whether the session key starts with prefix.
+func (s Session) HasKeyPrefix(prefix string) bool {
+	if s.Meta.Key != "" {
+		return strings.HasPrefix(s.Meta.Key, prefix)
+	}
+	return strings.HasPrefix(s.Base, memory.SanitizeKey(prefix))
+}
+
 func (s Session) id() string { return s.Dir + string(filepath.Separator) + s.Base }
 
 // names reports whether the database could keep the chat under this session key.
@@ -163,9 +171,14 @@ func Delete(ctx context.Context, dirs []string, doomed []Session) (Result, error
 		return result, nil
 	}
 	gone := make(map[string]bool, len(doomed))
+	unique := make([]Session, 0, len(doomed))
 	for _, s := range doomed {
-		gone[s.id()] = true
+		if !gone[s.id()] {
+			gone[s.id()] = true
+			unique = append(unique, s)
+		}
 	}
+	doomed = unique
 	var staying []Session
 	unknownAliases := false
 	for _, s := range List(dirs).Sessions {
