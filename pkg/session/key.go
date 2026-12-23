@@ -14,6 +14,20 @@ const (
 	legacyAgentSessionKeyPrefix = "agent:"
 )
 
+// cronRunPrefix starts the keys of scheduled tasks. Every run has a session of its own.
+const cronRunPrefix = "agent:cron-"
+
+// CronRunPrefix is the start of the session keys of all runs of a scheduled task.
+func CronRunPrefix(jobID string) string {
+	return cronRunPrefix + jobID + "-"
+}
+
+// IsCronRun reports whether the session is a run of a scheduled task. Its metadata has
+// the address and the aliases of the chat that gets the answer.
+func IsCronRun(sessionKey string) bool {
+	return strings.HasPrefix(sessionKey, cronRunPrefix)
+}
+
 type ParsedLegacySessionKey struct {
 	AgentID string
 	Rest    string

@@ -318,7 +318,8 @@ func (h *Handler) findPicoJSONLSessions(dir string) ([]picoJSONLSessionRef, erro
 			continue
 		}
 		ref, ok := sessionRefFromMeta(meta)
-		if !ok || ref.Key == "" || ref.ID == "" {
+		// A reminder that ran for a chat has the ID of the chat.
+		if !ok || ref.Key == "" || ref.ID == "" || session.IsCronRun(ref.Key) {
 			continue
 		}
 		metaBackedBases[strings.TrimSuffix(name, ".meta.json")] = struct{}{}
