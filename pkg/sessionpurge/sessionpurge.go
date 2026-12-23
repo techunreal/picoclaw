@@ -169,6 +169,16 @@ type Result struct {
 // The database comes first. When something fails, the files that are left still show the
 // chat in the list, so it can be deleted again.
 func Delete(ctx context.Context, dirs []string, doomed []Session) (Result, error) {
+	return remove(ctx, dirs, doomed, true)
+}
+
+// Prune is Delete for regular housekeeping. It is much cheaper, but fragments of three
+// letters can stay in the search index until the next Delete.
+func Prune(ctx context.Context, dirs []string, doomed []Session) (Result, error) {
+	return remove(ctx, dirs, doomed, false)
+}
+
+func remove(ctx context.Context, dirs []string, doomed []Session, clean bool) (Result, error) {
 	var result Result
 	if len(doomed) == 0 {
 		return result, nil
@@ -196,7 +206,9 @@ func Delete(ctx context.Context, dirs []string, doomed []Session) (Result, error
 			// Only its own key is certain while another chat may use the same alias.
 			certain := anySession(doomed, func(s Session) bool { return s.isKey(key) })
 			alias := !unknownAliases && !memory.IsMainSessionAlias(key) &&
-				anySession(doomed, func(s Session) bool { return s.hasAlias(key) })
+				anySession(doomed, func(s Session) bool {
+					return s.hasAlias(key) && !session.IsCronRun(s.Meta.Key)
+				})
 			if (certain || alias) && !anySession(staying, func(s Session) bool { return s.names(key) }) {
 				chosen = append(chosen, key)
 			}
@@ -204,7 +216,7 @@ func Delete(ctx context.Context, dirs []string, doomed []Session) (Result, error
 		return chosen, nil
 	}
 	for _, dir := range uniqueDirs(dirs, doomed) {
-		messages, err := purgeDatabase(ctx, dir, choose)
+		messages, err := purgeDatabase(ctx, dir, choose, clean)
 		if err != nil {
 			return result, err
 		}

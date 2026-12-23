@@ -30,6 +30,17 @@ type Choose func(sessionKeys []string) ([]string, error)
 //
 // It opens the file itself, so it works with and without a running gateway.
 func PurgeConversations(ctx context.Context, path string, choose Choose) (PurgeResult, error) {
+	return purge(ctx, path, choose, true)
+}
+
+// PruneConversations is the cheap form for regular housekeeping. The text is deleted and
+// overwritten too, but fragments of three letters can stay in the search index until
+// the next purge. Removing them rewrites the whole index.
+func PruneConversations(ctx context.Context, path string, choose Choose) (PurgeResult, error) {
+	return purge(ctx, path, choose, false)
+}
+
+func purge(ctx context.Context, path string, choose Choose, clean bool) (PurgeResult, error) {
 	var result PurgeResult
 	if _, err := os.Stat(path); err != nil {
 		if os.IsNotExist(err) {
@@ -48,6 +59,10 @@ func PurgeConversations(ctx context.Context, path string, choose Choose) (PurgeR
 
 	if result, err = purgeRows(ctx, db, choose); err != nil {
 		return PurgeResult{}, fmt.Errorf("delete conversations: %w", err)
+	}
+	if !clean {
+		tidyWAL(db, "prune")
+		return result, nil
 	}
 	// The rest also runs when nothing matched: an earlier purge may have been
 	// interrupted here. Deleting from an FTS5 index only marks entries as deleted;

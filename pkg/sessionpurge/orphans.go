@@ -91,7 +91,7 @@ func DeleteOrphans(ctx context.Context, dirs []string, agreed int) (Result, erro
 				return nil, ErrChanged
 			}
 			return orphans, nil
-		})
+		}, true)
 		if err != nil {
 			return result, err
 		}

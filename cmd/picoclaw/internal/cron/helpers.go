@@ -48,6 +48,7 @@ func cronListCmd(storePath string) {
 
 func cronRemoveCmd(storePath, jobID string) {
 	cs := cron.NewCronService(storePath, nil)
+	cs.SetOnRemove(removeRuns)
 	if cs.RemoveJob(jobID) {
 		fmt.Printf("✓ Removed job %s\n", jobID)
 	} else {

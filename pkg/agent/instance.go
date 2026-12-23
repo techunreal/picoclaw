@@ -683,6 +683,15 @@ func resolveAgentWorkspace(agentCfg *config.AgentConfig, defaults *config.AgentD
 	return filepath.Join(expandHome(defaults.Workspace), "..", "agents", id)
 }
 
+// SessionDirs returns the sessions folders of all configured agents.
+func SessionDirs(cfg *config.Config) []string {
+	dirs := []string{filepath.Join(resolveAgentWorkspace(nil, &cfg.Agents.Defaults), "sessions")}
+	for i := range cfg.Agents.List {
+		dirs = append(dirs, filepath.Join(resolveAgentWorkspace(&cfg.Agents.List[i], &cfg.Agents.Defaults), "sessions"))
+	}
+	return dirs
+}
+
 // resolveAgentModel resolves the primary model for an agent.
 func resolveAgentModel(
 	agentCfg *config.AgentConfig,

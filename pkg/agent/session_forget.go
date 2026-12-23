@@ -100,6 +100,25 @@ func (ts *turnState) root() *turnState {
 	return ts
 }
 
+// DropSessions stops storing sessions without stopping their turns. The runs of a removed
+// task are deleted this way, because a task may remove itself while it runs.
+func (al *AgentLoop) DropSessions(sessionKeys []string) {
+	for _, key := range sessionKeys {
+		al.setSessionForgotten(key, true)
+	}
+}
+
+// SessionHasWork reports whether a turn or a sub-agent of the session is running.
+func (al *AgentLoop) SessionHasWork(sessionKey string) bool {
+	busy := false
+	al.activeTurnStates.Range(func(key, value any) bool {
+		ts, ok := value.(*turnState)
+		busy = key == sessionKey || (ok && ts.root().sessionKey == sessionKey)
+		return !busy
+	})
+	return busy
+}
+
 // isTurnForgotten reports whether the chat or the agent of a turn was deleted.
 func (al *AgentLoop) isTurnForgotten(ts *turnState) bool {
 	return al.isSessionForgotten(ts.root().sessionKey) || al.GetRegistry().isRemoved(ts.agentID)
@@ -111,6 +130,9 @@ func (al *AgentLoop) isSessionForgotten(sessionKey string) bool {
 }
 
 func (al *AgentLoop) setSessionForgotten(sessionKey string, forgotten bool) {
+	if sessionKey == "" {
+		return
+	}
 	if forgotten {
 		al.forgottenSessions.Store(sessionKey, struct{}{})
 	} else if _, was := al.forgottenSessions.LoadAndDelete(sessionKey); !was {

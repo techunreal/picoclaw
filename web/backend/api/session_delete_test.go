@@ -157,6 +157,11 @@ func TestDeleteChatRemovesItsTextEverywhere(t *testing.T) {
 	// Two agents answered in this chat.
 	e.addChat("main", "gone", deletedWord+" main")
 	e.addChat("research", "gone", deletedWord+" research")
+	// A reminder answered in it.
+	e.addSession("main", session.CronRunPrefix("job")+"1", &session.SessionScope{
+		Version: session.ScopeVersionV1, AgentID: "main", Channel: "pico",
+		Values: map[string]string{"chat": "direct:pico:gone"},
+	}, deletedWord+" reminder")
 	// Files and database records of older versions.
 	e.addSession("main", legacyPicoSessionPrefix+"gone", nil, deletedWord+" legacy")
 	legacy := filepath.Join(e.sessionsDir("main"), sanitizeSessionKey(legacyPicoSessionPrefix+"gone")+".json.migrated")

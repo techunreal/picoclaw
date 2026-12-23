@@ -31,7 +31,7 @@ func (e *deletionEnv) addTask(agentID, text string) string {
 
 // addRun stores one run of a task, the way the gateway does.
 func (e *deletionEnv) addRun(agentID, jobID, run, text string) {
-	e.addSession(agentID, cron.SessionKeyPrefix(jobID)+run, &session.SessionScope{
+	e.addSession(agentID, session.CronRunPrefix(jobID)+run, &session.SessionScope{
 		Version: session.ScopeVersionV1, AgentID: agentID, Channel: "pico",
 	}, text)
 }

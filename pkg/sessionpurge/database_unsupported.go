@@ -6,7 +6,7 @@ import "context"
 
 // There is no search database on these platforms.
 
-func purgeDatabase(context.Context, string, func(keys []string) ([]string, error)) (int, error) {
+func purgeDatabase(context.Context, string, func(keys []string) ([]string, error), bool) (int, error) {
 	return 0, nil
 }
 

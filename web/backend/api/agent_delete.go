@@ -9,6 +9,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/cron"
 	"github.com/sipeed/picoclaw/pkg/routing"
+	"github.com/sipeed/picoclaw/pkg/session"
 	"github.com/sipeed/picoclaw/pkg/sessionpurge"
 )
 
@@ -59,7 +60,7 @@ func sessionsOfJobs(jobIDs []string, stored []sessionpurge.Session) []sessionpur
 	var runs []sessionpurge.Session
 	for _, s := range stored {
 		for _, jobID := range jobIDs {
-			if s.HasKeyPrefix(cron.SessionKeyPrefix(jobID)) {
+			if s.HasKeyPrefix(session.CronRunPrefix(jobID)) {
 				runs = append(runs, s)
 				break
 			}

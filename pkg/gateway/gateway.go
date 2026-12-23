@@ -892,9 +892,16 @@ func setupCronTool(
 		agentLoop.RegisterTool(cronTool)
 	}
 
+	runs := &cronRuns{loop: agentLoop, dirs: func() []string { return agent.SessionDirs(agentLoop.GetConfig()) }}
+	cronService.SetOnRemove(runs.removeAll)
 	if cronTool != nil {
 		cronService.SetOnJob(func(job *cron.CronJob) (string, error) {
 			result := cronTool.ExecuteJob(context.Background(), job)
+			if _, exists := cronService.GetJob(job.ID); !exists {
+				runs.removeAll(job.ID) // removed while it ran
+			} else if job.Schedule.Kind != "at" {
+				runs.keepNewest(job.ID)
+			}
 			return result, nil
 		})
 	}

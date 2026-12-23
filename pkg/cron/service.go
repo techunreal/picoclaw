@@ -119,6 +119,7 @@ type CronService struct {
 	storePath string
 	store     *CronStore
 	onJob     JobHandler
+	onRemove  func(jobID string)
 	mu        sync.RWMutex
 	running   bool
 	stopChan  chan struct{}
@@ -670,11 +671,24 @@ func sameInt64(a, b *int64) bool {
 	return *a == *b
 }
 
+// RemoveJob removes a job on request. A one-time job that ran is removed without it.
 func (cs *CronService) RemoveJob(jobID string) bool {
 	cs.mu.Lock()
-	defer cs.mu.Unlock()
+	removed := cs.removeJobUnsafe(jobID)
+	onRemove := cs.onRemove
+	cs.mu.Unlock()
 
-	return cs.removeJobUnsafe(jobID)
+	if removed && onRemove != nil {
+		onRemove(jobID)
+	}
+	return removed
+}
+
+// SetOnRemove sets a function that is called after RemoveJob removed a job.
+func (cs *CronService) SetOnRemove(handler func(jobID string)) {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	cs.onRemove = handler
 }
 
 // RemoveJobsOfAgent removes the tasks that an agent scheduled and returns their IDs. A
@@ -709,11 +723,6 @@ func (cs *CronService) RemoveJobsOfAgent(agentID string) ([]string, error) {
 func (job CronJob) OwnedBy(agentID string) bool {
 	owner := strings.TrimSpace(job.Payload.AgentID)
 	return owner != "" && routing.NormalizeAgentID(owner) == routing.NormalizeAgentID(agentID)
-}
-
-// SessionKeyPrefix is the start of the session keys of all runs of a job.
-func SessionKeyPrefix(jobID string) string {
-	return "agent:cron-" + jobID + "-"
 }
 
 func (cs *CronService) removeJobUnsafe(jobID string) bool {

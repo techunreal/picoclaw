@@ -10,8 +10,12 @@ import (
 	"github.com/sipeed/picoclaw/pkg/seahorse"
 )
 
-func purgeDatabase(ctx context.Context, dir string, choose func(keys []string) ([]string, error)) (int, error) {
-	result, err := seahorse.PurgeConversations(ctx, filepath.Join(dir, seahorse.DatabaseFile), choose)
+func purgeDatabase(ctx context.Context, dir string, choose func(keys []string) ([]string, error), clean bool) (int, error) {
+	purge := seahorse.PruneConversations
+	if clean {
+		purge = seahorse.PurgeConversations
+	}
+	result, err := purge(ctx, filepath.Join(dir, seahorse.DatabaseFile), choose)
 	return result.Messages, err
 }
 

@@ -13,6 +13,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/constants"
 	"github.com/sipeed/picoclaw/pkg/cron"
+	"github.com/sipeed/picoclaw/pkg/session"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
@@ -734,7 +735,7 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) string {
 		}
 	}
 
-	sessionKey := cron.SessionKeyPrefix(job.ID) + uuid.New().String()
+	sessionKey := session.CronRunPrefix(job.ID) + uuid.New().String()
 
 	// Call agent with the job message
 	response, err := t.executor.ProcessAsAgent(
