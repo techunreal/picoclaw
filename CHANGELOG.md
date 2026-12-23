@@ -8,6 +8,13 @@ with the first batch that was built locally before tagging.
 
 ## [Unreleased]
 
+### Added
+- **"Import agent" shows what a bundle asks for before anything is saved:** model,
+  tools, skills, the agents it may hand work to with the name of your own agent
+  behind each ID, MCP servers and the number of files. Shell commands (`exec` and
+  `cron`), "all tools", `allow_agents: "*"` and the main agent are marked and stay off
+  until you tick them. The server refuses an import that was not reviewed.
+
 ### Changed
 - CI writes the name and a short error of every failed test as a GitHub
   annotation, so the reason can be read without signing in. Only short error lines
@@ -28,6 +35,12 @@ with the first batch that was built locally before tagging.
   `pipefail`, so it stayed green when a test failed.
 
 ### Security
+- An imported agent bundle no longer gets every tool, `exec` included, when its
+  AGENT.md has no `tools:` field or is missing. It gets the same safe tools as an
+  imported profile.
+- The settings of a bundle are checked like those of every other agent. Models and
+  target agents that do not exist here are left out.
+- A bundle can no longer replace the locked `picoclaw-agent` skill.
 - The `exec` guard follows a symbolic link in the workspace also when the file
   behind it does not exist yet. Before, a command could create new files outside the
   workspace through such a link.

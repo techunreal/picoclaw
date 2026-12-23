@@ -18,17 +18,12 @@ import (
 // importBundleRequest fails the test instead of hanging when the import never returns.
 func importBundleRequest(t *testing.T, mux http.Handler, zipBytes []byte) *httptest.ResponseRecorder {
 	t.Helper()
-	body, contentType := bundleMultipart(t, zipBytes)
-	req := httptest.NewRequest(http.MethodPost, "/api/agents/import-bundle", body)
-	req.Header.Set("Content-Type", contentType)
-	rec := httptest.NewRecorder()
-	done := make(chan struct{})
+	done := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
-		defer close(done)
-		mux.ServeHTTP(rec, req)
+		done <- postBundle(t, mux, "/api/agents/import-bundle", zipBytes, confirmed(zipBytes, nil))
 	}()
 	select {
-	case <-done:
+	case rec := <-done:
 		return rec
 	case <-time.After(10 * time.Second):
 		t.Fatal("import did not return")

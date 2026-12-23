@@ -4,7 +4,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
-	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -52,23 +51,6 @@ func writeBundleTestFiles(t *testing.T, workspace string) {
 			t.Fatalf("WriteFile() error = %v", err)
 		}
 	}
-}
-
-func bundleMultipart(t *testing.T, zipBytes []byte) (*bytes.Buffer, string) {
-	t.Helper()
-	var body bytes.Buffer
-	writer := multipart.NewWriter(&body)
-	part, err := writer.CreateFormFile("file", "agent.zip")
-	if err != nil {
-		t.Fatalf("CreateFormFile() error = %v", err)
-	}
-	if _, err := part.Write(zipBytes); err != nil {
-		t.Fatalf("write form file error = %v", err)
-	}
-	if err := writer.Close(); err != nil {
-		t.Fatalf("writer.Close() error = %v", err)
-	}
-	return &body, writer.FormDataContentType()
 }
 
 func TestDeleteAgentRemovesConfigAndWorkspace(t *testing.T) {
@@ -235,11 +217,7 @@ func TestImportAgentBundleRoundTrip(t *testing.T) {
 	mux := agentsTestMux(t, configPath)
 
 	// First import keeps the original ID.
-	body, contentType := bundleMultipart(t, zipBytes)
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/agents/import-bundle", body)
-	req.Header.Set("Content-Type", contentType)
-	mux.ServeHTTP(rec, req)
+	rec := importBundleRequest(t, mux, zipBytes)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("first import status = %d, body = %s", rec.Code, rec.Body.String())
 	}
@@ -261,11 +239,7 @@ func TestImportAgentBundleRoundTrip(t *testing.T) {
 	}
 
 	// A second import must not overwrite; it gets a new ID.
-	body, contentType = bundleMultipart(t, zipBytes)
-	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPost, "/api/agents/import-bundle", body)
-	req.Header.Set("Content-Type", contentType)
-	mux.ServeHTTP(rec, req)
+	rec = importBundleRequest(t, mux, zipBytes)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("second import status = %d, body = %s", rec.Code, rec.Body.String())
 	}
@@ -296,11 +270,7 @@ func TestImportAgentBundleRejectsTraversal(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	body, contentType := bundleMultipart(t, buf.Bytes())
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/agents/import-bundle", body)
-	req.Header.Set("Content-Type", contentType)
-	agentsTestMux(t, configPath).ServeHTTP(rec, req)
+	rec := importBundleRequest(t, agentsTestMux(t, configPath), buf.Bytes())
 	if rec.Code == http.StatusOK {
 		t.Fatalf("traversal import unexpectedly succeeded: %s", rec.Body.String())
 	}

@@ -320,10 +320,70 @@ export interface ImportAgentBundleResponse {
   restart_required?: boolean
 }
 
+export interface AgentBundleTarget {
+  id: string
+  name?: string
+  exists: boolean
+  all?: boolean
+  main?: boolean
+  runs_commands?: boolean
+}
+
+export interface AgentBundlePreview {
+  sha256: string
+  id: string
+  name: string
+  renamed: boolean
+  files: number
+  bytes: number
+  model: string
+  model_source: "global" | "override" | "frontmatter" | string
+  missing_models: string[]
+  unknown_file_model?: string
+  all_tools: boolean
+  tools: string[]
+  command_tools: string[]
+  default_tools: string[]
+  all_skills: boolean
+  skills: string[]
+  bundled_skills: string[]
+  dropped_skills: string[]
+  subagents_enabled: boolean
+  allow_agents: AgentBundleTarget[]
+  default_allow_agents: string[]
+  all_mcp_servers: boolean
+  mcp_servers: string[]
+}
+
+export interface AgentBundleChoice {
+  allTools: boolean
+  tools: string[]
+  allowAgents: string[]
+}
+
+export function inspectAgentBundle(file: File): Promise<AgentBundlePreview> {
+  const body = new FormData()
+  body.append("file", file)
+  return request<AgentBundlePreview>("/api/agents/import-bundle/inspect", {
+    method: "POST",
+    body,
+  })
+}
+
 export function importAgentBundle(
   file: File,
+  preview: AgentBundlePreview,
+  choice: AgentBundleChoice,
 ): Promise<ImportAgentBundleResponse> {
   const body = new FormData()
+  body.append(
+    "options",
+    JSON.stringify({
+      confirm: preview.sha256,
+      ...(choice.allTools ? { all_tools: true } : { tools: choice.tools }),
+      allow_agents: choice.allowAgents,
+    }),
+  )
   body.append("file", file)
   return request<ImportAgentBundleResponse>("/api/agents/import-bundle", {
     method: "POST",

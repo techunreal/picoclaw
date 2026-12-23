@@ -12,7 +12,6 @@ import {
   deleteAgent as deleteAgentRequest,
   exportAgentBundle,
   getAgents,
-  importAgentBundle,
   toAgentConfig,
   updateAgents,
 } from "@/api/agents"
@@ -115,25 +114,6 @@ export function useAgentsPage() {
     },
   })
 
-  const importMutation = useMutation({
-    mutationFn: (file: File) => importAgentBundle(file),
-    onSuccess: (result) => {
-      showSaveSuccessOrRestartToast(
-        t,
-        t("agents.importAgentSuccess", { id: result.agent }),
-        t("agents.title"),
-        Boolean(result.restart_required),
-      )
-      if (result.renamed) {
-        toast.info(t("agents.importRenamed", { id: result.agent }))
-      }
-      invalidate()
-    },
-    onError: (error) => {
-      toast.error(agentErrorMessage(error, t("agents.importAgentFailed")))
-    },
-  })
-
   const persist = (
     nextAgents: AgentConfig[],
     nextDispatch: DispatchConfig | null,
@@ -226,11 +206,6 @@ export function useAgentsPage() {
     }
   }
 
-  const importAgent = (file: File) => {
-    if (importMutation.isPending) return
-    importMutation.mutate(file)
-  }
-
   return {
     listQuery,
     agents,
@@ -273,12 +248,7 @@ export function useAgentsPage() {
     deleteAgent,
     exportAgent,
     exportingId,
-    importAgent,
-    isImporting: importMutation.isPending,
-    isSaving:
-      saveMutation.isPending ||
-      deleteMutation.isPending ||
-      importMutation.isPending,
+    isSaving: saveMutation.isPending || deleteMutation.isPending,
     saveError: saveMutation.error,
   }
 }

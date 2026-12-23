@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -98,6 +100,68 @@ func AgentDefinitionSkills(workspace string) ([]string, bool) {
 		return nil, false
 	}
 	return append([]string(nil), definition.Agent.Frontmatter.Skills...), true
+}
+
+// AgentDefinitionTools returns the tools that the workspace allows its agent.
+// limited is false when nothing limits them: the agent then gets every enabled
+// tool. It uses the runtime rules, so callers cannot come to another answer.
+func AgentDefinitionTools(workspace string) (allowed []string, limited bool) {
+	allowed = resolveAgentToolAllowlist(loadAgentDefinition(strings.TrimSpace(workspace)))
+	return allowed, allowed != nil
+}
+
+// AgentDefinitionMCPServers is AgentDefinitionTools for MCP servers.
+func AgentDefinitionMCPServers(workspace string) (allowed []string, limited bool) {
+	servers := resolveAgentMCPServerAllowlist(loadAgentDefinition(strings.TrimSpace(workspace)))
+	return sortedKeys(servers), servers != nil
+}
+
+// SetDefinitionTools returns AGENT.md content with the given tools list. Other
+// frontmatter fields, their order and the body stay as they are.
+func SetDefinitionTools(content string, allowed []string) (string, error) {
+	frontmatter, body := splitAgentFrontmatter(content)
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(frontmatter), &doc); err != nil {
+		return "", fmt.Errorf("AGENT.md frontmatter: %w", err)
+	}
+	fields := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+	if len(doc.Content) > 0 {
+		fields = doc.Content[0]
+	}
+	if fields.Kind != yaml.MappingNode {
+		return "", errors.New("AGENT.md frontmatter is not a list of fields")
+	}
+
+	list := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+	for _, name := range allowed {
+		list.Content = append(list.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: name})
+	}
+	found := false
+	for i := 0; i+1 < len(fields.Content); i += 2 {
+		if fields.Content[i].Value == "tools" {
+			fields.Content[i+1] = list
+			found = true
+			break
+		}
+	}
+	if !found {
+		fields.Content = append(fields.Content,
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "tools"}, list)
+	}
+
+	var out strings.Builder
+	out.WriteString("---\n")
+	encoder := yaml.NewEncoder(&out)
+	encoder.SetIndent(2)
+	if err := encoder.Encode(fields); err != nil {
+		return "", err
+	}
+	if err := encoder.Close(); err != nil {
+		return "", err
+	}
+	out.WriteString("---\n\n")
+	out.WriteString(body)
+	return out.String(), nil
 }
 
 func loadAgentDefinition(workspace string) AgentContextDefinition {

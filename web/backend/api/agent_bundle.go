@@ -202,190 +202,6 @@ func (h *Handler) handleExportAgent(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, tmpPath)
 }
 
-func (h *Handler) handleImportAgentBundle(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxAgentBundleZipBytes+10<<20)
-	if err := r.ParseMultipartForm(32 << 20); err != nil {
-		writeAgentsAPIError(w, http.StatusBadRequest, "invalid_bundle", "Expected a ZIP upload: "+err.Error())
-		return
-	}
-	if r.MultipartForm != nil {
-		defer r.MultipartForm.RemoveAll()
-	}
-
-	file, _, err := r.FormFile("file")
-	if err != nil {
-		file, _, err = r.FormFile("zip")
-	}
-	if err != nil {
-		writeAgentsAPIError(w, http.StatusBadRequest, "invalid_bundle", "Upload a ZIP file in the 'file' field.")
-		return
-	}
-	defer file.Close()
-
-	tmp, err := os.CreateTemp("", "picoclaw-agent-import-*.zip")
-	if err != nil {
-		writeAgentsAPIError(w, http.StatusInternalServerError, "bundle_create_failed", err.Error())
-		return
-	}
-	tmpPath := tmp.Name()
-	defer os.Remove(tmpPath)
-	written, copyErr := io.Copy(tmp, io.LimitReader(file, maxAgentBundleZipBytes+1))
-	closeErr := tmp.Close()
-	if copyErr != nil {
-		writeAgentsAPIError(w, http.StatusBadRequest, "invalid_bundle", copyErr.Error())
-		return
-	}
-	if closeErr != nil {
-		writeAgentsAPIError(w, http.StatusInternalServerError, "bundle_read_failed", closeErr.Error())
-		return
-	}
-	if written > maxAgentBundleZipBytes {
-		writeAgentsAPIError(w, http.StatusRequestEntityTooLarge, "bundle_too_large", "The ZIP is too large.")
-		return
-	}
-
-	reader, err := zip.OpenReader(tmpPath)
-	if err != nil {
-		writeAgentsAPIError(w, http.StatusBadRequest, "invalid_bundle", "Invalid ZIP: "+err.Error())
-		return
-	}
-	defer reader.Close()
-	if len(reader.File) > maxAgentBundleEntries {
-		writeAgentsAPIError(w, http.StatusRequestEntityTooLarge, "bundle_too_large", "The ZIP has too many entries.")
-		return
-	}
-	var declaredTotal uint64
-	for _, entry := range reader.File {
-		declaredTotal += entry.UncompressedSize64
-		if entry.UncompressedSize64 > maxAgentBundleFileBytes {
-			writeAgentsAPIError(w, http.StatusRequestEntityTooLarge, "bundle_too_large",
-				fmt.Sprintf("%s is too large.", entry.Name))
-			return
-		}
-	}
-	if declaredTotal > maxAgentBundleTotal {
-		writeAgentsAPIError(w, http.StatusRequestEntityTooLarge, "bundle_too_large",
-			"The extracted bundle would be too large.")
-		return
-	}
-
-	var manifest agentBundleManifest
-	var incoming config.AgentConfig
-	hasManifest, hasAgent := false, false
-	for _, entry := range reader.File {
-		switch entry.Name {
-		case "manifest.json":
-			if err := decodeZipJSON(entry, &manifest); err != nil {
-				writeAgentsAPIError(w, http.StatusBadRequest, "invalid_bundle", "manifest.json: "+err.Error())
-				return
-			}
-			hasManifest = true
-		case "agent.json":
-			if err := decodeZipJSON(entry, &incoming); err != nil {
-				writeAgentsAPIError(w, http.StatusBadRequest, "invalid_bundle", "agent.json: "+err.Error())
-				return
-			}
-			hasAgent = true
-		}
-	}
-	if !hasManifest || !hasAgent {
-		writeAgentsAPIError(w, http.StatusBadRequest, "invalid_bundle",
-			"The bundle must contain manifest.json and agent.json.")
-		return
-	}
-	if manifest.Format != agentBundleFormat || manifest.FormatVersion != agentBundleFormatVer {
-		writeAgentsAPIError(w, http.StatusBadRequest, "unsupported_bundle",
-			"Unsupported agent bundle format.")
-		return
-	}
-
-	h.configMu.Lock()
-	defer h.configMu.Unlock()
-	cfg, err := config.LoadConfig(h.configPath)
-	if err != nil {
-		writeAgentsAPIError(w, http.StatusInternalServerError, "config_load_failed", err.Error())
-		return
-	}
-	if len(cfg.Agents.List) >= maxAgents {
-		writeAgentsAPIError(w, http.StatusBadRequest, "too_many_agents", "The agent limit has been reached.")
-		return
-	}
-
-	agentsRoot := filepath.Dir(derivedAgentWorkspace(cfg, "probe"))
-	if err := os.MkdirAll(agentsRoot, 0o755); err != nil {
-		writeAgentsAPIError(w, http.StatusInternalServerError, "workspace_create_failed", err.Error())
-		return
-	}
-	staging, err := os.MkdirTemp(agentsRoot, ".import-")
-	if err != nil {
-		writeAgentsAPIError(w, http.StatusInternalServerError, "workspace_create_failed", err.Error())
-		return
-	}
-	cleanupStaging := true
-	defer func() {
-		if cleanupStaging {
-			_ = os.RemoveAll(staging)
-		}
-	}()
-
-	files, err := extractBundleWorkspace(reader.File, staging)
-	if err != nil {
-		writeAgentsAPIError(w, http.StatusBadRequest, "invalid_bundle", err.Error())
-		return
-	}
-	if files == 0 {
-		writeAgentsAPIError(w, http.StatusBadRequest, "empty_bundle", "The bundle has no workspace files.")
-		return
-	}
-
-	originalID := strings.TrimSpace(incoming.ID)
-	if originalID == "" {
-		originalID = strings.TrimSpace(manifest.AgentID)
-	}
-	id := normalizeBundleAgentID(originalID, incoming.Name)
-	id, err = uniqueBundleAgentID(cfg, agentsRoot, id)
-	if err != nil {
-		writeAgentsAPIError(w, http.StatusInternalServerError, "agent_id_unavailable", err.Error())
-		return
-	}
-
-	finalWorkspace := filepath.Join(agentsRoot, id)
-	if err := os.Rename(staging, finalWorkspace); err != nil {
-		writeAgentsAPIError(w, http.StatusInternalServerError, "workspace_create_failed", err.Error())
-		return
-	}
-	cleanupStaging = false
-	rollback := true
-	defer func() {
-		if rollback {
-			_ = os.RemoveAll(finalWorkspace)
-		}
-	}()
-
-	incoming.ID = id
-	incoming.Workspace = ""
-	incoming.Default = false
-	if strings.TrimSpace(incoming.Name) == "" {
-		incoming.Name = id
-	} else if !strings.EqualFold(strings.TrimSpace(originalID), id) {
-		incoming.Name = strings.TrimSpace(incoming.Name) + " (imported)"
-	}
-	cfg.Agents.List = append(cfg.Agents.List, incoming)
-	if err := config.SaveConfig(h.configPath, cfg); err != nil {
-		writeAgentsAPIError(w, http.StatusInternalServerError, "config_save_failed", err.Error())
-		return
-	}
-	rollback = false
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"status":           "ok",
-		"agent":            id,
-		"name":             incoming.Name,
-		"renamed":          !strings.EqualFold(strings.TrimSpace(originalID), id),
-		"restart_required": true,
-	})
-}
-
 func findAgentConfig(cfg *config.Config, id string) (*config.AgentConfig, bool) {
 	id = routing.NormalizeAgentID(strings.TrimSpace(id))
 	for i := range cfg.Agents.List {
@@ -575,7 +391,7 @@ func decodeZipJSON(entry *zip.File, target any) error {
 	return json.Unmarshal(data, target)
 }
 
-func extractBundleWorkspace(entries []*zip.File, staging string) (int, error) {
+func extractBundleWorkspace(entries []*zip.File, staging string) (int, int64, error) {
 	files := 0
 	var total int64
 	for _, entry := range entries {
@@ -584,7 +400,7 @@ func extractBundleWorkspace(entries []*zip.File, staging string) (int, error) {
 		}
 		clean, err := cleanProfilePath(entry.Name)
 		if err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 		if clean == "manifest.json" || clean == "agent.json" || clean == "README.txt" {
 			continue
@@ -597,40 +413,40 @@ func extractBundleWorkspace(entries []*zip.File, staging string) (int, error) {
 			continue
 		}
 		if entry.Mode()&os.ModeSymlink != 0 {
-			return 0, fmt.Errorf("symlinks are not allowed: %s", entry.Name)
+			return 0, 0, fmt.Errorf("symlinks are not allowed: %s", entry.Name)
 		}
 		target := filepath.Join(staging, filepath.FromSlash(rel))
 		if !pathInsideDir(staging, target) {
-			return 0, fmt.Errorf("unsafe path: %s", entry.Name)
+			return 0, 0, fmt.Errorf("unsafe path: %s", entry.Name)
 		}
 		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 		rc, err := entry.Open()
 		if err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 		out, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 		if err != nil {
 			_ = rc.Close()
-			return 0, err
+			return 0, 0, err
 		}
 		written, copyErr := io.Copy(out, io.LimitReader(rc, maxAgentBundleFileBytes+1))
 		_ = rc.Close()
 		_ = out.Close()
 		if copyErr != nil {
-			return 0, copyErr
+			return 0, 0, copyErr
 		}
 		if written > maxAgentBundleFileBytes {
-			return 0, fmt.Errorf("%s is too large", entry.Name)
+			return 0, 0, fmt.Errorf("%s is too large", entry.Name)
 		}
 		total += written
 		if total > maxAgentBundleTotal {
-			return 0, errors.New("the extracted bundle is too large")
+			return 0, 0, errors.New("the extracted bundle is too large")
 		}
 		files++
 	}
-	return files, nil
+	return files, total, nil
 }
 
 // maxBundleIDAttempts is far above the agent limit; it only leaves room for

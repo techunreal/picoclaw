@@ -21,6 +21,7 @@ import {
 } from "@/api/agents"
 import { AgentAvatar } from "@/components/agent-avatar"
 import { AgentEditDialog } from "@/components/agent/agents/agent-edit-dialog"
+import { BundleImportDialog } from "@/components/agent/agents/bundle-import-dialog"
 import { ProfileImportDialog } from "@/components/agent/agents/profile-import-dialog"
 import { RoutingRuleDialog } from "@/components/agent/agents/routing-rule-dialog"
 import {
@@ -84,14 +85,13 @@ export function AgentsPage() {
     deleteAgent,
     exportAgent,
     exportingId,
-    importAgent,
-    isImporting,
     isSaving,
     saveError,
   } = useAgentsPage()
 
   const [tab, setTab] = useState<PageTab>("overview")
   const [importOpen, setImportOpen] = useState(false)
+  const [bundleFile, setBundleFile] = useState<File | null>(null)
   const importBundleInputRef = useRef<HTMLInputElement>(null)
   const defaults = listQuery.data?.defaults
   const implicit = listQuery.data?.implicit ?? false
@@ -168,7 +168,6 @@ export function AgentsPage() {
             size="sm"
             className="gap-1.5"
             onClick={() => importBundleInputRef.current?.click()}
-            disabled={isImporting}
           >
             <IconUpload className="size-4" />
             {t("agents.importAgent")}
@@ -181,7 +180,7 @@ export function AgentsPage() {
             onChange={(event) => {
               const file = event.target.files?.[0]
               event.target.value = ""
-              if (file) importAgent(file)
+              if (file) setBundleFile(file)
             }}
           />
           <Button
@@ -565,6 +564,13 @@ export function AgentsPage() {
             if (!open) setRuleEditor(null)
           }}
           onSave={saveRule}
+        />
+      )}
+
+      {bundleFile && (
+        <BundleImportDialog
+          file={bundleFile}
+          onClose={() => setBundleFile(null)}
         />
       )}
 
