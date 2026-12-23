@@ -16,9 +16,13 @@ type (
 	AppendFileTool    = fstools.AppendFileTool
 	LoadImageTool     = fstools.LoadImageTool
 	SendFileTool      = fstools.SendFileTool
+	WriteGuard        = fstools.WriteGuard
 )
 
 const MaxReadFileSize = fstools.MaxReadFileSize
+
+// IsSameFile reports whether path names the file target, whatever way it is written.
+func IsSameFile(path, target string) bool { return fstools.IsSameFile(path, target) }
 
 func NewReadFileTool(
 	workspace string,

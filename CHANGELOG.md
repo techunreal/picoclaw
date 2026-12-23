@@ -6,6 +6,16 @@ All notable changes to this fork of PicoClaw. Versions use the
 Earlier versions up to `0.1.27` are recorded as git tags. This file starts
 with the first batch that was built locally before tagging.
 
+## [0.1.66.1] - 2026-12-23
+
+### Security
+- **An agent can no longer give itself more tools through its own `AGENT.md`.**
+  `write_file`, `edit_file` and `append_file` refuse a change that adds a tool or an
+  MCP server, removes one of these lists or breaks the header, under every name the
+  file can have. Text, other fields and shorter lists can still be saved, and the Web
+  UI and imports are not affected. An agent that may use `exec`, or an MCP server that
+  writes files, can still change the file.
+
 ## [0.1.66] - 2026-12-23
 
 ### Added

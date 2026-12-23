@@ -165,16 +165,23 @@ func NewAgentInstance(
 			toolsRegistry.Register(tools.NewReadFileBytesTool(workspace, readRestrict, maxReadFileSize, allowReadPaths))
 		}
 	}
+	// Every tool that saves a file the model chooses gets the guard.
+	writeGuard := newFileWriteGuard(cfg, workspace)
 	if cfg.Tools.IsToolEnabled("edit_file") {
-		toolsRegistry.Register(tools.NewEditFileTool(workspace, restrict, allowWritePaths))
+		editTool := tools.NewEditFileTool(workspace, restrict, allowWritePaths)
+		editTool.SetWriteGuard(writeGuard)
+		toolsRegistry.Register(editTool)
 	}
 	if cfg.Tools.IsToolEnabled("append_file") {
-		toolsRegistry.Register(tools.NewAppendFileTool(workspace, restrict, allowWritePaths))
+		appendTool := tools.NewAppendFileTool(workspace, restrict, allowWritePaths)
+		appendTool.SetWriteGuard(writeGuard)
+		toolsRegistry.Register(appendTool)
 	}
 	// Build write_file's copy from the registered editors so it steers the agent
 	// to edit_file/append_file only when those tools are actually available.
 	if cfg.Tools.IsToolEnabled("write_file") {
 		writeTool := tools.NewWriteFileTool(workspace, restrict, allowWritePaths)
+		writeTool.SetWriteGuard(writeGuard)
 		var altTools []string
 		if toolsRegistry.HasRegistered("append_file") {
 			altTools = append(altTools, "append_file")

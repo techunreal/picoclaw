@@ -1,0 +1,87 @@
+package agent
+
+import (
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/tools"
+)
+
+// newFileWriteGuard keeps the file tools from giving an agent more permissions.
+// The lists in AGENT.md decide which tools and MCP servers an agent gets at the
+// next start, so an agent that may edit files could otherwise add exec to itself.
+//
+// All known agents are covered: without the workspace restriction, or with
+// allow_write_paths, an agent also reaches the files of the others. An agent that
+// may use exec, or an MCP server that writes files, can still change them.
+func newFileWriteGuard(cfg *config.Config, workspace string) tools.WriteGuard {
+	workspaces := []string{workspace, resolveAgentWorkspace(nil, &cfg.Agents.Defaults)}
+	for i := range cfg.Agents.List {
+		workspaces = append(workspaces, resolveAgentWorkspace(&cfg.Agents.List[i], &cfg.Agents.Defaults))
+	}
+	workspaces = uniquePaths(workspaces)
+
+	return func(path string, data []byte) error {
+		for _, workspace := range workspaces {
+			if tools.IsSameFile(path, filepath.Join(workspace, string(AgentDefinitionSourceAgent))) {
+				return checkAgentFileChange(workspace, string(data))
+			}
+		}
+		return nil
+	}
+}
+
+// checkAgentFileChange compares the permissions of a new AGENT.md with the current
+// ones by the rules of the runtime. A workspace without AGENT.md has no limits,
+// also when it has an AGENTS.md, so nothing written there can lift any.
+func checkAgentFileChange(workspace, content string) error {
+	before := loadAgentDefinition(workspace)
+	prompt := parseAgentPromptDefinition(filepath.Join(workspace, string(AgentDefinitionSourceAgent)), content)
+	after := AgentContextDefinition{Source: AgentDefinitionSourceAgent, Agent: &prompt}
+
+	// The runtime gives an agent with a broken header no tools at all, and this
+	// check would then keep the agent from putting its tools back.
+	if frontmatterParseFailed(after) && !frontmatterParseFailed(before) {
+		return fmt.Errorf("AGENT.md was not saved: the part between the --- lines would no longer be valid YAML (%s). "+
+			"Fix it and try again. If it has to change in another way, ask the user to edit it in the Web UI",
+			prompt.FrontmatterErr)
+	}
+
+	var gained []string
+	if list := gainedPermissions(resolveAgentToolAllowlist(before), resolveAgentToolAllowlist(after)); list != "" {
+		gained = append(gained, "tools: "+list)
+	}
+	mcpServers := func(definition AgentContextDefinition) []string {
+		if servers := resolveAgentMCPServerAllowlist(definition); servers != nil {
+			return append([]string{}, sortedKeys(servers)...)
+		}
+		return nil
+	}
+	if list := gainedPermissions(mcpServers(before), mcpServers(after)); list != "" {
+		gained = append(gained, "mcpServers: "+list)
+	}
+	if len(gained) == 0 {
+		return nil
+	}
+	return fmt.Errorf("AGENT.md was not saved: it would give the agent more permissions (%s). "+
+		"File tools cannot do that. Keep the tools and mcpServers lists as they are and save your other changes. "+
+		"If the agent needs more, ask the user to change it in the Web UI; do not try another way",
+		strings.Join(gained, "; "))
+}
+
+// gainedPermissions names what after allows and before does not. A nil list means
+// no limit.
+func gainedPermissions(before, after []string) string {
+	switch {
+	case before == nil:
+		return ""
+	case after == nil:
+		return "the list is missing, which allows everything"
+	}
+	return strings.Join(slices.DeleteFunc(slices.Clone(after), func(name string) bool {
+		return slices.Contains(before, name)
+	}), ", ")
+}
