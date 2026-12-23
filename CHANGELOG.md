@@ -24,6 +24,9 @@ with the first batch that was built locally before tagging.
 - Two evolution tests failed now and then because they removed their folder while a
   skill profile was still being written. They now wait for it.
 
+- **A failed Web UI test fails CI again.** The step that writes the test log lost
+  `pipefail`, so it stayed green when a test failed.
+
 ### Security
 - The `exec` guard follows a symbolic link in the workspace also when the file
   behind it does not exist yet. Before, a command could create new files outside the

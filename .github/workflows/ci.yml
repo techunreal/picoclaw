@@ -83,8 +83,11 @@ jobs:
     name: Web UI and encoding
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # These defaults replace the ones of the workflow, they are not merged. Without
+    # "shell: bash" there is no pipefail and "| tee" hides a failed test.
     defaults:
       run:
+        shell: bash
         working-directory: web/frontend
     steps:
       - uses: actions/checkout@v7
