@@ -91,9 +91,9 @@ func (h *Handler) registerAgentImportRoutes(mux *http.ServeMux) {
 }
 
 func (h *Handler) handleInspectAgentProfile(w http.ResponseWriter, r *http.Request) {
-	files, err := readProfileUpload(r)
+	files, err := readProfileUpload(w, r)
 	if err != nil {
-		writeAgentsAPIError(w, http.StatusBadRequest, "invalid_profile", err.Error())
+		writeAgentsAPIError(w, uploadErrorStatus(err), "invalid_profile", err.Error())
 		return
 	}
 	preview, err := buildProfilePreview(files)
@@ -105,12 +105,9 @@ func (h *Handler) handleInspectAgentProfile(w http.ResponseWriter, r *http.Reque
 }
 
 func (h *Handler) handleImportAgentProfile(w http.ResponseWriter, r *http.Request) {
-	h.configMu.Lock()
-	defer h.configMu.Unlock()
-
-	files, err := readProfileUpload(r)
+	files, err := readProfileUpload(w, r)
 	if err != nil {
-		writeAgentsAPIError(w, http.StatusBadRequest, "invalid_profile", err.Error())
+		writeAgentsAPIError(w, uploadErrorStatus(err), "invalid_profile", err.Error())
 		return
 	}
 	preview, err := buildProfilePreview(files)
@@ -150,6 +147,9 @@ func (h *Handler) handleImportAgentProfile(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	// Lock only now: a slow upload must not hold up every other settings change.
+	h.configMu.Lock()
+	defer h.configMu.Unlock()
 	cfg, err := config.LoadConfig(h.configPath)
 	if err != nil {
 		writeAgentsAPIError(w, http.StatusInternalServerError, "config_load_failed", err.Error())
@@ -386,7 +386,24 @@ func backupProfileTarget(agentID, workspace, target string) error {
 	return writeFileAtomic(filepath.Join(dir, target), current, 0o644)
 }
 
-func readProfileUpload(r *http.Request) (map[string][]byte, error) {
+// uploadTooLargeError is a size limit of our own; http.MaxBytesError is the limit
+// of the whole request.
+type uploadTooLargeError string
+
+func (e uploadTooLargeError) Error() string { return string(e) }
+
+func uploadErrorStatus(err error) int {
+	var own uploadTooLargeError
+	var body *http.MaxBytesError
+	if errors.As(err, &own) || errors.As(err, &body) {
+		return http.StatusRequestEntityTooLarge
+	}
+	return http.StatusBadRequest
+}
+
+func readProfileUpload(w http.ResponseWriter, r *http.Request) (map[string][]byte, error) {
+	// ParseMultipartForm only limits the memory; the rest goes to temporary files.
+	r.Body = http.MaxBytesReader(w, r.Body, maxProfileZipBytes+5<<20)
 	if err := r.ParseMultipartForm(maxProfileZipBytes + 5<<20); err != nil {
 		return nil, fmt.Errorf("expected a folder or ZIP upload up to 20 MB: %w", err)
 	}
@@ -431,11 +448,11 @@ func readProfileUpload(r *http.Request) (map[string][]byte, error) {
 			return nil, err
 		}
 		if len(data) > maxProfileFileBytes {
-			return nil, fmt.Errorf("%s is larger than 5 MB", clean)
+			return nil, uploadTooLargeError(clean + " is larger than 5 MB")
 		}
 		total += int64(len(data))
 		if total > maxProfileTotalBytes {
-			return nil, errors.New("profile exceeds the 20 MB limit")
+			return nil, uploadTooLargeError("profile exceeds the 20 MB limit")
 		}
 		files[clean] = data
 	}
@@ -453,7 +470,7 @@ func readProfileZip(header *multipart.FileHeader) (map[string][]byte, error) {
 		return nil, err
 	}
 	if len(data) > maxProfileZipBytes {
-		return nil, errors.New("ZIP is larger than 20 MB")
+		return nil, uploadTooLargeError("ZIP is larger than 20 MB")
 	}
 	reader, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
@@ -485,11 +502,11 @@ func readProfileZip(header *multipart.FileHeader) (map[string][]byte, error) {
 			return nil, err
 		}
 		if len(content) > maxProfileFileBytes {
-			return nil, fmt.Errorf("%s is larger than 5 MB", clean)
+			return nil, uploadTooLargeError(clean + " is larger than 5 MB")
 		}
 		total += int64(len(content))
 		if total > maxProfileTotalBytes {
-			return nil, errors.New("ZIP exceeds the 20 MB extracted limit")
+			return nil, uploadTooLargeError("ZIP exceeds the 20 MB extracted limit")
 		}
 		files[clean] = content
 	}

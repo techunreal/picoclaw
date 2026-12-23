@@ -122,7 +122,7 @@ func (u *agentBundleUpload) Close() {
 func readAgentBundleUpload(w http.ResponseWriter, r *http.Request) (*agentBundleUpload, error) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxAgentBundleZipBytes+10<<20)
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
-		return nil, bundleErrorf(http.StatusBadRequest, "invalid_bundle", "Expected a ZIP upload: %v", err)
+		return nil, bundleErrorf(uploadErrorStatus(err), "invalid_bundle", "Expected a ZIP upload: %v", err)
 	}
 	if r.MultipartForm != nil {
 		defer r.MultipartForm.RemoveAll()

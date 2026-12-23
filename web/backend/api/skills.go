@@ -881,9 +881,10 @@ func (h *Handler) handleImportSkill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, maxImportedSkillSize+1<<20)
 	err = r.ParseMultipartForm(2 << 20)
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Invalid multipart form: %v", err), http.StatusBadRequest)
+		http.Error(w, fmt.Sprintf("Invalid multipart form: %v", err), uploadErrorStatus(err))
 		return
 	}
 
@@ -900,7 +901,7 @@ func (h *Handler) handleImportSkill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(content) > maxImportedSkillSize {
-		http.Error(w, "file exceeds 1MB limit", http.StatusBadRequest)
+		http.Error(w, "file exceeds 1MB limit", http.StatusRequestEntityTooLarge)
 		return
 	}
 	workspaceSkillWriteMu.Lock()

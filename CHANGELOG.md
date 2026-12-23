@@ -52,6 +52,8 @@ with the first batch that was built locally before tagging.
 - Skill archives that ClawHub points to are only downloaded over HTTPS from
   `github.com` or `codeload.github.com`, redirects included, and without the ClawHub
   token.
+- Profile, skill and bundle uploads stop at their size limit and answer with 413. A
+  slow profile upload no longer blocks other settings changes.
 - The `exec` guard follows a symbolic link in the workspace also when the file
   behind it does not exist yet. Before, a command could create new files outside the
   workspace through such a link.
