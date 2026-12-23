@@ -1542,7 +1542,7 @@
       "tool_feedback_max_args_length": "Tool Args Preview Length",
       "tool_feedback_max_args_length_hint": "Maximum number of characters shown in each tool argument preview. Set to 0 to use the default.",
       "exec_enabled": "Allow Commands",
-      "exec_enabled_hint": "Enable or disable command execution for the app. When disabled, no command requests will run.",
+      "exec_enabled_hint": "Enable or disable command execution for the app. When disabled, no command requests will run. Commands are checked for paths outside the workspace, but this is not full protection: a script or program that an agent starts can still read and change other files.",
       "allow_remote": "Allow Remote Commands",
       "allow_remote_hint": "When enabled, external chat channels (Telegram, Discord, Slack, WhatsApp) can also run commands. When disabled, command execution is limited to the local Web UI, CLI, and internal channels.",
       "enable_deny_patterns": "Enable Blacklist",

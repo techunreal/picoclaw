@@ -8,6 +8,10 @@ with the first batch that was built locally before tagging.
 
 ## [0.1.66.1] - 2026-12-23
 
+### Changed
+- The "Allow Commands" setting says that the check of commands is not full protection.
+  A script or program that an agent starts can still reach other files.
+
 ### Fixed
 - **The preview of an agent bundle knows the main agent when `agents.list` does not name
   it.** It said "no such agent here" although the gateway always creates main. Now the
