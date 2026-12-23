@@ -33,11 +33,14 @@ import {
   AgentWorkspaceField,
 } from "@/components/agent/agents/agent-form-fields"
 import {
+  COMMAND_AGENT_TOOLS,
   LOCKED_AGENT_SKILL,
   defaultImportToolSelection,
   defaultSkillSelection,
   selectedRiskyTools,
+  toolChanges,
 } from "@/components/agent/agents/agent-form-utils"
+import { toggleItem } from "@/components/agent/agents/bundle-import-utils"
 import { suggestAgentWorkspace } from "@/components/agent/agents/use-agents-page"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -121,14 +124,40 @@ export function ProfileImportDialog({
       ),
     [toolsQuery.data],
   )
-  const [selectedTools, setSelectedTools] = useState<string[] | undefined>(
+  const [editedTools, setEditedTools] = useState<string[] | undefined>(
     undefined,
   )
-  const [toolsTouched, setToolsTouched] = useState(false)
+  const [toolsConfirmed, setToolsConfirmed] = useState(false)
+  const existingAgent = agents.find((agent) => agent.id === form.id.trim())
+  // An agent that already exists keeps its tools unless they are changed here.
+  const selectedTools = useMemo(() => {
+    if (editedTools) return editedTools
+    const enabled = enabledTools.map((tool) => tool.name)
+    if (existingAgent) {
+      return existingAgent.all_tools ? enabled : (existingAgent.tools ?? [])
+    }
+    return defaultImportToolSelection(
+      preview?.tools,
+      preview?.tools_declared ?? false,
+      enabled,
+    )
+  }, [editedTools, enabledTools, existingAgent, preview])
+  const changes =
+    existingAgent && editedTools
+      ? toolChanges(existingAgent, editedTools)
+      : undefined
+  const needsToolsConfirmation = Boolean(changes?.changed) && !toolsConfirmed
+  const setTools = (next: string[] | undefined) => {
+    setEditedTools(next)
+    setToolsConfirmed(false)
+  }
   const selectedSkills = form.skills ?? []
   const riskySelectedTools = useMemo(
-    () => selectedRiskyTools(selectedTools ?? []),
+    () => selectedRiskyTools(selectedTools),
     [selectedTools],
+  )
+  const profileCommandTools = (preview?.tools ?? []).filter((name) =>
+    COMMAND_AGENT_TOOLS.includes(name),
   )
   const selectedSkillBytes = selectedSkills.reduce((sum, name) => {
     // The self-management skill is catalog-only for agents with their own
@@ -166,17 +195,6 @@ export function ProfileImportDialog({
     setSkillsDefaultsApplied(true)
   }, [open, skillsDefaultsApplied, skillsQuery.isLoading, skills, form.skills])
 
-  useEffect(() => {
-    if (!preview || selectedTools !== undefined || toolsQuery.isLoading) return
-    setSelectedTools(
-      defaultImportToolSelection(
-        preview.tools,
-        preview.tools_declared,
-        enabledTools.map((tool) => tool.name),
-      ),
-    )
-  }, [preview, selectedTools, toolsQuery.isLoading, enabledTools])
-
   const reset = () => {
     setUpload(null)
     setSourceLabel("")
@@ -188,8 +206,7 @@ export function ProfileImportDialog({
     setWorkspaceTouched(false)
     setOverwrite(false)
     setSkillsDefaultsApplied(false)
-    setSelectedTools(undefined)
-    setToolsTouched(false)
+    setTools(undefined)
     setPendingAvatar(null)
     setLoadedExistingID(null)
   }
@@ -199,13 +216,12 @@ export function ProfileImportDialog({
     onOpenChange(next)
   }
 
-  const existingAgent = agents.find((agent) => agent.id === form.id.trim())
-
   const applyID = (nextID: string) => {
     const trimmed = nextID.trim()
     const existing = agents.find((agent) => agent.id === trimmed)
     if (existing) {
       if (loadedExistingID !== trimmed) {
+        setTools(undefined)
         setForm({ ...toAgentConfig(existing), id: trimmed })
         setLoadedExistingID(trimmed)
         setWorkspaceTouched(false)
@@ -215,6 +231,7 @@ export function ProfileImportDialog({
       return
     }
     if (loadedExistingID !== null) {
+      setTools(undefined)
       setLoadedExistingID(null)
       setWorkspaceTouched(false)
       setSkillsDefaultsApplied(false)
@@ -241,8 +258,7 @@ export function ProfileImportDialog({
     setPreview(null)
     setError(null)
     setPendingAvatar(null)
-    setSelectedTools(undefined)
-    setToolsTouched(false)
+    setTools(undefined)
     setPreviewing(true)
     try {
       const result = await inspectAgentProfile(next)
@@ -306,11 +322,6 @@ export function ProfileImportDialog({
     setImporting(true)
     setError(null)
     try {
-      const toolsToSubmit = existingAgent
-        ? toolsTouched
-          ? selectedTools
-          : undefined
-        : selectedTools
       const result = await importAgentProfile(upload, {
         agent: {
           ...form,
@@ -320,7 +331,8 @@ export function ProfileImportDialog({
           skills: form.skills,
         },
         overwrite,
-        tools: toolsToSubmit,
+        tools: existingAgent ? editedTools : selectedTools,
+        confirmTools: toolsConfirmed,
       })
       if (pendingAvatar) {
         try {
@@ -600,7 +612,19 @@ export function ProfileImportDialog({
                   <p className="text-muted-foreground text-xs">
                     {t("agents.toolsHint")}
                   </p>
-                  {preview.tools_declared ? (
+                  {existingAgent ? (
+                    existingAgent.all_tools ? (
+                      <p className="rounded-md border border-amber-500/40 bg-amber-500/5 p-2 text-xs">
+                        {t("agents.toolsExistingAll")}
+                      </p>
+                    ) : (
+                      <p className="text-muted-foreground text-xs">
+                        {t("agents.toolsExistingKept", {
+                          tools: existingAgent.tools?.join(", ") || "—",
+                        })}
+                      </p>
+                    )
+                  ) : preview.tools_declared ? (
                     <p className="text-muted-foreground text-xs">
                       {t("agents.toolsFromProfile", {
                         count: preview.tools?.length ?? 0,
@@ -625,19 +649,16 @@ export function ProfileImportDialog({
                           <input
                             type="checkbox"
                             className="mt-1 size-4 accent-violet-500"
-                            checked={
-                              selectedTools?.includes(tool.name) ?? false
+                            checked={selectedTools.includes(tool.name)}
+                            onChange={(event) =>
+                              setTools(
+                                toggleItem(
+                                  selectedTools,
+                                  tool.name,
+                                  event.target.checked,
+                                ),
+                              )
                             }
-                            onChange={(event) => {
-                              const checked = event.target.checked
-                              setToolsTouched(true)
-                              setSelectedTools((current) => {
-                                const list = current ?? []
-                                return checked
-                                  ? Array.from(new Set([...list, tool.name]))
-                                  : list.filter((name) => name !== tool.name)
-                              })
-                            }}
                           />
                           <span>
                             <span className="font-medium">{tool.name}</span>
@@ -648,6 +669,69 @@ export function ProfileImportDialog({
                           </span>
                         </label>
                       ))}
+                    </div>
+                  )}
+                  {!existingAgent && profileCommandTools.length > 0 && (
+                    <p
+                      role="alert"
+                      className="rounded-md border border-amber-500/40 bg-amber-500/5 p-2 text-xs"
+                    >
+                      {t("agents.toolsProfileCommands", {
+                        tools: profileCommandTools.join(", "),
+                      })}
+                    </p>
+                  )}
+                  {existingAgent && changes?.changed && (
+                    <div
+                      role="alert"
+                      className="flex flex-col gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/5 p-2 text-xs"
+                    >
+                      <p className="font-medium">
+                        {t("agents.toolsChangeTitle")}
+                      </p>
+                      {existingAgent.all_tools && (
+                        <p>
+                          {t("agents.toolsChangeLimit", {
+                            tools: selectedTools.join(", ") || "—",
+                          })}
+                        </p>
+                      )}
+                      {changes.added.length > 0 && (
+                        <p>
+                          {t("agents.toolsChangeAdded", {
+                            tools: changes.added.join(", "),
+                          })}
+                        </p>
+                      )}
+                      {changes.removed.length > 0 && (
+                        <p>
+                          {t("agents.toolsChangeRemoved", {
+                            tools: changes.removed.join(", "),
+                          })}
+                        </p>
+                      )}
+                      <label className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          className="accent-primary size-4"
+                          checked={toolsConfirmed}
+                          onChange={(event) =>
+                            setToolsConfirmed(event.target.checked)
+                          }
+                          disabled={importing}
+                        />
+                        {t("agents.toolsChangeConfirm")}
+                      </label>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="self-start"
+                        onClick={() => setTools(undefined)}
+                        disabled={importing}
+                      >
+                        {t("agents.toolsChangeUndo")}
+                      </Button>
                     </div>
                   )}
                   {riskySelectedTools.length > 0 && (
@@ -714,7 +798,13 @@ export function ProfileImportDialog({
           <Button
             type="button"
             onClick={() => void handleImport()}
-            disabled={!preview || importing || previewing || !form.id.trim()}
+            disabled={
+              !preview ||
+              importing ||
+              previewing ||
+              !form.id.trim() ||
+              needsToolsConfirmation
+            }
             className="gap-1.5"
           >
             <IconUpload className="size-4" />

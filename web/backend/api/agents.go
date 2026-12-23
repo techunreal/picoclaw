@@ -53,8 +53,11 @@ type agentView struct {
 	EffectiveModel     string                   `json:"effective_model,omitempty"`
 	ModelSource        string                   `json:"model_source,omitempty"`
 	Skills             []string                 `json:"skills,omitempty"`
-	Subagents          *config.SubagentsConfig  `json:"subagents,omitempty"`
-	Avatar             *agentAvatarView         `json:"avatar,omitempty"`
+	// AllTools means that AGENT.md does not limit the tools; Tools is the limit.
+	AllTools  bool                    `json:"all_tools"`
+	Tools     []string                `json:"tools,omitempty"`
+	Subagents *config.SubagentsConfig `json:"subagents,omitempty"`
+	Avatar    *agentAvatarView        `json:"avatar,omitempty"`
 }
 
 type agentAvatarView struct {
@@ -583,6 +586,7 @@ func buildAgentsResponse(cfg *config.Config) agentsResponse {
 	for _, agentCfg := range list {
 		workspace, source := effectiveAgentWorkspace(cfg, agentCfg)
 		modelName, modelSource := effectiveAgentModel(cfg, agentCfg)
+		allowedTools, limited := agent.AgentDefinitionTools(workspace)
 		view := agentView{
 			ID:                 agentCfg.ID,
 			Name:               agentCfg.Name,
@@ -594,6 +598,8 @@ func buildAgentsResponse(cfg *config.Config) agentsResponse {
 			EffectiveModel:     modelName,
 			ModelSource:        modelSource,
 			Skills:             agentCfg.Skills,
+			AllTools:           !limited,
+			Tools:              allowedTools,
 			Subagents:          agentCfg.Subagents,
 			Avatar:             resolveAgentAvatarView(agentCfg, workspace),
 		}

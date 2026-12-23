@@ -48,6 +48,9 @@ export interface AgentView extends AgentConfig {
   workspace_source: "config" | "default" | "derived" | string
   effective_model?: string
   model_source?: "global" | "override" | "frontmatter" | string
+  /** AGENT.md does not limit the tools: every enabled tool is allowed. */
+  all_tools?: boolean
+  tools?: string[]
 }
 
 export interface SetAgentModelResponse {
@@ -423,6 +426,7 @@ export function importAgentProfile(
     agent: AgentConfig
     overwrite?: boolean
     tools?: string[]
+    confirmTools?: boolean
   },
 ): Promise<ProfileImportResult> {
   const body = buildProfileFormData(upload)
@@ -430,6 +434,7 @@ export function importAgentProfile(
   body.append("overwrite", values.overwrite ? "true" : "false")
   if (values.tools !== undefined) {
     body.append("tools", JSON.stringify(values.tools))
+    body.append("confirm_tools", values.confirmTools ? "true" : "false")
   }
   return request<ProfileImportResult>("/api/agents/import", {
     method: "POST",

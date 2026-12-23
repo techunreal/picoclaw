@@ -13,6 +13,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -20,6 +21,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/sipeed/picoclaw/pkg/agent"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/routing"
 )
@@ -156,6 +158,8 @@ func (h *Handler) handleImportAgentProfile(w http.ResponseWriter, r *http.Reques
 
 	candidates := append([]config.AgentConfig(nil), cfg.Agents.List...)
 	isNew := true
+	var currentTools []string
+	limited := true
 	for i := range candidates {
 		if routing.NormalizeAgentID(strings.TrimSpace(candidates[i].ID)) !=
 			routing.NormalizeAgentID(agentID) {
@@ -163,6 +167,8 @@ func (h *Handler) handleImportAgentProfile(w http.ResponseWriter, r *http.Reques
 		}
 		isNew = false
 		existing := candidates[i]
+		currentWorkspace, _ := effectiveAgentWorkspace(cfg, existing)
+		currentTools, limited = agent.AgentDefinitionTools(currentWorkspace)
 		existing.ID = agentID
 		if name != "" {
 			existing.Name = name
@@ -219,17 +225,37 @@ func (h *Handler) handleImportAgentProfile(w http.ResponseWriter, r *http.Reques
 	// only; the UI can send an explicit selection.
 	if isNew {
 		target.Skills = withLockedAgentSkill(normalizeStringList(target.Skills, maxAgentSkills))
-		// A new profile inherits its declared tool list. Without a declaration,
-		// fall back to the safe baseline instead of every globally enabled tool.
+		// A new profile inherits its declared tool list, but shell commands only
+		// when the user picked them. Without a declaration, fall back to the safe
+		// baseline instead of every globally enabled tool.
 		if !toolsProvided {
 			if preview.ToolsDeclared {
-				tools = append([]string(nil), preview.Tools...)
+				tools = slices.DeleteFunc(slices.Clone(preview.Tools), func(name string) bool {
+					return slices.Contains(commandTools, name)
+				})
 			} else {
-				tools = append([]string(nil), defaultProfileTools...)
+				tools = slices.Clone(defaultProfileTools)
 			}
-			toolsProvided = true
+		}
+	} else if !toolsProvided {
+		// The profile may ask for other tools; the agent keeps the ones it has.
+		tools = currentTools
+	} else if !strings.EqualFold(strings.TrimSpace(r.FormValue("confirm_tools")), "true") {
+		added, removed := listDifference(tools, currentTools), listDifference(currentTools, tools)
+		if !limited || len(added) > 0 || len(removed) > 0 {
+			writeJSON(w, http.StatusConflict, map[string]any{
+				"code":             "tools_change",
+				"error":            "the import would change the tools of this agent",
+				"agent":            agentID,
+				"added":            added,
+				"removed":          removed,
+				"all_tools_before": !limited,
+			})
+			return
 		}
 	}
+	// Without a limit the field has to be missing, also when the profile has one.
+	limitTools := isNew || toolsProvided || limited
 
 	// Write the resolved metadata into AGENT.md frontmatter so the runtime and
 	// the agent list agree, even when the source profile had no frontmatter.
@@ -241,7 +267,7 @@ func (h *Handler) handleImportAgentProfile(w http.ResponseWriter, r *http.Reques
 			preview.Identity.Emoji,
 			target.Skills,
 			tools,
-			toolsProvided,
+			limitTools,
 		)
 	}
 
@@ -298,6 +324,18 @@ func (h *Handler) handleImportAgentProfile(w http.ResponseWriter, r *http.Reques
 		"workspace":        workspace,
 		"written":          written,
 	})
+}
+
+// listDifference returns the sorted items of a that are not in b.
+func listDifference(a, b []string) []string {
+	out := []string{}
+	for _, item := range a {
+		if !slices.Contains(b, item) {
+			out = append(out, item)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 func mergeProfileAvatar(existing *config.AgentAvatar, emoji string) *config.AgentAvatar {
@@ -856,8 +894,9 @@ func splitProfileFrontmatter(content string) (string, string) {
 
 // ensureAgentFrontmatter merges resolved metadata into the AGENT.md
 // frontmatter, preserving unknown keys and the body. It never produces a file
-// with two frontmatter blocks.
-func ensureAgentFrontmatter(data []byte, name, description, emoji string, skills, tools []string, toolsProvided bool) []byte {
+// with two frontmatter blocks. Without limitTools the tools field is removed, which
+// means every enabled tool.
+func ensureAgentFrontmatter(data []byte, name, description, emoji string, skills, tools []string, limitTools bool) []byte {
 	frontmatter, body := splitProfileFrontmatter(string(data))
 	fields := make(map[string]any)
 	if strings.TrimSpace(frontmatter) != "" {
@@ -877,8 +916,10 @@ func ensureAgentFrontmatter(data []byte, name, description, emoji string, skills
 	if len(skills) > 0 {
 		fields["skills"] = append([]string(nil), skills...)
 	}
-	if toolsProvided {
-		fields["tools"] = append([]string(nil), tools...)
+	if limitTools {
+		fields["tools"] = append([]string{}, tools...)
+	} else {
+		delete(fields, "tools")
 	}
 	encoded, err := yaml.Marshal(fields)
 	if err != nil {
@@ -893,8 +934,7 @@ func ensureAgentFrontmatter(data []byte, name, description, emoji string, skills
 }
 
 // parseProfileToolsForm reads the optional tools form field. An absent field
-// means "keep the current frontmatter" (inherit all tools); an explicit empty
-// array means "no tools".
+// means "no choice was made"; an explicit empty array means "no tools".
 func parseProfileToolsForm(raw string) (bool, []string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {

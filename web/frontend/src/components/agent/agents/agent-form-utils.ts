@@ -16,6 +16,9 @@ export const SAFE_AGENT_TOOL_BASELINE = [
   "message",
 ]
 
+/** Tools that can run shell commands. A cron job may hold a command as well. */
+export const COMMAND_AGENT_TOOLS = ["cron", "exec"]
+
 export const RISKY_AGENT_TOOLS = [
   "exec",
   "browser",
@@ -37,10 +40,25 @@ export function defaultImportToolSelection(
 
   if (declaredFlag) {
     // An explicit list wins, including an explicit empty list ("no tools").
-    return pick(declared ?? [])
+    // Shell commands stay off until the user ticks them.
+    return pick(declared ?? []).filter(
+      (name) => !COMMAND_AGENT_TOOLS.includes(name.toLowerCase()),
+    )
   }
   const baseline = pick(SAFE_AGENT_TOOL_BASELINE)
   return baseline.length > 0 ? baseline : enabled
+}
+
+/** Tools an import adds to and removes from an agent that already exists. */
+export function toolChanges(
+  current: { all_tools?: boolean; tools?: string[] },
+  selected: string[],
+): { changed: boolean; added: string[]; removed: string[] } {
+  if (current.all_tools) return { changed: true, added: [], removed: [] }
+  const before = current.tools ?? []
+  const added = selected.filter((name) => !before.includes(name)).sort()
+  const removed = before.filter((name) => !selected.includes(name)).sort()
+  return { changed: added.length + removed.length > 0, added, removed }
 }
 
 export function selectedRiskyTools(selected: string[]): string[] {

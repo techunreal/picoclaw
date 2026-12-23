@@ -40,6 +40,10 @@ with the first batch that was built locally before tagging.
   imported profile.
 - The settings of a bundle are checked like those of every other agent. Models and
   target agents that do not exist here are left out.
+- Importing a profile over an existing agent keeps the tools of that agent. Before,
+  a profile without a list gave a restricted agent every tool. A change is shown as
+  added and removed tools and has to be confirmed, in the dialog and on the server.
+- A new agent from a profile gets `exec` and `cron` only when you tick them.
 - A bundle can no longer replace the locked `picoclaw-agent` skill.
 - The `exec` guard follows a symbolic link in the workspace also when the file
   behind it does not exist yet. Before, a command could create new files outside the
