@@ -8,6 +8,12 @@ with the first batch that was built locally before tagging.
 
 ## [0.1.66.1] - 2026-12-23
 
+### Fixed
+- **The preview of an agent bundle knows the main agent when `agents.list` does not name
+  it.** It said "no such agent here" although the gateway always creates main. Now the
+  warning is shown and main can be ticked; it stays off until you do. Agents that may
+  hand work to such a main can also be saved on the Agents page.
+
 ### Security
 - **An agent can no longer give itself more tools through its own `AGENT.md`.**
   `write_file`, `edit_file` and `append_file` refuse a change that adds a tool or an

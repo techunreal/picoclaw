@@ -324,6 +324,51 @@ func TestImportAgentBundleTargetsAreShownAndMainIsOptIn(t *testing.T) {
 	}
 }
 
+// The runtime creates main also when the list of agents does not name it.
+func TestImportAgentBundleKnowsMainThatIsNotListed(t *testing.T) {
+	for name, list := range map[string][]config.AgentConfig{
+		"no agents": nil, "other agents": {{ID: "alpha", Name: "My Alpha", Default: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			configPath, _ := bundleTestEnv(t)
+			cfg, err := config.LoadConfig(configPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg.Agents.List = list
+			if err := config.SaveConfig(configPath, cfg); err != nil {
+				t.Fatal(err)
+			}
+			zipBytes := bundleZip(t, `{"id":"guest","name":"Guest","subagents":{"allow_agents":["main","ghost"]}}`,
+				map[string]string{"AGENT.md": "---\ntools: [delegate]\n---\n"})
+
+			preview := inspectBundle(t, agentsTestMux(t, configPath), zipBytes)
+			if len(preview.AllowAgents) != 2 {
+				t.Fatalf("targets = %+v", preview.AllowAgents)
+			}
+			main, ghost := preview.AllowAgents[0], preview.AllowAgents[1]
+			if !main.Exists || !main.Main || !main.RunsCommand || main.Name != "Pico" {
+				t.Errorf("main = %+v", main)
+			}
+			if ghost.Exists {
+				t.Errorf("ghost = %+v", ghost)
+			}
+			if len(preview.DefaultAllow) != 0 {
+				t.Errorf("default targets = %v", preview.DefaultAllow)
+			}
+
+			imported, _ := importGuest(t, configPath, zipBytes, nil)
+			if len(imported.Subagents.AllowAgents) != 0 {
+				t.Errorf("saved without a tick: %v", imported.Subagents.AllowAgents)
+			}
+			imported, _ = importGuest(t, configPath, zipBytes, map[string]any{"allow_agents": []string{"main"}})
+			if !slices.Equal(imported.Subagents.AllowAgents, []string{"main"}) {
+				t.Errorf("the user ticked main: %v", imported.Subagents.AllowAgents)
+			}
+		})
+	}
+}
+
 func TestImportAgentBundleNeedsConfirmation(t *testing.T) {
 	configPath, _ := bundleTestEnv(t)
 	home := filepath.Dir(configPath)

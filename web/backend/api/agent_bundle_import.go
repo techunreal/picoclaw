@@ -540,7 +540,7 @@ func planBundleTargets(cfg *config.Config, incoming config.AgentConfig, preview 
 		// Compare like the runtime does: "MAIN" and even "!" mean main there.
 		normalized := routing.NormalizeAgentID(id)
 		target.Main = normalized == routing.DefaultAgentID
-		for _, local := range cfg.Agents.List {
+		for _, local := range runtimeAgents(cfg) {
 			if routing.NormalizeAgentID(local.ID) != normalized {
 				continue
 			}
@@ -558,6 +558,17 @@ func planBundleTargets(cfg *config.Config, incoming config.AgentConfig, preview 
 			preview.DefaultAllowAgents = append(preview.DefaultAllowAgents, id)
 		}
 	}
+}
+
+// runtimeAgents lists the agents that the gateway creates. It adds main when the
+// config does not name it.
+func runtimeAgents(cfg *config.Config) []config.AgentConfig {
+	for _, listed := range cfg.Agents.List {
+		if routing.NormalizeAgentID(listed.ID) == routing.DefaultAgentID {
+			return cfg.Agents.List
+		}
+	}
+	return append(slices.Clone(cfg.Agents.List), config.AgentConfig{ID: routing.DefaultAgentID, Name: "Pico"})
 }
 
 // agentRunsCommands reports whether the agent of a workspace may use a tool that

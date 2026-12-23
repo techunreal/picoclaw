@@ -1118,7 +1118,8 @@ func validateAgentsConfig(
 			continue
 		}
 		for _, allowed := range agentCfg.Subagents.AllowAgents {
-			if allowed == "*" {
+			// Main always exists, also when the list does not name it.
+			if allowed == "*" || routing.NormalizeAgentID(allowed) == routing.DefaultAgentID {
 				continue
 			}
 			if _, ok := validIDs[routing.NormalizeAgentID(allowed)]; !ok {
