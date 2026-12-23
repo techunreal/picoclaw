@@ -17,3 +17,7 @@ func validatePathWithAllowPaths(
 func isAllowedPath(path string, patterns []*regexp.Regexp) bool {
 	return fstools.IsAllowedPath(path, patterns)
 }
+
+func resolveLinks(path string) (string, error) {
+	return fstools.ResolveLinks(path)
+}

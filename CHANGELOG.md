@@ -35,6 +35,12 @@ with the first batch that was built locally before tagging.
   owner becomes its owner.
 - The file tools no longer write to `cron/jobs.json`, where an agent could have added a
   command by hand. The `cron` tool, the Web UI and `picoclaw cron` keep working.
+- **`exec` follows links and `cd` when it checks a command.** Windows junctions, links
+  without a target, links named without a slash, paths with backslashes such as
+  `type out\secret.txt`, and `cd ..` led out of the workspace. The `cwd` parameter did
+  too. A link that cannot be resolved is refused. `cd repo; ...; cd ..` keeps working.
+- The file tools could read and write outside through a junction in an allowed folder,
+  such as the shared skills folder. Inside the workspace they already refused it.
 - When you import an agent bundle, every agent it wants to hand work to that can run
   shell commands starts unticked, like main and `"*"`.
 

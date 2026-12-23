@@ -69,27 +69,16 @@ func validatePathWithAllowPaths(
 			return "", fmt.Errorf("access denied: path is outside the workspace")
 		}
 
-		var resolved string
-		workspaceReal := absWorkspace
-		if resolved, err = filepath.EvalSymlinks(absWorkspace); err == nil {
-			workspaceReal = resolved
+		workspaceReal, err := ResolveLinks(absWorkspace)
+		if err != nil {
+			return "", fmt.Errorf("failed to resolve workspace path: %w", err)
 		}
-
-		if resolved, err = filepath.EvalSymlinks(absPath); err == nil {
-			if !isWithinWorkspace(resolved, workspaceReal) {
-				return "", fmt.Errorf("access denied: symlink resolves outside workspace")
-			}
-		} else if os.IsNotExist(err) {
-			var parentResolved string
-			if parentResolved, err = resolveExistingAncestor(filepath.Dir(absPath)); err == nil {
-				if !isWithinWorkspace(parentResolved, workspaceReal) {
-					return "", fmt.Errorf("access denied: symlink resolves outside workspace")
-				}
-			} else if !os.IsNotExist(err) {
-				return "", fmt.Errorf("failed to resolve path: %w", err)
-			}
-		} else {
+		resolved, err := ResolveLinks(absPath)
+		if err != nil {
 			return "", fmt.Errorf("failed to resolve path: %w", err)
+		}
+		if !isWithinWorkspace(resolved, workspaceReal) {
+			return "", fmt.Errorf("access denied: symlink resolves outside workspace")
 		}
 	}
 
@@ -109,7 +98,7 @@ func isAllowedPath(path string, patterns []*regexp.Regexp) bool {
 		return false
 	}
 
-	resolved, err := resolvePathAgainstExistingAncestor(cleaned)
+	resolved, err := ResolveLinks(cleaned)
 	if err != nil {
 		return false
 	}
@@ -214,7 +203,7 @@ func isWithinAllowedRoot(path, root string) bool {
 	candidate := filepath.Clean(path)
 	allowedVariants := []string{filepath.Clean(root)}
 
-	if resolvedRoot, err := resolvePathAgainstExistingAncestor(root); err == nil {
+	if resolvedRoot, err := ResolveLinks(root); err == nil {
 		allowedVariants = appendUniquePath(allowedVariants, filepath.Clean(resolvedRoot))
 	}
 
@@ -225,42 +214,6 @@ func isWithinAllowedRoot(path, root string) bool {
 	}
 
 	return false
-}
-
-func resolveExistingAncestor(path string) (string, error) {
-	for current := filepath.Clean(path); ; current = filepath.Dir(current) {
-		if resolved, err := filepath.EvalSymlinks(current); err == nil {
-			return resolved, nil
-		} else if !os.IsNotExist(err) {
-			return "", err
-		}
-		if filepath.Dir(current) == current {
-			return "", os.ErrNotExist
-		}
-	}
-}
-
-func resolvePathAgainstExistingAncestor(path string) (string, error) {
-	cleaned := filepath.Clean(path)
-	for current := cleaned; ; current = filepath.Dir(current) {
-		resolved, err := filepath.EvalSymlinks(current)
-		if err == nil {
-			suffix, relErr := filepath.Rel(current, cleaned)
-			if relErr != nil {
-				return "", relErr
-			}
-			if suffix == "." {
-				return filepath.Clean(resolved), nil
-			}
-			return filepath.Clean(filepath.Join(resolved, suffix)), nil
-		}
-		if !os.IsNotExist(err) {
-			return "", err
-		}
-		if filepath.Dir(current) == current {
-			return "", os.ErrNotExist
-		}
-	}
 }
 
 func isWithinWorkspace(candidate, workspace string) bool {

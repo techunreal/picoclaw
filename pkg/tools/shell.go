@@ -365,24 +365,14 @@ func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolRes
 	// Re-resolve symlinks immediately before execution to shrink the TOCTOU window
 	// between validation and cmd.Dir assignment.
 	if t.restrictToWorkspace && t.workingDir != "" && cwd != t.workingDir {
-		resolved, err := filepath.EvalSymlinks(cwd)
+		resolved, err := resolveLinks(cwd)
 		if err != nil {
 			return ErrorResult(fmt.Sprintf("Command blocked by safety guard (path resolution failed: %v)", err))
 		}
-		if isAllowedPath(resolved, t.allowedPathPatterns) {
-			cwd = resolved
-		} else {
-			absWorkspace, _ := filepath.Abs(t.workingDir)
-			wsResolved, _ := filepath.EvalSymlinks(absWorkspace)
-			if wsResolved == "" {
-				wsResolved = absWorkspace
-			}
-			rel, err := filepath.Rel(wsResolved, resolved)
-			if err != nil || !filepath.IsLocal(rel) {
-				return ErrorResult("Command blocked by safety guard (working directory escaped workspace)")
-			}
-			cwd = resolved
+		if !t.newCommandPaths(resolved).insideWorkspace(resolved) {
+			return ErrorResult("Command blocked by safety guard (working directory escaped workspace)")
 		}
+		cwd = resolved
 	}
 
 	if isBackground {
@@ -1209,7 +1199,10 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 		// Paths from the command are resolved below, so the working directory must
 		// be too. Otherwise a short Windows name (RUNNER~1) or a linked workspace
 		// makes its own files look like they are outside.
-		cwdPath = resolveExistingPath(cwdPath)
+		cwdPath, err = resolveLinks(cwdPath)
+		if err != nil {
+			return guardBadLink
+		}
 
 		// Web URL schemes whose path components (starting with //) should be exempt
 		// from workspace sandbox checks. file: is intentionally excluded so that
@@ -1289,7 +1282,10 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 			}
 
 			// Follow links, also when the last part of the path does not exist yet
-			p = resolveExistingPath(p)
+			p, err = resolveLinks(p)
+			if err != nil {
+				return guardBadLink
+			}
 
 			if safePaths[p] {
 				continue
@@ -1302,33 +1298,18 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 			if err != nil {
 				// Different Windows volumes, for example C:\Users vs D:\workspace.
 				// Rel cannot express that relationship; treat it as outside.
-				return "Command blocked by safety guard (path outside working dir)"
+				return guardOutside
 			}
 
 			if strings.HasPrefix(rel, "..") {
-				return "Command blocked by safety guard (path outside working dir)"
+				return guardOutside
 			}
 		}
+
+		return t.newCommandPaths(cwdPath).check(cmd)
 	}
 
 	return ""
-}
-
-// resolveExistingPath resolves links and short Windows names in the part of an
-// absolute path that exists and keeps the rest as it is.
-func resolveExistingPath(path string) string {
-	for current := path; ; current = filepath.Dir(current) {
-		if resolved, err := filepath.EvalSymlinks(current); err == nil {
-			rest, err := filepath.Rel(current, path)
-			if err != nil {
-				return path
-			}
-			return filepath.Join(resolved, rest)
-		}
-		if filepath.Dir(current) == current {
-			return path
-		}
-	}
 }
 
 func commandPathAbs(pathText, cwdPath string) (string, error) {
