@@ -324,6 +324,17 @@ export function disconnectChat() {
   })
 }
 
+// A browser can keep a page that was left in memory, together with its connections. The
+// server would then take the chat for open and send a reminder of an incognito chat to
+// a page that nobody sees.
+function closeConnectionsOfHiddenPage() {
+  shouldMaintainConnection = false
+  for (const connection of [...connections.values()]) {
+    closeConnection(connection)
+  }
+  connections.clear()
+}
+
 // setChatAgent targets the next Pico WebSocket connections at a specific agent.
 export function setChatAgent(agentId: string) {
   const next = agentId.trim()
@@ -855,7 +866,19 @@ export function initializeChatStore() {
     }
   }
 
-  unsubscribeGateway = store.sub(gatewayAtom, syncConnectionWithGateway)
+  const unsubscribe = store.sub(gatewayAtom, syncConnectionWithGateway)
+  const onPageShow = (event: PageTransitionEvent) => {
+    if (event.persisted) {
+      syncConnectionWithGateway(true)
+    }
+  }
+  globalThis.addEventListener?.("pagehide", closeConnectionsOfHiddenPage)
+  globalThis.addEventListener?.("pageshow", onPageShow)
+  unsubscribeGateway = () => {
+    unsubscribe()
+    globalThis.removeEventListener?.("pagehide", closeConnectionsOfHiddenPage)
+    globalThis.removeEventListener?.("pageshow", onPageShow)
+  }
 
   if (!readStoredSessionId()) {
     updateChatStore({ hasHydratedActiveSession: true })

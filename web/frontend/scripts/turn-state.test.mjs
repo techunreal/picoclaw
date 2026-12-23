@@ -59,6 +59,14 @@ let socket
 before(async () => {
   const storage = new Map()
   globalThis.window = globalThis
+  const page = new EventTarget()
+  for (const name of [
+    "addEventListener",
+    "removeEventListener",
+    "dispatchEvent",
+  ]) {
+    globalThis[name] = page[name].bind(page)
+  }
   globalThis.WebSocket = FakeWebSocket
   globalThis.location = new URL("http://localhost/")
   const localStorage = {
@@ -277,4 +285,19 @@ test("an accepted regenerate is not undone by a later error", () => {
   socket.turnState(false)
   socket.receive("error", { message: "late", request_id: request.id })
   assert.deepEqual(contents(), ["question", "new"])
+})
+
+test("a page that was left holds no chat open", async () => {
+  socket.open(false)
+  const count = sockets.length
+  dispatchEvent(new Event("pagehide"))
+  assert.equal(socket.readyState, FakeWebSocket.CLOSED)
+  socket.onclose?.()
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(sockets.length, count, "a hidden page must not reconnect")
+  assert.deepEqual(contents(), ["question", "answer"])
+
+  dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }))
+  assert.equal(sockets.length, count + 1, "the page connects when it is back")
+  assert.equal(sockets.at(-1).sessionId, socket.sessionId)
 })

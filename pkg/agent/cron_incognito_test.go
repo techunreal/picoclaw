@@ -121,9 +121,14 @@ func (c *incognitoCronTest) runJob(t *testing.T, want string) {
 
 func (c *incognitoCronTest) expectOnDisk(t *testing.T, when string, want ...string) {
 	t.Helper()
-	if got := filesContainingSecrets(t, c.home); strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Errorf("%s: the text is in %v, want %v", when, got, want)
+	// The service may be saving its file, which also exists as a copy for a moment.
+	var got []string
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if got = filesContainingSecrets(t, c.home); strings.Join(got, ",") == strings.Join(want, ",") {
+			return
+		}
 	}
+	t.Errorf("%s: the text is in %v, want %v", when, got, want)
 }
 
 func remind(kind string) map[string]any {
@@ -222,6 +227,9 @@ func TestReminderChatThatClosesDuringTheRun(t *testing.T) {
 	if got := <-c.results; got != cron.StatusChatClosed {
 		t.Errorf("result = %q", got)
 	}
+	waitUntil(t, "the service did not save the state", func() bool {
+		return c.onlyJob(t).State.LastStatus == cron.StatusChatClosed
+	})
 	c.expectOnDisk(t, "after the run", inTaskFile)
 }
 
