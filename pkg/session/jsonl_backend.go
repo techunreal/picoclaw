@@ -23,6 +23,38 @@ type JSONLBackend struct {
 	ephemeral   map[string]*ephemeralSession
 	// ephemeralClock orders accesses; wall time is too coarse on Windows.
 	ephemeralClock uint64
+
+	// forgotten holds deleted sessions. Work that is still ending must not write
+	// them again.
+	forgottenMu sync.RWMutex
+	forgotten   map[string]struct{}
+}
+
+// ForgettableSessionStore stops writing sessions that were deleted.
+type ForgettableSessionStore interface {
+	SetSessionForgotten(sessionKey string, forgotten bool)
+}
+
+// SetSessionForgotten drops all writes of a deleted session until it is lifted.
+func (b *JSONLBackend) SetSessionForgotten(sessionKey string, forgotten bool) {
+	sessionKey = strings.TrimSpace(sessionKey)
+	b.forgottenMu.Lock()
+	defer b.forgottenMu.Unlock()
+	if !forgotten {
+		delete(b.forgotten, sessionKey)
+		return
+	}
+	if b.forgotten == nil {
+		b.forgotten = make(map[string]struct{})
+	}
+	b.forgotten[sessionKey] = struct{}{}
+}
+
+func (b *JSONLBackend) isForgotten(sessionKey string) bool {
+	b.forgottenMu.RLock()
+	defer b.forgottenMu.RUnlock()
+	_, ok := b.forgotten[sessionKey]
+	return ok
 }
 
 // EphemeralSessionStore marks sessions that must stay in memory only.
@@ -101,7 +133,7 @@ func (b *JSONLBackend) EnsureSessionMetadata(sessionKey string, scope *SessionSc
 	if sessionKey == "" {
 		return
 	}
-	if b.ephemeralEnsureMetadata(sessionKey, scope, aliases) {
+	if b.ephemeralEnsureMetadata(sessionKey, scope, aliases) || b.isForgotten(sessionKey) {
 		return
 	}
 
@@ -182,7 +214,7 @@ func (b *JSONLBackend) SetSessionMemoryEnabled(sessionKey string, enabled *bool)
 		return nil
 	}
 	sessionKey = b.resolveSessionKey(sessionKey)
-	if b.ephemeralSetMemoryEnabled(sessionKey, enabled) {
+	if b.ephemeralSetMemoryEnabled(sessionKey, enabled) || b.isForgotten(sessionKey) {
 		return nil
 	}
 	return store.SetSessionMemoryEnabled(context.Background(), sessionKey, enabled)
@@ -190,7 +222,7 @@ func (b *JSONLBackend) SetSessionMemoryEnabled(sessionKey string, enabled *bool)
 
 func (b *JSONLBackend) AddMessage(sessionKey, role, content string) {
 	sessionKey = b.resolveSessionKey(sessionKey)
-	if b.ephemeralAddMessage(sessionKey, role, content) {
+	if b.ephemeralAddMessage(sessionKey, role, content) || b.isForgotten(sessionKey) {
 		return
 	}
 	if err := b.store.AddMessage(context.Background(), sessionKey, role, content); err != nil {
@@ -200,7 +232,7 @@ func (b *JSONLBackend) AddMessage(sessionKey, role, content string) {
 
 func (b *JSONLBackend) AddFullMessage(sessionKey string, msg providers.Message) {
 	sessionKey = b.resolveSessionKey(sessionKey)
-	if b.ephemeralAddFullMessage(sessionKey, msg) {
+	if b.ephemeralAddFullMessage(sessionKey, msg) || b.isForgotten(sessionKey) {
 		return
 	}
 	if err := b.store.AddFullMessage(context.Background(), sessionKey, msg); err != nil {
@@ -236,7 +268,7 @@ func (b *JSONLBackend) GetSummary(key string) string {
 
 func (b *JSONLBackend) SetSummary(key, summary string) {
 	key = b.resolveSessionKey(key)
-	if b.ephemeralSetSummary(key, summary) {
+	if b.ephemeralSetSummary(key, summary) || b.isForgotten(key) {
 		return
 	}
 	if err := b.store.SetSummary(context.Background(), key, summary); err != nil {
@@ -246,7 +278,7 @@ func (b *JSONLBackend) SetSummary(key, summary string) {
 
 func (b *JSONLBackend) SetHistory(key string, history []providers.Message) {
 	key = b.resolveSessionKey(key)
-	if b.ephemeralSetHistory(key, history) {
+	if b.ephemeralSetHistory(key, history) || b.isForgotten(key) {
 		return
 	}
 	if err := b.store.SetHistory(context.Background(), key, history); err != nil {
@@ -256,7 +288,7 @@ func (b *JSONLBackend) SetHistory(key string, history []providers.Message) {
 
 func (b *JSONLBackend) TruncateHistory(key string, keepLast int) {
 	key = b.resolveSessionKey(key)
-	if b.ephemeralTruncate(key, keepLast) {
+	if b.ephemeralTruncate(key, keepLast) || b.isForgotten(key) {
 		return
 	}
 	if err := b.store.TruncateHistory(context.Background(), key, keepLast); err != nil {
@@ -269,7 +301,7 @@ func (b *JSONLBackend) TruncateHistory(key string, keepLast int) {
 // space from logically truncated messages (no-op when there are none).
 func (b *JSONLBackend) Save(key string) error {
 	key = b.resolveSessionKey(key)
-	if b.isEphemeralKey(key) {
+	if b.isEphemeralKey(key) || b.isForgotten(key) {
 		return nil
 	}
 	return b.store.Compact(context.Background(), key)

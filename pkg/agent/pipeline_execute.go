@@ -514,6 +514,9 @@ toolLoop:
 		toolCallID := tc.ID
 		asyncToolName := toolName
 		asyncCallback := func(_ context.Context, result *tools.ToolResult) {
+			if al.isSessionForgotten(ts.root().sessionKey) {
+				return // the chat that asked for it was deleted
+			}
 			if !result.Silent && result.ForUser != "" {
 				outCtx, outCancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer outCancel()

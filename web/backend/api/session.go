@@ -14,11 +14,13 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/memory"
 	ppid "github.com/sipeed/picoclaw/pkg/pid"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/providers/messageutil"
 	"github.com/sipeed/picoclaw/pkg/session"
+	"github.com/sipeed/picoclaw/pkg/sessionpurge"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
@@ -1160,42 +1162,24 @@ func (h *Handler) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	dir, key, legacyPath, err := h.locateSession(sessionID)
+	doomed, dirs, err := h.storedChat(sessionID)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			http.Error(w, "session not found", http.StatusNotFound)
-		} else {
-			http.Error(w, "failed to resolve session", http.StatusInternalServerError)
-		}
+		http.Error(w, "failed to resolve session", http.StatusInternalServerError)
 		return
 	}
-
-	removed := false
-	if key != "" {
-		base := filepath.Join(dir, sanitizeSessionKey(key))
-		for _, path := range []string{base + ".jsonl", base + ".meta.json"} {
-			if err := os.Remove(path); err != nil {
-				if os.IsNotExist(err) {
-					continue
-				}
-				http.Error(w, "failed to delete session", http.StatusInternalServerError)
-				return
-			}
-			removed = true
-		}
-	} else if legacyPath != "" {
-		if err := os.Remove(legacyPath); err != nil {
-			if !os.IsNotExist(err) {
-				http.Error(w, "failed to delete session", http.StatusInternalServerError)
-				return
-			}
-		} else {
-			removed = true
-		}
-	}
-
-	if !removed {
+	if len(doomed) == 0 {
 		http.Error(w, "session not found", http.StatusNotFound)
+		return
+	}
+	if err := h.forgetInGateway(r.Context(), "/sessions/forget", map[string]any{
+		"keys": chatSessionKeys(doomed),
+	}, nil); err != nil {
+		writeDeletionError(w, err)
+		return
+	}
+	if _, err := sessionpurge.Delete(r.Context(), dirs, doomed); err != nil {
+		logger.ErrorCF("sessions", "Could not delete a chat", map[string]any{"error": err.Error()})
+		writeDeletionError(w, err)
 		return
 	}
 

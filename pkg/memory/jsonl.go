@@ -89,19 +89,19 @@ func (s *JSONLStore) sessionLock(key string) *sync.Mutex {
 }
 
 func (s *JSONLStore) jsonlPath(key string) string {
-	return filepath.Join(s.dir, sanitizeKey(key)+".jsonl")
+	return filepath.Join(s.dir, SanitizeKey(key)+".jsonl")
 }
 
 func (s *JSONLStore) metaPath(key string) string {
-	return filepath.Join(s.dir, sanitizeKey(key)+".meta.json")
+	return filepath.Join(s.dir, SanitizeKey(key)+".meta.json")
 }
 
-// sanitizeKey converts a session key to a safe filename component.
+// SanitizeKey converts a session key to a safe filename component.
 // Mirrors pkg/session.sanitizeFilename so that migration paths match.
 // Replaces ':' with '_' (session key separator) and '/' and '\' with '_'
 // so composite IDs (e.g. Telegram forum "chatID/threadID", Slack "channel/thread_ts")
 // do not create subdirectories or break on Windows.
-func sanitizeKey(key string) string {
+func SanitizeKey(key string) string {
 	s := strings.ReplaceAll(key, ":", "_")
 	s = strings.ReplaceAll(s, "/", "_")
 	s = strings.ReplaceAll(s, "\\", "_")
@@ -314,7 +314,7 @@ func (s *JSONLStore) PromoteAliasHistory(
 
 	aliases = normalizeAliases(sessionKey, aliases)
 	for _, alias := range aliases {
-		if isMainSessionAlias(alias) {
+		if IsMainSessionAlias(alias) {
 			continue
 		}
 		unlock := s.lockSessionPair(sessionKey, alias)
@@ -328,10 +328,10 @@ func (s *JSONLStore) PromoteAliasHistory(
 	return false, nil
 }
 
-// isMainSessionAlias reports whether alias is the legacy or opaque main-session
+// IsMainSessionAlias reports whether alias is the legacy or opaque main-session
 // key.  The main session ("agent:<agent>:main") is a shared fallback and should
 // not have its history promoted into individual per-channel sessions.
-func isMainSessionAlias(alias string) bool {
+func IsMainSessionAlias(alias string) bool {
 	if alias == "" {
 		return false
 	}

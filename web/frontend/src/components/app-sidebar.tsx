@@ -38,6 +38,7 @@ import {
   updateHiddenAgents,
 } from "@/api/agents"
 import {
+  SessionDeleteError,
   type SessionSummary,
   deleteSession,
   getSessions,
@@ -347,8 +348,11 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       }
       refreshSessions()
       toast.success(t("chat.deleted"))
-    } catch {
-      toast.error(t("chat.deleteFailed"))
+    } catch (error) {
+      toast.error(t("chat.deleteFailed"), {
+        description:
+          (error instanceof SessionDeleteError && error.message) || undefined,
+      })
     }
   }
 

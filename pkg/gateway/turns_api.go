@@ -92,16 +92,15 @@ func (h *turnsAPIHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *turnsAPIHandler) authorized(r *http.Request) bool {
-	if h.token == "" {
+	return bearerTokenMatches(r, h.token)
+}
+
+func bearerTokenMatches(r *http.Request, token string) bool {
+	if token == "" {
 		return false
 	}
-	auth := strings.TrimSpace(r.Header.Get("Authorization"))
-	const prefix = "Bearer "
-	if !strings.HasPrefix(auth, prefix) {
-		return false
-	}
-	presented := strings.TrimSpace(strings.TrimPrefix(auth, prefix))
-	return subtle.ConstantTimeCompare([]byte(presented), []byte(h.token)) == 1
+	presented, ok := strings.CutPrefix(strings.TrimSpace(r.Header.Get("Authorization")), "Bearer ")
+	return ok && subtle.ConstantTimeCompare([]byte(strings.TrimSpace(presented)), []byte(token)) == 1
 }
 
 func writeTurnsAPIError(w http.ResponseWriter, status int, code, message string) {

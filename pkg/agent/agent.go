@@ -67,9 +67,11 @@ type AgentLoop struct {
 
 	// activeTurnStates tracks active turns per session to prevent duplicates.
 	activeTurnStates sync.Map
-	subTurnCounter   atomic.Int64
-	subagentRuns     *subagentMonitor
-	usage            *usageStore
+	// forgottenSessions holds the keys of deleted sessions, see ForgetSessions.
+	forgottenSessions sync.Map
+	subTurnCounter    atomic.Int64
+	subagentRuns      *subagentMonitor
+	usage             *usageStore
 
 	turnSeq atomic.Uint64
 
@@ -218,6 +220,9 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 				}
 				continue
 			}
+
+			// A new message to a deleted chat starts it again.
+			al.setSessionForgotten(sessionKey, false)
 
 			// Session claimed — spawn a worker goroutine that acquires a semaphore
 			// slot. The goroutine is spawned immediately so the main loop keeps

@@ -1,0 +1,260 @@
+//go:build !mipsle && !netbsd && !(freebsd && arm)
+
+package agent
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/sessionpurge"
+	"github.com/sipeed/picoclaw/pkg/tools"
+)
+
+// blockingProvider answers at once, except for prompts with "slow": they wait until
+// release is closed. A provider that is not stubborn also ends when it is canceled.
+type blockingProvider struct {
+	mu       sync.Mutex
+	requests [][]providers.Message
+	started  chan string
+	release  chan struct{}
+	stubborn bool
+}
+
+func (p *blockingProvider) Chat(
+	ctx context.Context, messages []providers.Message, _ []providers.ToolDefinition, _ string, _ map[string]any,
+) (*providers.LLMResponse, error) {
+	p.mu.Lock()
+	p.requests = append(p.requests, append([]providers.Message(nil), messages...))
+	p.mu.Unlock()
+	last := messages[len(messages)-1].Content
+	if strings.Contains(last, "slow") {
+		p.started <- last
+		canceled := ctx.Done()
+		if p.stubborn {
+			canceled = nil
+		}
+		select {
+		case <-p.release:
+		case <-canceled:
+			return nil, ctx.Err()
+		}
+	}
+	return &providers.LLMResponse{Content: secretAnswer, FinishReason: "stop"}, nil
+}
+
+func (p *blockingProvider) GetDefaultModel() string { return "blocking-model" }
+
+func (p *blockingProvider) requestCount() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.requests)
+}
+
+type forgetTest struct {
+	al       *AgentLoop
+	provider *blockingProvider
+	home     string
+}
+
+func newForgetTest(t *testing.T) *forgetTest {
+	t.Helper()
+	home := t.TempDir()
+	cfg := &config.Config{Session: config.SessionConfig{Dimensions: []string{"chat"}}, Agents: config.AgentsConfig{
+		Defaults: config.AgentDefaults{
+			Workspace: filepath.Join(home, "workspace"), ModelName: "test-model", MaxTokens: 4096,
+			MaxToolIterations: 10, MaxParallelTurns: 4, ContextManager: "seahorse",
+		},
+		List: []config.AgentConfig{{ID: "main", Default: true}, {ID: "research"}},
+	}}
+	provider := &blockingProvider{started: make(chan string, 8), release: make(chan struct{})}
+	msgBus := bus.NewMessageBus()
+	al := NewAgentLoop(cfg, msgBus, provider)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); _ = al.Run(ctx) }()
+	go func() {
+		for {
+			select {
+			case <-msgBus.OutboundChan():
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	t.Cleanup(func() { cancel(); <-done; al.Close() })
+	return &forgetTest{al: al, provider: provider, home: home}
+}
+
+func (f *forgetTest) send(t *testing.T, agentID, chat, text string) {
+	t.Helper()
+	if err := f.al.bus.PublishInbound(context.Background(), bus.InboundMessage{
+		Context: bus.InboundContext{
+			Channel: "pico", ChatID: "pico:" + chat, ChatType: "direct", SenderID: "pico:" + chat, AgentID: agentID,
+		},
+		Content: text,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *forgetTest) dirs() []string {
+	return []string{
+		filepath.Join(f.home, "workspace", "sessions"), filepath.Join(f.home, "agents", "research", "sessions"),
+	}
+}
+
+func (f *forgetTest) chat(chat string) []sessionpurge.Session {
+	var found []sessionpurge.Session
+	for _, s := range sessionpurge.List(f.dirs()).Sessions {
+		if strings.Contains(string(s.Meta.Scope), "pico:"+chat+`"`) {
+			found = append(found, s)
+		}
+	}
+	return found
+}
+
+func waitUntil(t *testing.T, what string, done func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if done() {
+			return
+		}
+	}
+	t.Fatalf("timed out: %s", what)
+}
+
+func (f *forgetTest) waitIdle(t *testing.T, messages int) {
+	t.Helper()
+	waitUntil(t, "the turns did not end", func() bool {
+		if f.provider.requestCount() < messages {
+			return false
+		}
+		idle := true
+		f.al.activeTurnStates.Range(func(any, any) bool { idle = false; return false })
+		return idle
+	})
+}
+
+func (f *forgetTest) deleteChat(t *testing.T, chat string) error {
+	t.Helper()
+	doomed := f.chat(chat)
+	if len(doomed) == 0 {
+		t.Fatalf("chat %s is not stored", chat)
+	}
+	var keys []string
+	for _, s := range doomed {
+		keys = append(keys, s.Meta.Key)
+	}
+	if err := f.al.ForgetSessions(context.Background(), keys); err != nil {
+		return err
+	}
+	_, err := sessionpurge.Delete(context.Background(), f.dirs(), doomed)
+	return err
+}
+
+func (f *forgetTest) expectNoSecrets(t *testing.T) {
+	t.Helper()
+	if found := filesContainingSecrets(t, f.home); len(found) > 0 {
+		t.Errorf("deleted text is on disk:\n%s", strings.Join(found, "\n"))
+	}
+}
+
+func TestDeletedChatIsNotWrittenAgainByItsTurn(t *testing.T) {
+	f := newForgetTest(t)
+	f.send(t, "", "kept", "hello")
+	f.send(t, "", "gone", secretQuestion)
+	f.waitIdle(t, 2)
+	f.send(t, "", "gone", "slow "+secretQuestion)
+	<-f.provider.started
+
+	if err := f.deleteChat(t, "gone"); err != nil {
+		t.Fatal(err)
+	}
+	close(f.provider.release)
+	f.waitIdle(t, 3)
+	time.Sleep(200 * time.Millisecond)
+	if left := f.chat("gone"); len(left) > 0 {
+		t.Errorf("the deleted chat is back: %v", left[0].Files)
+	}
+	// The other chat got the same answer from the model and has to keep it.
+	kept := f.chat("kept")
+	if len(kept) != 1 {
+		t.Fatalf("the other chat has %d sessions, want 1", len(kept))
+	}
+	if _, err := sessionpurge.Delete(context.Background(), f.dirs(), kept); err != nil {
+		t.Fatal(err)
+	}
+	f.expectNoSecrets(t)
+
+	// Whoever writes to the chat again starts it from the beginning.
+	before := f.provider.requestCount()
+	f.send(t, "", "gone", "again")
+	f.waitIdle(t, before+1)
+	if len(f.chat("gone")) != 1 {
+		t.Error("a new message did not start the chat again")
+	}
+	f.provider.mu.Lock()
+	defer f.provider.mu.Unlock()
+	for _, msg := range f.provider.requests[len(f.provider.requests)-1] {
+		if strings.Contains(msg.Content, secretQuestion) {
+			t.Errorf("the model still sees deleted text: %q", msg.Content)
+		}
+	}
+}
+
+func TestDeletingAChatStopsItsBackgroundWork(t *testing.T) {
+	f := newForgetTest(t)
+	f.send(t, "", "gone", secretQuestion)
+	f.waitIdle(t, 1)
+
+	// The sub-agent of a turn that is over.
+	parent := newTurnState(f.al.GetRegistry().GetDefaultAgent(), processOptions{
+		Dispatch: DispatchRequest{SessionKey: f.chat("gone")[0].Meta.Key},
+	}, turnEventScope{turnID: "parent"})
+	finished := make(chan *tools.ToolResult, 1)
+	go func() {
+		result, _ := spawnSubTurn(context.Background(), f.al, parent, SubTurnConfig{
+			Model: "test-model", SystemPrompt: "slow " + secretQuestion, Async: true, Critical: true,
+		})
+		finished <- result
+	}()
+	<-f.provider.started
+	if err := f.deleteChat(t, "gone"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-finished:
+	case <-time.After(2 * time.Second):
+		t.Error("the background sub-agent of the deleted chat is still running")
+	}
+	f.expectNoSecrets(t)
+}
+
+func TestNothingIsDeletedWhileATurnDoesNotStop(t *testing.T) {
+	f := newForgetTest(t)
+	f.provider.stubborn = true
+	f.send(t, "", "busy", secretQuestion)
+	f.waitIdle(t, 1)
+	f.send(t, "", "busy", "slow "+secretQuestion)
+	<-f.provider.started
+
+	key := f.chat("busy")[0].Meta.Key
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if err := f.al.ForgetSessions(ctx, []string{key}); !errors.Is(err, ErrSessionBusy) {
+		t.Fatalf("error = %v, want ErrSessionBusy", err)
+	}
+	if f.al.isSessionForgotten(key) {
+		t.Error("the chat stays blocked although it was not deleted")
+	}
+	close(f.provider.release)
+	f.waitIdle(t, 2)
+}

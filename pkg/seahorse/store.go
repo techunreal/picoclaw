@@ -16,6 +16,23 @@ type Store struct {
 	db *sql.DB
 }
 
+// Work that runs in the background can outlive its conversation. IDs are never used
+// again, so checking for the conversation keeps a deleted one from coming back.
+const (
+	sqlConversationExists = "EXISTS (SELECT 1 FROM conversations WHERE conversation_id = ?)"
+	sqlInsertMessage      = `INSERT INTO messages
+		(conversation_id, role, content, model_name, reasoning_content, token_count, created_at)
+		SELECT ?, ?, ?, ?, ?, ?, ? WHERE ` + sqlConversationExists
+)
+
+func requireConversation(result sql.Result) error {
+	inserted, err := result.RowsAffected()
+	if err == nil && inserted == 0 {
+		return errConversationDeleted
+	}
+	return err
+}
+
 // CreateSummaryInput holds parameters for creating a summary.
 type CreateSummaryInput struct {
 	ConversationID       int64
@@ -185,7 +202,7 @@ func (s *Store) AddMessageWithReasoning(
 	}
 	result, err := s.db.ExecContext(
 		ctx,
-		"INSERT INTO messages (conversation_id, role, content, model_name, reasoning_content, token_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+		sqlInsertMessage,
 		convID,
 		role,
 		content,
@@ -193,7 +210,11 @@ func (s *Store) AddMessageWithReasoning(
 		reasoningContent,
 		tokenCount,
 		formatSQLiteTime(storedCreatedAt),
+		convID,
 	)
+	if err == nil {
+		err = requireConversation(result)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("add message: %w", err)
 	}
@@ -277,7 +298,7 @@ func (s *Store) AddMessageWithPartsAndReasoning(
 
 	result, err := tx.ExecContext(
 		ctx,
-		"INSERT INTO messages (conversation_id, role, content, model_name, reasoning_content, token_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+		sqlInsertMessage,
 		convID,
 		role,
 		readableContent,
@@ -285,7 +306,11 @@ func (s *Store) AddMessageWithPartsAndReasoning(
 		reasoningContent,
 		tokenCount,
 		formatSQLiteTime(storedCreatedAt),
+		convID,
 	)
+	if err == nil {
+		err = requireConversation(result)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("add message: %w", err)
 	}
@@ -536,17 +561,21 @@ func (s *Store) CreateSummary(ctx context.Context, input CreateSummaryInput) (*S
 	}
 	defer tx.Rollback()
 
-	_, err = tx.ExecContext(ctx,
+	result, err := tx.ExecContext(ctx,
 		`INSERT INTO summaries (summary_id, conversation_id, kind, depth, content, token_count,
 			earliest_at, latest_at, descendant_count, descendant_token_count,
 			source_message_token_count, model)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE `+sqlConversationExists,
 		summaryID, input.ConversationID, string(input.Kind), input.Depth,
 		input.Content, input.TokenCount,
 		earliestAt, latestAt,
 		input.DescendantCount, input.DescendantTokenCount,
 		input.SourceMessageTokens, input.Model,
+		input.ConversationID,
 	)
+	if err == nil {
+		err = requireConversation(result)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("insert summary: %w", err)
 	}

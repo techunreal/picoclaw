@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/logger"
@@ -32,7 +33,7 @@ func newSeahorseContextManager(_ json.RawMessage, al *AgentLoop) (ContextManager
 	// Resolve workspace for DB path
 	// DB stores session data, so it goes in sessions/ directory
 	agent := al.registry.GetDefaultAgent()
-	dbPath := agent.Workspace + "/sessions/seahorse.db"
+	dbPath := filepath.Join(agent.Workspace, "sessions", seahorse.DatabaseFile)
 
 	// Create CompleteFn from provider
 	completeFn := providerToCompleteFn(agent.Provider, agent.Model)
@@ -100,6 +101,10 @@ func (m *seahorseContextManager) Assemble(ctx context.Context, req *AssembleRequ
 		}, nil
 	}
 
+	if m.forgotten(req.SessionKey) {
+		return &AssembleResponse{}, nil
+	}
+
 	budget := req.Budget
 	if budget <= 0 {
 		budget = 100000
@@ -151,6 +156,12 @@ func (m *seahorseContextManager) incognitoAgent(sessionKey string) *AgentInstanc
 	return nil
 }
 
+// forgotten reports whether the session was deleted. A turn that is still ending must
+// not store it again.
+func (m *seahorseContextManager) forgotten(sessionKey string) bool {
+	return m.al != nil && m.al.isSessionForgotten(sessionKey)
+}
+
 // Compact compresses conversation history via seahorse summarization.
 func (m *seahorseContextManager) Compact(ctx context.Context, req *CompactRequest) error {
 	if req == nil {
@@ -162,6 +173,10 @@ func (m *seahorseContextManager) Compact(ctx context.Context, req *CompactReques
 		if req.Reason != ContextCompressReasonSummarize {
 			compressSessionHistory(agent, req.SessionKey)
 		}
+		return nil
+	}
+
+	if m.forgotten(req.SessionKey) {
 		return nil
 	}
 
@@ -182,7 +197,7 @@ func (m *seahorseContextManager) Compact(ctx context.Context, req *CompactReques
 // Ingest records a message into seahorse SQLite.
 // All existing sessions are bootstrapped at startup, so this only ingests new messages.
 func (m *seahorseContextManager) Ingest(ctx context.Context, req *IngestRequest) error {
-	if req == nil || m.incognitoAgent(req.SessionKey) != nil {
+	if req == nil || m.incognitoAgent(req.SessionKey) != nil || m.forgotten(req.SessionKey) {
 		return nil
 	}
 
@@ -270,7 +285,7 @@ func (m *seahorseContextManager) ReconcileHistory(
 	sessionKey string,
 	history []providers.Message,
 ) error {
-	if m.incognitoAgent(sessionKey) != nil {
+	if m.incognitoAgent(sessionKey) != nil || m.forgotten(sessionKey) {
 		return nil
 	}
 	msgs := make([]seahorse.Message, len(history))

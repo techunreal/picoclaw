@@ -69,12 +69,24 @@ export async function getSessionHistory(id: string): Promise<SessionDetail> {
   return res.json()
 }
 
+// The message is meant for the user; it is empty when the server gave no reason.
+export class SessionDeleteError extends Error {}
+
+async function errorText(res: Response): Promise<string> {
+  try {
+    const body = (await res.json()) as { error?: unknown }
+    return typeof body.error === "string" ? body.error : ""
+  } catch {
+    return ""
+  }
+}
+
 export async function deleteSession(id: string): Promise<void> {
   const res = await launcherFetch(`/api/sessions/${encodeURIComponent(id)}`, {
     method: "DELETE",
   })
   if (!res.ok) {
-    throw new Error(`Failed to delete session ${id}: ${res.status}`)
+    throw new SessionDeleteError(await errorText(res))
   }
 }
 
