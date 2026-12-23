@@ -6,16 +6,26 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/sipeed/picoclaw/pkg/logger"
 )
 
+const (
+	maxZipEntries    = 5000
+	maxZipFileBytes  = 5 << 20
+	maxZipTotalBytes = 200 << 20
+)
+
 // ExtractZipFile extracts a ZIP archive from disk to targetDir.
 // It reads entries one at a time from disk, keeping memory usage minimal.
 //
-// Security: rejects path traversal attempts and symlinks.
-func ExtractZipFile(zipPath string, targetDir string) error {
+// Security: rejects path traversal attempts and symlinks, and limits the number of
+// entries, the size of a file and the total size. The limits count the bytes that are
+// written, not the sizes in the header. After an error nothing is left of what was
+// extracted; a file that the archive replaced before the error is gone.
+func ExtractZipFile(zipPath string, targetDir string) (err error) {
 	reader, err := zip.OpenReader(zipPath)
 	if err != nil {
 		return fmt.Errorf("invalid ZIP: %w", err)
@@ -27,11 +37,44 @@ func ExtractZipFile(zipPath string, targetDir string) error {
 		"target_dir": targetDir,
 		"entries":    len(reader.File),
 	})
+	if len(reader.File) > maxZipEntries {
+		return fmt.Errorf("zip has %d entries, at most %d are allowed", len(reader.File), maxZipEntries)
+	}
 
-	if err := os.MkdirAll(targetDir, 0o755); err != nil {
+	// Everything that did not exist before, parents first.
+	var created []string
+	defer func() {
+		if err == nil {
+			return
+		}
+		for _, path := range slices.Backward(created) {
+			// A folder that holds something else stays, because Remove fails then.
+			if removeErr := os.Remove(path); removeErr != nil && !os.IsNotExist(removeErr) {
+				logger.WarnCF("zip", "Failed to remove an extracted path", map[string]any{
+					"path":  path,
+					"error": removeErr.Error(),
+				})
+			}
+		}
+	}()
+	makeDir := func(dir string) error {
+		var missing []string
+		for current := dir; ; current = filepath.Dir(current) {
+			if _, statErr := os.Lstat(current); !os.IsNotExist(statErr) || filepath.Dir(current) == current {
+				break
+			}
+			missing = append(missing, current)
+		}
+		slices.Reverse(missing)
+		created = append(created, missing...)
+		return os.MkdirAll(dir, 0o755)
+	}
+
+	if err := makeDir(targetDir); err != nil {
 		return fmt.Errorf("failed to create target dir: %w", err)
 	}
 
+	remaining := int64(maxZipTotalBytes)
 	for _, f := range reader.File {
 		// Path traversal protection.
 		cleanName := filepath.Clean(f.Name)
@@ -48,74 +91,65 @@ func ExtractZipFile(zipPath string, targetDir string) error {
 			return fmt.Errorf("zip entry escapes target dir: %q", f.Name)
 		}
 
-		mode := f.FileInfo().Mode()
-
 		// Reject any symlink.
-		if mode&os.ModeSymlink != 0 {
+		if f.FileInfo().Mode()&os.ModeSymlink != 0 {
 			return fmt.Errorf("zip contains symlink %q; symlinks are not allowed", f.Name)
 		}
 
 		if f.FileInfo().IsDir() {
-			if err := os.MkdirAll(destPath, 0o755); err != nil {
+			if err := makeDir(destPath); err != nil {
 				return err
 			}
 			continue
 		}
 
 		// Ensure parent directory exists.
-		if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
+		if err := makeDir(filepath.Dir(destPath)); err != nil {
 			return err
 		}
-
-		if err := extractSingleFile(f, destPath); err != nil {
+		if _, statErr := os.Lstat(destPath); os.IsNotExist(statErr) {
+			created = append(created, destPath)
+		}
+		written, err := extractSingleFile(f, destPath, min(remaining, maxZipFileBytes))
+		if err != nil {
 			return err
 		}
+		remaining -= written
 	}
 
 	return nil
 }
 
-// extractSingleFile extracts one zip.File entry to destPath, with a size check.
-func extractSingleFile(f *zip.File, destPath string) error {
-	const maxFileSize = 5 * 1024 * 1024 // 5MB, adjust as appropriate
-
-	// Check the uncompressed size from the header, if available.
-	if f.UncompressedSize64 > maxFileSize {
-		return fmt.Errorf("zip entry %q is too large (%d bytes)", f.Name, f.UncompressedSize64)
-	}
-
+// extractSingleFile extracts one zip.File entry to destPath and returns its size.
+func extractSingleFile(f *zip.File, destPath string, limit int64) (written int64, err error) {
 	rc, err := f.Open()
 	if err != nil {
-		return fmt.Errorf("failed to open zip entry %q: %w", f.Name, err)
+		return 0, fmt.Errorf("failed to open zip entry %q: %w", f.Name, err)
 	}
 	defer rc.Close()
 
 	outFile, err := os.Create(destPath)
 	if err != nil {
-		return fmt.Errorf("failed to create file %q: %w", destPath, err)
+		return 0, fmt.Errorf("failed to create file %q: %w", destPath, err)
 	}
-	// We don't return the close error via return, since it's not a named error return.
-	// Instead, we log to stderr and remove the partially written file as defensive cleanup.
 	defer func() {
-		if cerr := outFile.Close(); cerr != nil {
+		if closeErr := outFile.Close(); err == nil && closeErr != nil {
+			err = fmt.Errorf("failed to close file %q: %w", destPath, closeErr)
+		}
+		if err != nil {
 			_ = os.Remove(destPath)
-			logger.ErrorCF("zip", "Failed to close file", map[string]any{
-				"dest_path": destPath,
-				"error":     cerr.Error(),
-			})
 		}
 	}()
 
-	// Streamed size check: prevent overruns and malicious/corrupt headers.
-	written, err := io.CopyN(outFile, rc, maxFileSize+1)
-	if err != nil && err != io.EOF {
-		_ = os.Remove(destPath)
-		return fmt.Errorf("failed to extract %q: %w", f.Name, err)
+	written, err = io.Copy(outFile, io.LimitReader(rc, limit+1))
+	if err != nil {
+		return 0, fmt.Errorf("failed to extract %q: %w", f.Name, err)
 	}
-	if written > maxFileSize {
-		_ = os.Remove(destPath)
-		return fmt.Errorf("zip entry %q exceeds max size (%d bytes)", f.Name, written)
+	if written > limit {
+		if limit < maxZipFileBytes {
+			return 0, fmt.Errorf("zip is larger than %d MB when extracted", maxZipTotalBytes>>20)
+		}
+		return 0, fmt.Errorf("zip entry %q is larger than %d MB", f.Name, maxZipFileBytes>>20)
 	}
-
-	return nil
+	return written, nil
 }

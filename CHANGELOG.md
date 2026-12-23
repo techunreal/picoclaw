@@ -54,6 +54,8 @@ with the first batch that was built locally before tagging.
   token.
 - Profile, skill and bundle uploads stop at their size limit and answer with 413. A
   slow profile upload no longer blocks other settings changes.
+- A skill ZIP may hold at most 5,000 entries and 200 MB, counted while it is
+  extracted. After an error no extracted files are left.
 - The `exec` guard follows a symbolic link in the workspace also when the file
   behind it does not exist yet. Before, a command could create new files outside the
   workspace through such a link.
