@@ -876,7 +876,7 @@ func setupCronTool(
 	execTimeout time.Duration,
 	cfg *config.Config,
 ) (*cron.CronService, error) {
-	cronStorePath := filepath.Join(workspace, "cron", "jobs.json")
+	cronStorePath := cron.StorePath(workspace)
 
 	cronService := cron.NewCronService(cronStorePath, nil)
 

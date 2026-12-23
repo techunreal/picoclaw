@@ -2,11 +2,11 @@ package cron
 
 import (
 	"fmt"
-	"path/filepath"
 
 	"github.com/spf13/cobra"
 
 	"github.com/sipeed/picoclaw/cmd/picoclaw/internal"
+	"github.com/sipeed/picoclaw/pkg/cron"
 )
 
 func NewCronCommand() *cobra.Command {
@@ -27,7 +27,7 @@ func NewCronCommand() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("error loading config: %w", err)
 			}
-			storePath = filepath.Join(cfg.WorkspacePath(), "cron", "jobs.json")
+			storePath = cron.StorePath(cfg.WorkspacePath())
 			return nil
 		},
 	}

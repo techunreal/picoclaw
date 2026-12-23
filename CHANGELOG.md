@@ -27,6 +27,8 @@ with the first batch that was built locally before tagging.
 - An agent can no longer change the message or command of a task that belongs to another
   agent. It can still disable or remove it. An agent that rewrites a task without an
   owner becomes its owner.
+- The file tools no longer write to `cron/jobs.json`, where an agent could have added a
+  command by hand. The `cron` tool, the Web UI and `picoclaw cron` keep working.
 
 ## [0.1.66] - 2026-12-23
 

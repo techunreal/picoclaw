@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -124,6 +125,12 @@ type CronService struct {
 	gronx     *gronx.Gronx
 	jobWG     sync.WaitGroup
 	jobSem    chan struct{}
+}
+
+// StorePath is the file with the scheduled tasks. They live in the workspace of the
+// main agent.
+func StorePath(workspace string) string {
+	return filepath.Join(workspace, "cron", "jobs.json")
 }
 
 func NewCronService(storePath string, onJob JobHandler) *CronService {

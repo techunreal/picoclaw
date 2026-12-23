@@ -1,12 +1,14 @@
 package agent
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/cron"
 	"github.com/sipeed/picoclaw/pkg/tools"
 )
 
@@ -17,14 +19,25 @@ import (
 // All known agents are covered: without the workspace restriction, or with
 // allow_write_paths, an agent also reaches the files of the others. An agent that
 // may use exec, or an MCP server that writes files, can still change them.
+//
+// The file with the scheduled tasks is closed: a task written there by hand could
+// hold a command and name any agent as its owner. The cron tool does not write
+// through the file tools and keeps working.
 func newFileWriteGuard(cfg *config.Config, workspace string) tools.WriteGuard {
-	workspaces := []string{workspace, resolveAgentWorkspace(nil, &cfg.Agents.Defaults)}
+	mainWorkspace := resolveAgentWorkspace(nil, &cfg.Agents.Defaults)
+	workspaces := []string{workspace, mainWorkspace}
 	for i := range cfg.Agents.List {
 		workspaces = append(workspaces, resolveAgentWorkspace(&cfg.Agents.List[i], &cfg.Agents.Defaults))
 	}
 	workspaces = uniquePaths(workspaces)
 
+	scheduledTasks := cron.StorePath(mainWorkspace)
+
 	return func(path string, data []byte) error {
+		if tools.IsSameFile(path, scheduledTasks) {
+			return errors.New("the scheduled tasks cannot be edited as a file. " +
+				"Use the cron tool to add, change or remove a task")
+		}
 		for _, workspace := range workspaces {
 			if tools.IsSameFile(path, filepath.Join(workspace, string(AgentDefinitionSourceAgent))) {
 				return checkAgentFileChange(workspace, string(data))
