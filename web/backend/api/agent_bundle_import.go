@@ -572,13 +572,11 @@ func runtimeAgents(cfg *config.Config) []config.AgentConfig {
 	return append(slices.Clone(cfg.Agents.List), config.AgentConfig{ID: routing.DefaultAgentID, Name: "Pico"})
 }
 
-// agentRunsCommands reports whether the agent of a workspace may use a tool that
-// runs shell commands.
+// agentRunsCommands reports whether the agent of a workspace may run shell commands.
+// cron alone is not enough for that.
 func agentRunsCommands(workspace string) bool {
 	allowed, limited := agent.AgentDefinitionTools(workspace)
-	return !limited || slices.ContainsFunc(commandTools, func(name string) bool {
-		return slices.Contains(allowed, name)
-	})
+	return !limited || slices.Contains(allowed, "exec")
 }
 
 // applyBundleTools writes the chosen tools into AGENT.md. When the choice is what

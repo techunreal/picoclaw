@@ -273,7 +273,7 @@ func TestImportAgentBundleTargetsAreShownAndMainIsOptIn(t *testing.T) {
 	if err := os.MkdirAll(beta, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(beta, "AGENT.md"), []byte("---\ntools: [read_file]\n---\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(beta, "AGENT.md"), []byte("---\ntools: [read_file, cron]\n---\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
