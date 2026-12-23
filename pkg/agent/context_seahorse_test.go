@@ -471,7 +471,7 @@ func TestSeahorseRewindRemovesTail(t *testing.T) {
 		{Role: "user", Content: "first"},
 		{Role: "assistant", Content: "first answer"},
 	}
-	if err := mgr.Rewind(ctx, key, prefix); err != nil {
+	if err := mgr.Rewind(ctx, key, prefix, func() error { return nil }); err != nil {
 		t.Fatalf("Rewind: %v", err)
 	}
 	resp, err := mgr.Assemble(ctx, &AssembleRequest{SessionKey: key, Budget: 10000, MaxTokens: 1000})

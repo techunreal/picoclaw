@@ -196,21 +196,25 @@ func (s *Store) AddMessageWithReasoning(
 	tokenCount int,
 	createdAt time.Time,
 ) (*Message, error) {
-	storedCreatedAt := normalizeMessageCreatedAt(createdAt)
-	if storedCreatedAt.IsZero() {
-		storedCreatedAt = normalizeMessageCreatedAt(time.Now())
+	return insertMessageTx(ctx, s.db, Message{
+		ConversationID: convID, Role: role, Content: content, ModelName: modelName,
+		ReasoningContent: reasoningContent, TokenCount: tokenCount, CreatedAt: createdAt,
+	})
+}
+
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+// insertMessageTx stores a message without parts and returns it with its ID.
+func insertMessageTx(ctx context.Context, db execer, msg Message) (*Message, error) {
+	msg.CreatedAt = normalizeMessageCreatedAt(msg.CreatedAt)
+	if msg.CreatedAt.IsZero() {
+		msg.CreatedAt = normalizeMessageCreatedAt(time.Now())
 	}
-	result, err := s.db.ExecContext(
-		ctx,
-		sqlInsertMessage,
-		convID,
-		role,
-		content,
-		modelName,
-		reasoningContent,
-		tokenCount,
-		formatSQLiteTime(storedCreatedAt),
-		convID,
+	result, err := db.ExecContext(ctx, sqlInsertMessage,
+		msg.ConversationID, msg.Role, msg.Content, msg.ModelName, msg.ReasoningContent,
+		msg.TokenCount, formatSQLiteTime(msg.CreatedAt), msg.ConversationID,
 	)
 	if err == nil {
 		err = requireConversation(result)
@@ -218,20 +222,10 @@ func (s *Store) AddMessageWithReasoning(
 	if err != nil {
 		return nil, fmt.Errorf("add message: %w", err)
 	}
-	id, err := result.LastInsertId()
-	if err != nil {
+	if msg.ID, err = result.LastInsertId(); err != nil {
 		return nil, fmt.Errorf("get last insert id: %w", err)
 	}
-	return &Message{
-		ID:               id,
-		ConversationID:   convID,
-		Role:             role,
-		Content:          content,
-		ModelName:        modelName,
-		ReasoningContent: reasoningContent,
-		TokenCount:       tokenCount,
-		CreatedAt:        storedCreatedAt,
-	}, nil
+	return &msg, nil
 }
 
 // partsToReadableContent derives a readable text summary from message parts.
@@ -288,25 +282,29 @@ func (s *Store) AddMessageWithPartsAndReasoning(
 	}
 	defer tx.Rollback()
 
-	storedCreatedAt := normalizeMessageCreatedAt(createdAt)
-	if storedCreatedAt.IsZero() {
-		storedCreatedAt = normalizeMessageCreatedAt(time.Now())
+	msg, err := insertMessageWithPartsTx(ctx, tx, Message{
+		ConversationID: convID, Role: role, Parts: parts, ModelName: modelName,
+		ReasoningContent: reasoningContent, TokenCount: tokenCount, CreatedAt: createdAt,
+	})
+	if err != nil {
+		return nil, err
 	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit: %w", err)
+	}
+	return msg, nil
+}
 
+// insertMessageWithPartsTx stores a message with its parts and returns it with its ID.
+func insertMessageWithPartsTx(ctx context.Context, tx *sql.Tx, msg Message) (*Message, error) {
+	msg.CreatedAt = normalizeMessageCreatedAt(msg.CreatedAt)
+	if msg.CreatedAt.IsZero() {
+		msg.CreatedAt = normalizeMessageCreatedAt(time.Now())
+	}
 	// Derive readable content from Parts for FTS5 indexing and summary formatting
-	readableContent := partsToReadableContent(parts)
-
-	result, err := tx.ExecContext(
-		ctx,
-		sqlInsertMessage,
-		convID,
-		role,
-		readableContent,
-		modelName,
-		reasoningContent,
-		tokenCount,
-		formatSQLiteTime(storedCreatedAt),
-		convID,
+	result, err := tx.ExecContext(ctx, sqlInsertMessage,
+		msg.ConversationID, msg.Role, partsToReadableContent(msg.Parts), msg.ModelName, msg.ReasoningContent,
+		msg.TokenCount, formatSQLiteTime(msg.CreatedAt), msg.ConversationID,
 	)
 	if err == nil {
 		err = requireConversation(result)
@@ -314,50 +312,67 @@ func (s *Store) AddMessageWithPartsAndReasoning(
 	if err != nil {
 		return nil, fmt.Errorf("add message: %w", err)
 	}
-	msgID, err := result.LastInsertId()
-	if err != nil {
+	if msg.ID, err = result.LastInsertId(); err != nil {
 		return nil, fmt.Errorf("get last insert id: %w", err)
 	}
 
-	for i, p := range parts {
-		_, err = tx.ExecContext(
+	parts := make([]MessagePart, len(msg.Parts))
+	for i, p := range msg.Parts {
+		if _, err := tx.ExecContext(
 			ctx,
 			`INSERT INTO message_parts (message_id, type, text, name, arguments, tool_call_id, media_uri, mime_type, ordinal)
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			msgID,
-			p.Type,
-			p.Text,
-			p.Name,
-			p.Arguments,
-			p.ToolCallID,
-			p.MediaURI,
-			p.MimeType,
-			i,
-		)
-		if err != nil {
+			msg.ID, p.Type, p.Text, p.Name, p.Arguments, p.ToolCallID, p.MediaURI, p.MimeType, i,
+		); err != nil {
 			return nil, fmt.Errorf("add message part %d: %w", i, err)
 		}
+		p.MessageID = msg.ID
+		parts[i] = p
 	}
-	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("commit: %w", err)
-	}
+	msg.Parts = parts
+	msg.Content = ""
+	return &msg, nil
+}
 
-	// Return message with parts
-	msg := &Message{
-		ID:               msgID,
-		ConversationID:   convID,
-		Role:             role,
-		ModelName:        modelName,
-		ReasoningContent: reasoningContent,
-		TokenCount:       tokenCount,
-		CreatedAt:        storedCreatedAt,
-		Parts:            make([]MessagePart, len(parts)),
+// ReplaceConversation gives a conversation a new history and drops its summaries. It
+// happens completely or not at all. beforeCommit is the last step that can stop it.
+func (s *Store) ReplaceConversation(
+	ctx context.Context, sessionKey string, messages []Message, beforeCommit func() error,
+) error {
+	conv, err := s.GetOrCreateConversation(ctx, sessionKey)
+	if err != nil {
+		return err
 	}
-	for i, p := range parts {
-		p.MessageID = msgID
-		msg.Parts[i] = p
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
 	}
-	return msg, nil
+	defer tx.Rollback()
+
+	if err := clearConversationTx(ctx, tx, conv.ConversationID); err != nil {
+		return err
+	}
+	items := make([]ContextItem, 0, len(messages))
+	for _, msg := range messages {
+		msg.ConversationID = conv.ConversationID
+		var stored *Message
+		if len(msg.Parts) > 0 {
+			stored, err = insertMessageWithPartsTx(ctx, tx, msg)
+		} else {
+			stored, err = insertMessageTx(ctx, tx, msg)
+		}
+		if err != nil {
+			return err
+		}
+		items = append(items, ContextItem{ItemType: "message", MessageID: stored.ID})
+	}
+	if err := s.appendContextItemsTx(ctx, tx, conv.ConversationID, items); err != nil {
+		return err
+	}
+	if err := beforeCommit(); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // GetMessages retrieves messages for a conversation.
@@ -908,6 +923,13 @@ func (s *Store) ClearConversation(ctx context.Context, convID int64) error {
 	}
 	defer tx.Rollback()
 
+	if err := clearConversationTx(ctx, tx, convID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func clearConversationTx(ctx context.Context, tx *sql.Tx, convID int64) error {
 	// Delete in child→parent order. FTS tables (messages_fts, summaries_fts) are
 	// kept in sync by DELETE triggers, so we just delete from the parent tables.
 
@@ -945,7 +967,7 @@ func (s *Store) ClearConversation(ctx context.Context, convID int64) error {
 		return fmt.Errorf("messages: %w", err)
 	}
 
-	return tx.Commit()
+	return nil
 }
 
 // AppendContextMessage appends a single message to context_items at next ordinal.
@@ -978,6 +1000,13 @@ func (s *Store) appendContextItems(ctx context.Context, convID int64, items []Co
 	}
 	defer tx.Rollback()
 
+	if err := s.appendContextItemsTx(ctx, tx, convID, items); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) appendContextItemsTx(ctx context.Context, tx *sql.Tx, convID int64, items []ContextItem) error {
 	maxOrd, err := s.GetMaxOrdinalTx(ctx, tx, convID)
 	if err != nil {
 		return err
@@ -1006,7 +1035,7 @@ func (s *Store) appendContextItems(ctx context.Context, convID int64, items []Co
 		}
 		ordinal += OrdinalStep
 	}
-	return tx.Commit()
+	return nil
 }
 
 // resolveItemTokenCountTx looks up token count within a transaction.

@@ -297,6 +297,26 @@ func (b *JSONLBackend) SetHistory(key string, history []providers.Message) {
 	}
 }
 
+// HistoryReplacer replaces a history and reports when that failed.
+type HistoryReplacer interface {
+	ReplaceHistory(sessionKey string, history []providers.Message) error
+}
+
+// ReplaceHistory is SetHistory with an error, for callers that must not go on with a
+// half-written session. The summary covers messages that may be gone, so it is dropped.
+func (b *JSONLBackend) ReplaceHistory(key string, history []providers.Message) error {
+	key = b.resolveSessionKey(key)
+	if b.isEphemeralKey(key) || b.isForgotten(key) {
+		b.SetHistory(key, history)
+		b.SetSummary(key, "")
+		return nil
+	}
+	if err := b.store.SetHistory(context.Background(), key, history); err != nil {
+		return err
+	}
+	return b.store.SetSummary(context.Background(), key, "")
+}
+
 func (b *JSONLBackend) TruncateHistory(key string, keepLast int) {
 	key = b.resolveSessionKey(key)
 	if b.ephemeralTruncate(key, keepLast) || b.isForgotten(key) {

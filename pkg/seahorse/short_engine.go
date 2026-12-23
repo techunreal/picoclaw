@@ -398,6 +398,20 @@ func (e *Engine) ClearSession(ctx context.Context, sessionKey string) error {
 	return e.store.ClearConversation(ctx, conv.ConversationID)
 }
 
+// ReplaceSession gives a session a new history. When it or beforeCommit fails, the old
+// history and its summaries stay.
+func (e *Engine) ReplaceSession(
+	ctx context.Context, sessionKey string, messages []Message, beforeCommit func() error,
+) error {
+	if e.shouldIgnoreSession(sessionKey) || e.isStatelessSession(sessionKey) {
+		return beforeCommit()
+	}
+	mu := e.getSessionMutex(sessionKey)
+	mu.Lock()
+	defer mu.Unlock()
+	return e.store.ReplaceConversation(ctx, sessionKey, messages, beforeCommit)
+}
+
 // Bootstrap reconciles a session's messages with the database.
 // Called once at startup for each known session.
 // Bootstrap reconciles JSONL history with SQLite by ingesting only the delta.

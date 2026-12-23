@@ -240,42 +240,21 @@ func (m *seahorseContextManager) Clear(ctx context.Context, sessionKey string) e
 	return nil
 }
 
-// Rewind rebuilds the seahorse database from a truncated history. Regenerate
-// needs this because the assembler reads SQLite, not the JSONL session file.
+// Rewind implements historyRewinder. The assembler reads SQLite, not the session file.
 func (m *seahorseContextManager) Rewind(
 	ctx context.Context,
 	sessionKey string,
 	history []providers.Message,
+	replaceFile func() error,
 ) error {
-	if agent := m.incognitoAgent(sessionKey); agent != nil {
-		agent.Sessions.SetHistory(sessionKey, history)
-		agent.Sessions.SetSummary(sessionKey, "")
-		return nil
+	if m.incognitoAgent(sessionKey) != nil || m.forgotten(sessionKey) {
+		return replaceFile()
 	}
-	if err := m.engine.ClearSession(ctx, sessionKey); err != nil {
-		return err
+	msgs := make([]seahorse.Message, len(history))
+	for index, message := range history {
+		msgs[index] = providerToSeahorseMessage(message)
 	}
-	if len(history) > 0 {
-		msgs := make([]seahorse.Message, len(history))
-		for index, message := range history {
-			msgs[index] = providerToSeahorseMessage(message)
-		}
-		if err := m.engine.Bootstrap(ctx, sessionKey, msgs); err != nil {
-			return err
-		}
-	}
-	sessions := m.sessions
-	if m.al != nil {
-		if agent := m.al.agentForSession(sessionKey); agent != nil && agent.Sessions != nil {
-			sessions = agent.Sessions
-		}
-	}
-	if sessions != nil {
-		sessions.SetHistory(sessionKey, history)
-		sessions.SetSummary(sessionKey, "")
-		return sessions.Save(sessionKey)
-	}
-	return nil
+	return m.engine.ReplaceSession(ctx, sessionKey, msgs, replaceFile)
 }
 
 // ReconcileHistory implements historyReconciler. Messages up to the first

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/tools"
@@ -29,6 +30,15 @@ func (al *AgentLoop) maybePublishError(ctx context.Context, channel, chatID, ses
 			"max_tokens":     budgetErr.MaxTokens,
 			"prompt_tokens":  budgetErr.PromptTokens,
 		})
+	}
+	var rewindErr *rewindError
+	if errors.As(err, &rewindErr) && al.channelManager != nil {
+		if target, ok := al.channelManager.GetChannel(channel); ok {
+			if capable, ok := target.(channels.RewindCapable); ok {
+				capable.RejectRewind(chatID, rewindErr.requestID, rewindFailedReply)
+				return true
+			}
+		}
 	}
 	al.PublishResponseIfNeeded(ctx, channel, chatID, sessionKey, formatProcessingError(err))
 	return true

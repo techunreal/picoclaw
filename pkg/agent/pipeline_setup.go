@@ -26,17 +26,8 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 			if useIncomingMedia {
 				replacement = ts.opts.UserMessage
 			}
-			if prefix, ok := ts.prepareRewind(replacement, useIncomingMedia); ok {
-				if rewinder, canRewind := p.ContextManager.(interface {
-					Rewind(context.Context, string, []providers.Message) error
-				}); canRewind {
-					if err := rewinder.Rewind(ctx, ts.sessionKey, prefix); err != nil {
-						logger.WarnCF("agent", "regenerate: could not rewind context store", map[string]any{
-							"session_key": ts.sessionKey,
-							"error":       err.Error(),
-						})
-					}
-				}
+			if err := ts.rewind(ctx, p.ContextManager, replacement, useIncomingMedia); err != nil {
+				return nil, &rewindError{requestID: ts.opts.Dispatch.MessageID(), err: err}
 			}
 		}
 		if resp, err := p.ContextManager.Assemble(ctx, &AssembleRequest{
@@ -203,44 +194,4 @@ func editLastRequested(opts processOptions) bool {
 		return false
 	}
 	return rawFlag(opts.Dispatch.InboundContext.Raw, "edit_last")
-}
-
-// prepareRewind rewinds the session to just before the last user message.
-// Regenerate reuses the stored message; edit replaces its text and media with
-// the new inbound values. The old answer never reaches the model again.
-func (ts *turnState) prepareRewind(replacement string, useIncomingMedia bool) ([]providers.Message, bool) {
-	if ts.session == nil {
-		return nil, false
-	}
-	history := ts.session.GetHistory(ts.sessionKey)
-	lastUser := -1
-	for index := len(history) - 1; index >= 0; index-- {
-		if history[index].Role == "user" {
-			lastUser = index
-			break
-		}
-	}
-	if lastUser < 0 {
-		return nil, false
-	}
-	message := history[lastUser]
-	prefix := append([]providers.Message(nil), history[:lastUser]...)
-	ts.session.SetHistory(ts.sessionKey, prefix)
-	if err := ts.session.Save(ts.sessionKey); err != nil {
-		logger.WarnCF("agent", "regenerate: could not save truncated history", map[string]any{
-			"session_key": ts.sessionKey,
-			"error":       err.Error(),
-		})
-	}
-	ts.userMessage = message.Content
-	if strings.TrimSpace(replacement) != "" {
-		ts.userMessage = replacement
-	}
-	if useIncomingMedia {
-		ts.media = append([]string(nil), ts.opts.Media...)
-	} else {
-		ts.media = append([]string(nil), message.Media...)
-	}
-	ts.initialHistoryLength = len(prefix)
-	return prefix, true
 }

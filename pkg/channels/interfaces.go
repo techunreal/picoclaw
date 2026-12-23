@@ -14,6 +14,12 @@ type TypingCapable interface {
 	StartTyping(ctx context.Context, chatID string) (stop func(), err error)
 }
 
+// RewindCapable — channels whose clients remove the last answer when the user asks for a
+// new one, and have to put it back when that failed.
+type RewindCapable interface {
+	RejectRewind(chatID, requestID, message string)
+}
+
 // OpenChatCapable — channels that know whether a chat is open at this moment.
 type OpenChatCapable interface {
 	ChatIsOpen(chatID string) bool

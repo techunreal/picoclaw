@@ -828,6 +828,7 @@ func (s *JSONLStore) SetHistory(
 	if err != nil {
 		return err
 	}
+	previous := meta
 	now := time.Now()
 	if meta.CreatedAt.IsZero() {
 		meta.CreatedAt = now
@@ -851,7 +852,14 @@ func (s *JSONLStore) SetHistory(
 		return err
 	}
 
-	return s.rewriteJSONL(sessionKey, history)
+	if err := s.rewriteJSONL(sessionKey, history); err != nil {
+		// The old file is still there and needs its old offset.
+		if metaErr := s.writeMeta(sessionKey, previous); metaErr != nil {
+			log.Printf("memory: restore meta: %v", metaErr)
+		}
+		return err
+	}
+	return nil
 }
 
 // Compact physically rewrites the JSONL file, dropping all logically

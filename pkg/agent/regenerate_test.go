@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"testing"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
@@ -32,7 +33,7 @@ func TestEditLastRequested(t *testing.T) {
 	}
 }
 
-func TestPrepareRewindEditReplacesTextAndMedia(t *testing.T) {
+func TestRewindEditReplacesTextAndMedia(t *testing.T) {
 	store := session.NewSessionManager(t.TempDir())
 	key := "edit-test"
 	store.AddFullMessage(key, providers.Message{Role: "user", Content: "old", Media: []string{"media://old"}})
@@ -50,12 +51,8 @@ func TestPrepareRewindEditReplacesTextAndMedia(t *testing.T) {
 			}},
 		},
 	}
-	prefix, ok := ts.prepareRewind("edited text", true)
-	if !ok {
-		t.Fatal("prepareRewind returned false")
-	}
-	if len(prefix) != 2 {
-		t.Fatalf("prefix = %#v", prefix)
+	if err := ts.rewind(context.Background(), nil, "edited text", true); err != nil {
+		t.Fatal(err)
 	}
 	if ts.userMessage != "edited text" {
 		t.Fatalf("userMessage = %q", ts.userMessage)
@@ -68,7 +65,7 @@ func TestPrepareRewindEditReplacesTextAndMedia(t *testing.T) {
 	}
 }
 
-func TestPrepareRegenerateRewindsToLastUser(t *testing.T) {
+func TestRegenerateRewindsToLastUser(t *testing.T) {
 	store := session.NewSessionManager(t.TempDir())
 	key := "regenerate-test"
 	store.AddMessage(key, "user", "first")
@@ -83,12 +80,8 @@ func TestPrepareRegenerateRewindsToLastUser(t *testing.T) {
 			Raw: map[string]string{"regenerate": "true"},
 		}}},
 	}
-	prefix, ok := ts.prepareRewind("", false)
-	if !ok {
-		t.Fatal("prepareRewind returned false")
-	}
-	if len(prefix) != 2 || prefix[0].Content != "first" || prefix[1].Content != "first answer" {
-		t.Fatalf("prefix = %#v", prefix)
+	if err := ts.rewind(context.Background(), nil, "", false); err != nil {
+		t.Fatal(err)
 	}
 	if ts.userMessage != "second" {
 		t.Fatalf("userMessage = %q, want second", ts.userMessage)

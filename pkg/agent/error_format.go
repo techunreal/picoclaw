@@ -18,6 +18,10 @@ func formatProcessingError(err error) string {
 	if errors.As(err, &budgetErr) {
 		return err.Error()
 	}
+	var rewindErr *rewindError
+	if errors.As(err, &rewindErr) {
+		return rewindFailedReply
+	}
 
 	if kind, ok := providers.ClassifyAuthError(err); ok {
 		return fmt.Sprintf(

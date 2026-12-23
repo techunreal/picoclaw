@@ -50,6 +50,14 @@ func (c *PicoChannel) RejectTurnInProgress(chatID, requestID string) {
 	_ = c.broadcastToSession(chatID, newTurnInProgressError(requestID))
 }
 
+// RejectRewind implements channels.RewindCapable. The client puts back what it removed
+// for this request.
+func (c *PicoChannel) RejectRewind(chatID, requestID, message string) {
+	_ = c.broadcastToSession(chatID, newErrorWithPayload("rewind_failed", message, map[string]any{
+		"request_id": requestID,
+	}))
+}
+
 func (c *PicoChannel) isTurnActive(sessionID string) bool {
 	turn := c.sessionTurn(sessionID)
 	turn.mu.Lock()
