@@ -6,6 +6,57 @@ All notable changes to this fork of PicoClaw. Versions use the
 Earlier versions up to `0.1.27` are recorded as git tags. This file starts
 with the first batch that was built locally before tagging.
 
+## [0.1.67] - 2026-12-23
+
+### Added
+- **"Clean up chat database" on the Backup page.** Older versions kept the messages of
+  deleted chats and agents in the search database, where agents could still find them.
+  The page counts them; they are deleted only after a confirmation, and the file is made
+  smaller. It stops when a chat file or an agent folder cannot be read, because a chat
+  that still exists could be deleted by mistake.
+- The dialog for deleting an agent says how many chats and scheduled tasks go with it.
+- Scheduled tasks from an incognito chat have an "Incognito" badge on the Automation page.
+
+### Changed
+- A recurring task keeps its ten newest runs. They were stored for good, although the Web
+  UI never shows them. Removing a task also removes its runs; the run of a one-time task
+  stays.
+
+### Fixed
+- **After a reminder ran, the sidebar and the history showed the reminder instead of the
+  chat it was made in.** The chat itself was still on disk and is shown again.
+- **The result of a background sub-agent stays in the chat that started it.** It was
+  stored in the main session of the default agent: it disappeared after a reload, and
+  the agent that had asked for it did not see it in the next question. A result that
+  arrives while a turn is running joins that turn.
+- A sub-agent whose result arrived no longer logs `agent.subturn.orphan` as an error. A
+  result that is really lost still does.
+- **Regenerate and edit change everything or nothing.** When the search database could
+  not be rebuilt, the model lost the whole history or saw the old answer again, and
+  nobody was told. Now the chat shows an error and the old answer comes back. They also
+  no longer take the result of a sub-agent for the last question of the user.
+- Chats that wrote at the same moment could fail with `database is locked`. The wait time
+  was set for only one of the database connections.
+- The WAL file of the search database is emptied on start, on close and after a deletion.
+  It used to keep its largest size.
+- Deleting an agent no longer deletes the files of another agent that uses the same
+  folder or a folder inside it.
+
+### Security
+- **A deleted chat is really deleted.** Only its session files were removed. Its messages,
+  summaries and search index now go too, also from unused parts of the database files. A
+  running turn and the sub-agents of the chat are stopped first; if they do not stop,
+  nothing is deleted and the chat says so.
+- **A deleted agent is really deleted,** with its chats and its scheduled tasks, also when
+  the gateway is off. Another agent with the same ID does not inherit the tasks. Until
+  the next restart the gateway used to go on answering as the deleted agent, which could
+  also schedule tasks and write files.
+- **A reminder made in an incognito chat runs in incognito.** Its runs were stored in the
+  session files, the search database and the log. The text of the task has to stay in
+  `cron/jobs.json` until it has run, or a restart would lose it; the agent says so. When
+  the chat is closed, the result is dropped and the task shows "Chat closed". Other chats
+  cannot read the text through the `cron` tool.
+
 ## [0.1.66.1] - 2026-12-23
 
 ### Changed

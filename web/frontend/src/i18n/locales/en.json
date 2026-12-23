@@ -305,7 +305,7 @@
     "deletePermanent": "Delete permanently",
     "deletePermanentTitle": "Permanently delete agent \"{{id}}\"?",
     "deletePermanentDescription": "This permanently deletes agent \"{{id}}\" and all of its files: sessions, profiles, memory, screenshots and every other file in its workspace. This cannot be undone. Do you confirm?",
-    "deleteContents": "Also deleted: {{chats}} chats and task runs, {{tasks}} scheduled tasks.",
+    "deleteContents": "Also deleted: chats and task runs ({{chats}}), scheduled tasks ({{tasks}}).",
     "deleteContentsLoading": "Counting chats and scheduled tasks...",
     "deleteContentsFailed": "Could not count its chats and scheduled tasks. They are deleted too.",
     "deleteFailed": "Could not delete the agent.",
