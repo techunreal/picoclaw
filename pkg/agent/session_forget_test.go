@@ -26,6 +26,7 @@ type blockingProvider struct {
 	started  chan string
 	release  chan struct{}
 	stubborn bool
+	toolCall *providers.ToolCall // returned by the next call
 }
 
 func (p *blockingProvider) Chat(
@@ -33,7 +34,12 @@ func (p *blockingProvider) Chat(
 ) (*providers.LLMResponse, error) {
 	p.mu.Lock()
 	p.requests = append(p.requests, append([]providers.Message(nil), messages...))
+	call := p.toolCall
+	p.toolCall = nil
 	p.mu.Unlock()
+	if call != nil {
+		return &providers.LLMResponse{ToolCalls: []providers.ToolCall{*call}}, nil
+	}
 	last := messages[len(messages)-1].Content
 	if last == "use helper" {
 		return &providers.LLMResponse{ToolCalls: []providers.ToolCall{{ID: "h1", Name: "helper"}}}, nil

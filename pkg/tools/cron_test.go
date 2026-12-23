@@ -30,6 +30,10 @@ type stubJobExecutor struct {
 
 func (s *stubJobExecutor) AgentExecPermission(string) (exists, allowed bool) { return true, true }
 
+func (s *stubJobExecutor) ChatIsOpen(string, string) bool { return true }
+
+func (s *stubJobExecutor) ReleaseIncognitoSession(string) {}
+
 func (s *stubJobExecutor) ProcessAsAgent(
 	_ context.Context,
 	_, content, sessionKey, channel, chatID string,

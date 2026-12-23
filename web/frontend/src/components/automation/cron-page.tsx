@@ -36,7 +36,18 @@ function isCommandJob(job: CronJob): boolean {
   return Boolean(job.payload.command?.trim())
 }
 
+// The text of a one-time incognito reminder is erased when its chat was closed.
+// The entry only says so and can only be deleted.
+function isSpent(job: CronJob): boolean {
+  return (
+    Boolean(job.payload.incognito) && !job.payload.message && !isCommandJob(job)
+  )
+}
+
 function jobStatusBadge(job: CronJob, t: (key: string) => string) {
+  if (job.state.lastStatus === "chat_closed" && (job.enabled || isSpent(job))) {
+    return <Badge variant="destructive">{t("cron.status.chatClosed")}</Badge>
+  }
   if (!job.enabled) {
     return <Badge variant="outline">{t("cron.status.disabled")}</Badge>
   }
@@ -164,6 +175,14 @@ export function CronPage() {
                       {job.name}
                     </h3>
                     {jobStatusBadge(job, t)}
+                    {job.payload.incognito && (
+                      <Badge
+                        variant="outline"
+                        title={t("cron.status.incognitoHint")}
+                      >
+                        {t("cron.status.incognito")}
+                      </Badge>
+                    )}
                     {isCommandJob(job) && (
                       <Badge variant="outline">
                         {t("cron.status.command")}
@@ -182,12 +201,12 @@ export function CronPage() {
                     size="sm"
                     className="gap-1.5"
                     onClick={() => handleRunNow(job)}
-                    disabled={pendingRunId === job.id}
+                    disabled={pendingRunId === job.id || isSpent(job)}
                   >
                     <IconPlayerPlay className="size-4" />
                     {t("cron.runNow")}
                   </Button>
-                  {!isCommandJob(job) && (
+                  {!isCommandJob(job) && !isSpent(job) && (
                     <Button
                       type="button"
                       variant="ghost"
@@ -213,6 +232,7 @@ export function CronPage() {
                   </Button>
                   <Switch
                     checked={job.enabled}
+                    disabled={isSpent(job)}
                     onCheckedChange={(checked) => handleToggle(job, checked)}
                     aria-label={t("cron.toggle")}
                   />
@@ -220,7 +240,7 @@ export function CronPage() {
               </div>
 
               <p className="text-muted-foreground line-clamp-2 text-sm">
-                {job.payload.message}
+                {isSpent(job) ? t("cron.chatClosedNote") : job.payload.message}
               </p>
 
               <div className="text-muted-foreground flex flex-wrap gap-x-6 gap-y-1 text-xs">

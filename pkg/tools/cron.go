@@ -20,13 +20,17 @@ import (
 // JobExecutor is the interface for executing cron jobs through the agent
 type JobExecutor interface {
 	// ProcessAsAgent runs content as a turn of the given agent. Without an ID the
-	// routing rules choose the agent.
+	// routing rules choose the agent. WithToolIncognito keeps the turn in memory.
 	ProcessAsAgent(ctx context.Context, agentID, content, sessionKey, channel, chatID string) (string, error)
 	// AgentExecPermission reports whether an agent exists and may use exec now.
 	AgentExecPermission(agentID string) (exists, allowed bool)
 	// PublishResponseIfNeeded sends response to the outbound bus only when the
 	// agent did not already deliver content through the message tool in this round.
 	PublishResponseIfNeeded(ctx context.Context, channel, chatID, sessionKey, response string)
+	// ChatIsOpen reports whether someone sees messages to the chat right now.
+	ChatIsOpen(channel, chatID string) bool
+	// ReleaseIncognitoSession drops the messages of an incognito session from memory.
+	ReleaseIncognitoSession(sessionKey string)
 }
 
 // CronTool provides scheduling capabilities for the agent
@@ -38,7 +42,14 @@ type CronTool struct {
 	allowCommand          bool
 	execEnabled           bool
 	commandAllowedRemotes []string
+	chatWait              time.Duration
 }
+
+// chatReconnectWait covers a reload of the page and a restart of the gateway.
+const chatReconnectWait = 15 * time.Second
+
+// SetChatWait changes how long a job waits for its incognito chat to be open.
+func (t *CronTool) SetChatWait(wait time.Duration) { t.chatWait = wait }
 
 // NewCronTool creates a new CronTool
 // execTimeout: 0 means no timeout, >0 sets the timeout duration
@@ -75,6 +86,7 @@ func NewCronTool(
 		allowCommand:          allowCommand,
 		execEnabled:           execEnabled,
 		commandAllowedRemotes: commandAllowedRemotes,
+		chatWait:              chatReconnectWait,
 	}, nil
 }
 
@@ -247,6 +259,10 @@ func (t *CronTool) addJob(ctx context.Context, args map[string]any) *ToolResult 
 
 	// Truncate message for job name (max 30 chars)
 	messagePreview := utils.Truncate(message, 30)
+	incognito := ToolIncognito(ctx)
+	if incognito {
+		messagePreview = cron.IncognitoJobName
+	}
 
 	job, err := t.cronService.AddJobWithPayload(messagePreview, schedule, cron.CronPayload{
 		Message: message,
@@ -254,9 +270,14 @@ func (t *CronTool) addJob(ctx context.Context, args map[string]any) *ToolResult 
 		Channel: channel,
 		To:      chatID,
 		AgentID: agentID,
+
+		Incognito: incognito,
 	})
 	if err != nil {
 		return ErrorResult(fmt.Sprintf("Error adding job: %v", err))
+	}
+	if incognito {
+		return SilentResult(fmt.Sprintf("Cron job added (id: %s). %s", job.ID, incognitoJobNote))
 	}
 
 	return SilentResult(fmt.Sprintf("Cron job added: %s (id: %s)", job.Name, job.ID))
@@ -310,7 +331,7 @@ func (t *CronTool) getJob(ctx context.Context, args map[string]any) *ToolResult 
 		return ErrorResult(fmt.Sprintf("Job %s is not accessible from this channel", jobID))
 	}
 
-	return SilentResult(formatCronJobJSON(job))
+	return SilentResult(formatCronJobJSON(ctx, job))
 }
 
 func (t *CronTool) updateJob(ctx context.Context, args map[string]any) *ToolResult {
@@ -348,6 +369,11 @@ func (t *CronTool) updateJob(ctx context.Context, args map[string]any) *ToolResu
 					"You can disable or remove it, or add a job of your own.", jobID, owner))
 		}
 		job.Payload.AgentID = agentID
+	}
+	_, changesName := args["name"]
+	incognito := ToolIncognito(ctx) && (changesMessage || changesCommand || changesName)
+	if incognito {
+		job.Payload.Incognito = true
 	}
 
 	patches := 0
@@ -395,6 +421,10 @@ func (t *CronTool) updateJob(ctx context.Context, args map[string]any) *ToolResu
 		patches++
 	}
 
+	if incognito {
+		job.Name = cron.IncognitoJobName
+	}
+
 	if patches == 0 {
 		return ErrorResult("at least one update field is required")
 	}
@@ -404,7 +434,11 @@ func (t *CronTool) updateJob(ctx context.Context, args map[string]any) *ToolResu
 	}
 
 	updated, _ := t.cronService.GetJob(jobID)
-	return SilentResult(fmt.Sprintf("Cron job updated:\n%s", formatCronJobJSON(updated)))
+	note := ""
+	if incognito {
+		note = "\n" + incognitoJobNote
+	}
+	return SilentResult(fmt.Sprintf("Cron job updated:\n%s%s", formatCronJobJSON(ctx, updated), note))
 }
 
 func (t *CronTool) removeJob(ctx context.Context, args map[string]any) *ToolResult {
@@ -611,7 +645,24 @@ func (t *CronTool) canAccessJob(ctx context.Context, job *cron.CronJob) bool {
 	return true
 }
 
-func formatCronJobJSON(job *cron.CronJob) string {
+// incognitoJobNote is for the model, which has to pass it on.
+const incognitoJobNote = "Tell the user: the text and time of this task are saved in the task file on this " +
+	"computer until it has run or is removed, because it would be lost at a restart otherwise. " +
+	"Its result is shown only in this incognito chat and only while the chat is open."
+
+// formatCronJobJSON hides the text of an incognito job from other chats. They would
+// store it with their own messages.
+func formatCronJobJSON(ctx context.Context, job *cron.CronJob) string {
+	if job.Payload.Incognito && !ToolIncognito(ctx) {
+		hidden := *job
+		if hidden.Payload.Message != "" {
+			hidden.Payload.Message = "[incognito]"
+		}
+		if hidden.Payload.Command != "" {
+			hidden.Payload.Command = "[incognito]"
+		}
+		job = &hidden
+	}
 	data, err := json.Marshal(job)
 	if err != nil {
 		return fmt.Sprintf("%+v", *job)
@@ -686,7 +737,25 @@ func (t *CronTool) publish(channel, chatID, content string) {
 	})
 }
 
-// ExecuteJob executes a cron job through the agent
+// waitForChat reports whether the chat is open, and gives it a moment to connect.
+func (t *CronTool) waitForChat(ctx context.Context, channel, chatID string) bool {
+	for deadline := time.Now().Add(t.chatWait); ; {
+		if t.executor.ChatIsOpen(channel, chatID) {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(min(t.chatWait/10+time.Millisecond, 250*time.Millisecond)):
+		}
+	}
+}
+
+// ExecuteJob executes a cron job through the agent. It returns cron.StatusChatClosed when
+// the result of an incognito job was dropped.
 func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) string {
 	// Get channel/chatID from job payload
 	channel := job.Payload.Channel
@@ -722,8 +791,19 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) string {
 			output = fmt.Sprintf("Scheduled command '%s' executed:\n%s", job.Payload.Command, result.ForLLM)
 		}
 
+		// A command has effects besides its output, so it also ran for a closed chat.
+		if job.Payload.Incognito && !t.waitForChat(ctx, channel, chatID) {
+			return cron.StatusChatClosed
+		}
 		t.publish(channel, chatID, output)
 		return "ok"
+	}
+
+	if job.Payload.Incognito {
+		if !t.waitForChat(ctx, channel, chatID) {
+			return cron.StatusChatClosed
+		}
+		ctx = WithToolIncognito(ctx, true)
 	}
 
 	// Without this check the turn would fall back to the default agent.
@@ -736,6 +816,10 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) string {
 	}
 
 	sessionKey := session.CronRunPrefix(job.ID) + uuid.New().String()
+
+	if job.Payload.Incognito {
+		defer t.executor.ReleaseIncognitoSession(sessionKey)
+	}
 
 	// Call agent with the job message
 	response, err := t.executor.ProcessAsAgent(
@@ -750,6 +834,9 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) string {
 		return fmt.Sprintf("Error: %v", err)
 	}
 
+	if job.Payload.Incognito && !t.waitForChat(ctx, channel, chatID) {
+		return cron.StatusChatClosed
+	}
 	if response != "" {
 		t.executor.PublishResponseIfNeeded(ctx, channel, chatID, sessionKey, response)
 	}

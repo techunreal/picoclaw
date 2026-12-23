@@ -54,6 +54,15 @@ func (b *JSONLBackend) SetSessionEphemeral(sessionKey string, ephemeral bool) {
 	b.ephemeralStateLocked(sessionKey)
 }
 
+// ClearEphemeralSession drops the messages of an incognito session and keeps its mark.
+func (b *JSONLBackend) ClearEphemeralSession(sessionKey string) {
+	b.ephemeralMu.Lock()
+	defer b.ephemeralMu.Unlock()
+	if _, ok := b.ephemeral[sessionKey]; ok {
+		b.ephemeral[sessionKey] = nil
+	}
+}
+
 // ephemeralStateLocked returns the in-memory state of an incognito session. The
 // map keeps a nil entry for a session whose messages were evicted: it restarts
 // empty instead of falling through to the persistent store.

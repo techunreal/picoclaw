@@ -247,6 +247,11 @@ func (c *PicoChannel) sessionConnectionsSnapshot(sessionID string) []*picoConn {
 	return conns
 }
 
+// ChatIsOpen implements channels.OpenChatCapable.
+func (c *PicoChannel) ChatIsOpen(chatID string) bool {
+	return len(c.sessionConnectionsSnapshot(strings.TrimPrefix(chatID, "pico:"))) > 0
+}
+
 // currentConnCount returns a lock-protected snapshot of active connection count.
 func (c *PicoChannel) currentConnCount() int {
 	c.connsMu.RLock()

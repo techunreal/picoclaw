@@ -50,7 +50,20 @@ var (
 	ctxKeyAgentID          = &toolCtxKey{"agentID"}
 	ctxKeySessionKey       = &toolCtxKey{"sessionKey"}
 	ctxKeySessionScope     = &toolCtxKey{"sessionScope"}
+	ctxKeyIncognito        = &toolCtxKey{"incognito"}
 )
+
+// WithToolIncognito marks the call of an incognito chat: a tool must not leave the text
+// of the chat on disk. The runtime sets it; the model cannot.
+func WithToolIncognito(ctx context.Context, incognito bool) context.Context {
+	return context.WithValue(ctx, ctxKeyIncognito, incognito)
+}
+
+// ToolIncognito reports whether the call comes from an incognito chat.
+func ToolIncognito(ctx context.Context) bool {
+	v, _ := ctx.Value(ctxKeyIncognito).(bool)
+	return v
+}
 
 // WithToolContext returns a child context carrying channel and chatID.
 func WithToolContext(ctx context.Context, channel, chatID string) context.Context {

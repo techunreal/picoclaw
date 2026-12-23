@@ -14,6 +14,11 @@ type TypingCapable interface {
 	StartTyping(ctx context.Context, chatID string) (stop func(), err error)
 }
 
+// OpenChatCapable — channels that know whether a chat is open at this moment.
+type OpenChatCapable interface {
+	ChatIsOpen(chatID string) bool
+}
+
 // TurnStateCapable — channels whose clients need to know whether a turn is
 // running. Typing indicators are not enough: they stop at the first outbound
 // message, which can be long before the turn ends.

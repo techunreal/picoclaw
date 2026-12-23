@@ -16,6 +16,8 @@ export interface CronJobPayload {
   command?: string
   channel?: string
   to?: string
+  /** Set by the server when an incognito chat wrote the task. */
+  incognito?: boolean
 }
 
 export interface CronJobState {

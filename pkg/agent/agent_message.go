@@ -9,10 +9,12 @@ import (
 	"strings"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/constants"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/routing"
 	"github.com/sipeed/picoclaw/pkg/session"
+	"github.com/sipeed/picoclaw/pkg/tools"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
@@ -79,6 +81,9 @@ func (al *AgentLoop) ProcessAsAgent(
 		Content:    content,
 		SessionKey: sessionKey,
 	}
+	if tools.ToolIncognito(ctx) {
+		msg.Context.Raw = map[string]string{"incognito": "true"}
+	}
 
 	response, err := al.processMessage(ctx, msg)
 	if err != nil {
@@ -95,6 +100,33 @@ func (al *AgentLoop) ProcessAsAgent(
 		response += "\n\n"
 	}
 	return response + continued, err
+}
+
+// ChatIsOpen reports whether someone sees messages to the chat right now. Only the Web UI
+// can tell; other channels deliver later.
+func (al *AgentLoop) ChatIsOpen(channel, chatID string) bool {
+	if al.channelManager == nil {
+		return false
+	}
+	target, ok := al.channelManager.GetChannel(channel)
+	if !ok {
+		return false
+	}
+	if capable, ok := target.(channels.OpenChatCapable); ok {
+		return capable.ChatIsOpen(chatID)
+	}
+	return true
+}
+
+// ReleaseIncognitoSession drops the messages of a finished incognito run. The session
+// stays marked, so nothing that ends later can reach the disk.
+func (al *AgentLoop) ReleaseIncognitoSession(sessionKey string) {
+	registry := al.GetRegistry()
+	for _, id := range registry.ListAgentIDs() {
+		if agent, ok := registry.GetAgent(id); ok && isIncognitoSession(agent.Sessions, sessionKey) {
+			agent.Sessions.(session.EphemeralSessionStore).ClearEphemeralSession(sessionKey)
+		}
+	}
 }
 
 // AgentExecPermission reports whether an agent exists and may use exec. AGENT.md is

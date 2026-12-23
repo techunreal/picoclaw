@@ -70,6 +70,8 @@ func (b *JSONLBackend) isForgotten(sessionKey string) bool {
 type EphemeralSessionStore interface {
 	SetSessionEphemeral(sessionKey string, ephemeral bool)
 	IsSessionEphemeral(sessionKey string) bool
+	// ClearEphemeralSession drops the messages; the session stays in memory only.
+	ClearEphemeralSession(sessionKey string)
 }
 
 type metaAwareStore interface {

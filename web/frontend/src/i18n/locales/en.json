@@ -1879,8 +1879,12 @@
       "disabled": "Disabled",
       "lastRunOk": "Last run OK",
       "lastRunFailed": "Last run failed",
+      "chatClosed": "Chat closed",
+      "incognito": "Incognito",
+      "incognitoHint": "Runs are not saved. The text of the task is, until it has run or is deleted.",
       "command": "Command"
     },
+    "chatClosedNote": "The incognito chat was closed, so the result was dropped and the text of the reminder was erased.",
     "schedulerStoppedHint": "The scheduler is not running. Start the gateway to let tasks run.",
     "toolDisabledHint": "The cron tool is disabled in Tools. Tasks are saved but will not run until you enable it."
   },

@@ -36,6 +36,24 @@ type CronPayload struct {
 	// AgentID is the agent that scheduled the job. The job runs with its permissions.
 	// Jobs from the Web UI and from versions before 0.1.66.1 have none.
 	AgentID string `json:"agentId,omitempty"`
+	// Incognito is set when an incognito chat wrote the job. Its runs stay in memory.
+	// The text has to be in the job file, or a restart would lose the job.
+	Incognito bool `json:"incognito,omitempty"`
+}
+
+// IncognitoJobName replaces the name of such a job, which would otherwise be the start
+// of its text. Names are written to the log.
+const IncognitoJobName = "Incognito reminder"
+
+// StatusChatClosed is the LastStatus of a job whose incognito chat was not open.
+const StatusChatClosed = "chat_closed"
+
+// ErrChatClosed is returned by a JobHandler when nobody could get the result.
+var ErrChatClosed = errors.New("the incognito chat is closed")
+
+// isSpent reports whether the text of the job was erased. It only shows how it ended.
+func (job CronJob) isSpent() bool {
+	return job.Payload.Incognito && job.Payload.Message == "" && job.Payload.Command == ""
 }
 
 type CronJobState struct {
@@ -326,7 +344,7 @@ func (cs *CronService) RunNow(jobID string) error {
 
 	found := false
 	for i := range cs.store.Jobs {
-		if cs.store.Jobs[i].ID == jobID {
+		if cs.store.Jobs[i].ID == jobID && !cs.store.Jobs[i].isSpent() {
 			found = true
 			break
 		}
@@ -407,7 +425,11 @@ func (cs *CronService) executeJobByID(jobID string) {
 	job.State.LastRunAtMS = &startTime
 	job.UpdatedAtMS = time.Now().UnixMilli()
 
-	if err != nil {
+	closed := errors.Is(err, ErrChatClosed)
+	if closed {
+		job.State.LastStatus = StatusChatClosed
+		job.State.LastError = ""
+	} else if err != nil {
 		job.State.LastStatus = "error"
 		job.State.LastError = err.Error()
 		log.Printf("[cron] ✗ job '%s' failed after %dms: %v", job.Name, execDuration, err)
@@ -419,7 +441,13 @@ func (cs *CronService) executeJobByID(jobID string) {
 	// Compute next run time
 	var nextRunStr string
 	if job.Schedule.Kind == "at" {
-		if job.DeleteAfterRun {
+		if job.DeleteAfterRun && closed {
+			// Deleting it would hide that the reminder reached nobody. Only its text goes.
+			job.Payload.Message, job.Payload.Command = "", ""
+			job.Enabled = false
+			job.State.NextRunAtMS = nil
+			nextRunStr = "(chat closed)"
+		} else if job.DeleteAfterRun {
 			cs.removeJobUnsafe(job.ID)
 			nextRunStr = "(deleted)"
 		} else {
@@ -753,7 +781,7 @@ func (cs *CronService) EnableJob(jobID string, enabled bool) *CronJob {
 
 	for i := range cs.store.Jobs {
 		job := &cs.store.Jobs[i]
-		if job.ID == jobID {
+		if job.ID == jobID && !(enabled && job.isSpent()) {
 			job.Enabled = enabled
 			job.UpdatedAtMS = time.Now().UnixMilli()
 

@@ -902,6 +902,9 @@ func setupCronTool(
 			} else if job.Schedule.Kind != "at" {
 				runs.keepNewest(job.ID)
 			}
+			if result == cron.StatusChatClosed {
+				return result, cron.ErrChatClosed
+			}
 			return result, nil
 		})
 	}

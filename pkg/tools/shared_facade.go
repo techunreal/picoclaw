@@ -61,6 +61,14 @@ func WithToolSessionContext(
 	return toolshared.WithToolSessionContext(ctx, agentID, sessionKey, scope)
 }
 
+func WithToolIncognito(ctx context.Context, incognito bool) context.Context {
+	return toolshared.WithToolIncognito(ctx, incognito)
+}
+
+func ToolIncognito(ctx context.Context) bool {
+	return toolshared.ToolIncognito(ctx)
+}
+
 func ToolChannel(ctx context.Context) string {
 	return toolshared.ToolChannel(ctx)
 }
