@@ -31,6 +31,7 @@ func (h *Handler) registerSessionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/sessions/{id}", h.handleGetSession)
 	mux.HandleFunc("PATCH /api/sessions/{id}", h.handleUpdateSession)
 	mux.HandleFunc("DELETE /api/sessions/{id}", h.handleDeleteSession)
+	mux.HandleFunc("POST /api/incognito/{id}/close", h.handleCloseIncognito)
 }
 
 // sessionFile mirrors the on-disk session JSON structure from pkg/session.

@@ -19,6 +19,7 @@ const sessionsAPIBasePath = "/sessions/"
 type sessionForgetter interface {
 	ForgetSessions(ctx context.Context, sessionKeys []string) error
 	ForgetAgent(ctx context.Context, agentID string) error
+	CloseIncognitoChat(ctx context.Context, channel, chatID string, stopWork bool) (bool, error)
 }
 
 type sessionsAPIHandler struct {
@@ -28,7 +29,8 @@ type sessionsAPIHandler struct {
 }
 
 // registerSessionsAPI mounts the internal API that the launcher calls before it deletes
-// a chat or an agent, so that the running gateway does not store it again.
+// a chat or an agent, so that the running gateway does not store it again, and when the
+// user leaves an incognito chat.
 func registerSessionsAPI(manager *channels.Manager, loop sessionForgetter, cronService *cron.CronService, token string) {
 	if manager == nil || loop == nil {
 		return
@@ -42,7 +44,7 @@ func (h *sessionsAPIHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	action := strings.Trim(strings.TrimPrefix(r.URL.Path, "/sessions"), "/")
-	if action != "forget" && action != "forget-agent" {
+	if action != "forget" && action != "forget-agent" && action != "close-incognito" {
 		writeSubagentsAPIError(w, http.StatusNotFound, "not_found", "Endpoint not found.")
 		return
 	}
@@ -53,6 +55,9 @@ func (h *sessionsAPIHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		Keys    []string `json:"keys"`
 		AgentID string   `json:"agent_id"`
+		// For close-incognito: the ID that the Web UI gave the chat.
+		ChatID   string `json:"chat_id"`
+		StopWork bool   `json:"stop_work"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&request); err != nil {
 		writeSubagentsAPIError(w, http.StatusBadRequest, "invalid_json", "Invalid JSON request body.")
@@ -62,11 +67,28 @@ func (h *sessionsAPIHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.forgetAgent(w, r, request.AgentID)
 		return
 	}
+	if action == "close-incognito" {
+		h.closeIncognito(w, r, request.ChatID, request.StopWork)
+		return
+	}
 	if err := h.loop.ForgetSessions(r.Context(), request.Keys); err != nil {
 		writeForgetError(w, err)
 		return
 	}
 	writeSubagentsJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (h *sessionsAPIHandler) closeIncognito(w http.ResponseWriter, r *http.Request, chatID string, stopWork bool) {
+	if strings.TrimSpace(chatID) == "" {
+		writeSubagentsAPIError(w, http.StatusBadRequest, "invalid_chat", "Chat id is required.")
+		return
+	}
+	closed, err := h.loop.CloseIncognitoChat(r.Context(), "pico", "pico:"+chatID, stopWork)
+	if err != nil {
+		writeForgetError(w, err)
+		return
+	}
+	writeSubagentsJSON(w, http.StatusOK, map[string]bool{"closed": closed})
 }
 
 // forgetAgent also removes the tasks of the agent, because the running service would

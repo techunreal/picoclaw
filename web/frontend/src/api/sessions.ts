@@ -90,6 +90,28 @@ export async function deleteSession(id: string): Promise<void> {
   }
 }
 
+/**
+ * Stops an incognito chat and drops its messages. Without stopWork, a chat that is still
+ * working stays as it is and the result is false.
+ */
+export async function closeIncognitoChat(
+  id: string,
+  stopWork: boolean,
+): Promise<boolean> {
+  const res = await launcherFetch(
+    `/api/incognito/${encodeURIComponent(id)}/close`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ stop_work: stopWork }),
+    },
+  )
+  if (!res.ok) {
+    throw new Error(`Failed to close incognito chat: ${res.status}`)
+  }
+  return ((await res.json()) as { closed: boolean }).closed
+}
+
 export async function updateSession(
   id: string,
   values: { title?: string; pinned?: boolean },

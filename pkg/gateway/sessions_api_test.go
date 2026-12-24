@@ -28,6 +28,39 @@ func (f *fakeForgetter) ForgetAgent(_ context.Context, id string) error {
 	return f.err
 }
 
+func (f *fakeForgetter) CloseIncognitoChat(_ context.Context, channel, chatID string, stopWork bool) (bool, error) {
+	f.calls = append(f.calls, fmt.Sprintf("close %s %s %v", channel, chatID, stopWork))
+	return stopWork, f.err
+}
+
+func TestCloseIncognitoAPI(t *testing.T) {
+	loop := &fakeForgetter{}
+	call := func(body string) *httptest.ResponseRecorder {
+		handler := &sessionsAPIHandler{loop: loop, token: "secret"}
+		req := httptest.NewRequest(http.MethodPost, "/sessions/close-incognito", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer secret")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := call(`{}`); rec.Code != http.StatusBadRequest {
+		t.Errorf("no chat = %d", rec.Code)
+	}
+	if rec := call(`{"chat_id":"a"}`); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"closed":false`) {
+		t.Errorf("working chat = %d %s", rec.Code, rec.Body)
+	}
+	if rec := call(`{"chat_id":"a","stop_work":true}`); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"closed":true`) {
+		t.Errorf("stopped chat = %d %s", rec.Code, rec.Body)
+	}
+	loop.err = agent.ErrSessionBusy
+	if rec := call(`{"chat_id":"a","stop_work":true}`); rec.Code != http.StatusConflict {
+		t.Errorf("busy = %d", rec.Code)
+	}
+	if got := loop.calls[0]; got != "close pico pico:a false" {
+		t.Errorf("call = %s", got)
+	}
+}
+
 func TestSessionsAPI(t *testing.T) {
 	service := cron.NewCronService(filepath.Join(t.TempDir(), "jobs.json"), nil)
 	every := int64(3_600_000)

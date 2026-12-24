@@ -87,6 +87,8 @@ export interface ChatStoreState {
   activeSessionId: string
   hasHydratedActiveSession: boolean
   contextUsage?: ContextUsage
+  /** Set while the user is asked whether to stop the work of an incognito chat. */
+  incognitoLeave?: { answer: (leave: boolean) => void }
 }
 
 type ChatStorePatch = Partial<ChatStoreState>

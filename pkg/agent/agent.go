@@ -69,9 +69,11 @@ type AgentLoop struct {
 	activeTurnStates sync.Map
 	// forgottenSessions holds the keys of deleted sessions, see ForgetSessions.
 	forgottenSessions sync.Map
-	subTurnCounter    atomic.Int64
-	subagentRuns      *subagentMonitor
-	usage             *usageStore
+	// incognitoChats holds the open incognito chats, see CloseIncognitoChat.
+	incognitoChats sync.Map
+	subTurnCounter atomic.Int64
+	subagentRuns   *subagentMonitor
+	usage          *usageStore
 
 	turnSeq atomic.Uint64
 
@@ -185,6 +187,10 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 			background := isBackgroundResult(msg)
 			if background && (al.isSessionForgotten(sessionKey) || al.GetRegistry().isRemoved(agentID)) {
 				continue // the chat or its agent was deleted
+			}
+			if !background && isIncognitoMessage(msg.Context.Raw) &&
+				!al.incognitoChat(msg.Channel, msg.ChatID).add(sessionKey) {
+				continue // the user has left the chat
 			}
 
 			// Atomically claim the session key with a unique placeholder sentinel

@@ -28,6 +28,7 @@ import {
 import { ChatEmptyState } from "@/components/chat/chat-empty-state"
 import { ChatMemoryToggle } from "@/components/chat/chat-memory-toggle"
 import { EditUserMessageDialog } from "@/components/chat/edit-user-message-dialog"
+import { IncognitoLeaveDialog } from "@/components/chat/incognito-leave-dialog"
 import { ModelSelector } from "@/components/chat/model-selector"
 import { TypingIndicator } from "@/components/chat/typing-indicator"
 import { UserMessage } from "@/components/chat/user-message"
@@ -48,6 +49,7 @@ import {
   hasFileTransfer,
 } from "@/features/chat/attachment-input"
 import { detailBlockKeys, displayModeFor } from "@/features/chat/chat-display"
+import { leaveIncognitoChat } from "@/features/chat/controller"
 import { stripLeakedText } from "@/features/chat/leaked-text"
 import { isIncognitoSession } from "@/features/chat/state"
 import { useChatModels } from "@/hooks/use-chat-models"
@@ -222,7 +224,9 @@ export function ChatPage() {
     return options
   })()
 
-  const handleAgentChange = (nextAgentId: string) => {
+  const handleAgentChange = async (nextAgentId: string) => {
+    // First, because the chat would otherwise move to the other agent.
+    if (!(await leaveIncognitoChat())) return
     setSelectedAgentId(nextAgentId)
     const latest = sessionsQuery.data?.find(
       (session) => (session.agent_id || "main") === nextAgentId,
@@ -249,9 +253,12 @@ export function ChatPage() {
   const setPendingAgentChat = useSetAtom(pendingAgentChatAtom)
   useEffect(() => {
     if (!pendingAgentChat) return
-    setSelectedAgentId(pendingAgentChat)
-    void newChat(pendingAgentChat)
     setPendingAgentChat(null)
+    void leaveIncognitoChat().then((left) => {
+      if (!left) return
+      setSelectedAgentId(pendingAgentChat)
+      void newChat(pendingAgentChat)
+    })
   }, [pendingAgentChat, newChat, setPendingAgentChat])
 
   const { state: gwState } = useGateway()
@@ -506,7 +513,7 @@ export function ChatPage() {
               {agentOptions.map((option) => (
                 <DropdownMenuItem
                   key={option.id}
-                  onSelect={() => handleAgentChange(option.id)}
+                  onSelect={() => void handleAgentChange(option.id)}
                   className="gap-2"
                 >
                   <AgentAvatar
@@ -724,6 +731,8 @@ export function ChatPage() {
           editLast(content, nextAttachments)
         }
       />
+
+      <IncognitoLeaveDialog />
 
       <ChatComposer
         input={input}

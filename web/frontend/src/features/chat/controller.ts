@@ -1,6 +1,7 @@
 import { getDefaultStore } from "jotai"
 import { toast } from "sonner"
 
+import { closeIncognitoChat } from "@/api/sessions"
 import {
   loadSessionMessages,
   mergeHistoryMessages,
@@ -92,7 +93,61 @@ function snapshotActiveSession(): ChatSessionSnapshot {
   }
 }
 
+let leavingIncognito = false
+let closedIncognitoId = ""
+
+function confirmIncognitoLeave(): Promise<boolean> {
+  return new Promise((resolve) => {
+    updateChatStore({
+      incognitoLeave: {
+        answer: (leave) => {
+          updateChatStore({ incognitoLeave: undefined })
+          resolve(leave)
+        },
+      },
+    })
+  })
+}
+
+/**
+ * Ends the open incognito chat before another chat is opened. The user is asked only while
+ * it is working. The result is false when the chat stays open.
+ */
+export async function leaveIncognitoChat(): Promise<boolean> {
+  const sessionId = activeSessionIdRef
+  if (!isIncognitoSession(sessionId) || sessionId === closedIncognitoId) {
+    return true
+  }
+  if (leavingIncognito) return false
+
+  leavingIncognito = true
+  try {
+    const { messages, isTyping, isTurnActive } = getChatState()
+    if (messages.length > 0) {
+      const closed =
+        !isTyping &&
+        !isTurnActive &&
+        (await closeIncognitoChat(sessionId, false))
+      if (!closed) {
+        if (!(await confirmIncognitoLeave())) return false
+        await closeIncognitoChat(sessionId, true)
+      }
+    }
+    closedIncognitoId = sessionId
+    clearConnection(sessionId)
+    return true
+  } catch (error) {
+    console.error("Failed to close the incognito chat:", error)
+    toast.error(i18n.t("chat.incognitoLeave.failed"))
+    return false
+  } finally {
+    leavingIncognito = false
+  }
+}
+
 function captureActiveSnapshot() {
+  // An incognito chat ends when it is left.
+  if (isIncognitoSession(activeSessionIdRef)) return
   backgroundSnapshots.set(activeSessionIdRef, snapshotActiveSession())
 }
 
@@ -709,14 +764,19 @@ export function editLastUserMessage(
   }
 }
 
-export async function switchChatSession(sessionId: string, agentId?: string) {
+/** The result is false when the user stayed in an incognito chat. */
+export async function switchChatSession(
+  sessionId: string,
+  agentId?: string,
+): Promise<boolean> {
   if (sessionId === activeSessionIdRef) {
     if (agentId !== undefined && agentId.trim() !== chatAgentIdRef) {
       chatAgentIdRef = agentId.trim()
       reconnectActiveSession()
     }
-    return
+    return true
   }
+  if (!(await leaveIncognitoChat())) return false
 
   captureActiveSnapshot()
   if (agentId !== undefined) {
@@ -739,7 +799,7 @@ export async function switchChatSession(sessionId: string, agentId?: string) {
   } else {
     try {
       const historyMessages = await loadSessionMessages(sessionId)
-      if (activeSessionIdRef !== sessionId) return
+      if (activeSessionIdRef !== sessionId) return true
       updateChatStore({
         messages: historyMessages,
         ...NO_ACTIVE_TURN,
@@ -764,6 +824,7 @@ export async function switchChatSession(sessionId: string, agentId?: string) {
     await connectChat()
   }
   enforceBackgroundLimit()
+  return true
 }
 
 export async function newChatSession(agentId?: string) {
@@ -776,6 +837,7 @@ export async function newChatSession(agentId?: string) {
   ) {
     return
   }
+  if (!(await leaveIncognitoChat())) return
 
   captureActiveSnapshot()
   if (targetAgent) {
@@ -798,6 +860,7 @@ export async function newChatSession(agentId?: string) {
 }
 
 export async function newIncognitoChatSession(agentId?: string) {
+  if (!(await leaveIncognitoChat())) return
   captureActiveSnapshot()
   if (agentId !== undefined) {
     chatAgentIdRef = agentId.trim()

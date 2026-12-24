@@ -66,7 +66,14 @@
     "untitledChat": "New chat",
     "newIncognitoChat": "New incognito chat",
     "incognitoBadge": "Incognito",
-    "incognitoHint": "This chat is not saved and never uses memory. It disappears when you reload the page.",
+    "incognitoHint": "This chat is not saved and never uses memory. It is gone when you open another chat or reload the page.",
+    "incognitoLeave": {
+      "title": "Leave this incognito chat?",
+      "description": "It is still working. If you leave, the answer and its subagents are stopped and the messages are gone for good.",
+      "stay": "Stay",
+      "leave": "Stop and leave",
+      "failed": "Could not close the incognito chat. It is still open. Try again."
+    },
     "memoryLabel": "Memory in this chat",
     "memoryOn": "Memory on",
     "memoryOff": "Memory off",

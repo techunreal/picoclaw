@@ -27,6 +27,9 @@ type SubagentRun struct {
 	EndedAtMS     int64  `json:"ended_at_ms,omitempty"`
 	DurationMS    int64  `json:"duration_ms"`
 	ResultPreview string `json:"result_preview,omitempty"`
+
+	rootKey string // session of the chat that the run works for
+	hidden  bool   // the incognito chat was closed; events that come later add nothing
 }
 
 // subagentMonitor keeps a bounded in-memory history of child turns. Running
@@ -57,6 +60,7 @@ func (m *subagentMonitor) recordStart(ts *turnState) {
 		m.runs[id] = run
 		m.order = append(m.order, id)
 	}
+	run.rootKey = ts.root().sessionKey
 	run.ParentTurnID = snap.ParentTurnID
 	run.AgentID = snap.AgentID
 	run.Task = previewText(subagentTaskText(snap.UserMessage), maxSubagentTaskRunes)
@@ -94,6 +98,9 @@ func (m *subagentMonitor) recordEnd(ts *turnState, reportedStatus string) {
 		m.order = append(m.order, id)
 	}
 
+	if run.hidden {
+		return
+	}
 	status := normalizeSubagentStatus(reportedStatus, ts)
 	now := time.Now()
 	duration := now.Sub(snap.StartedAt)
@@ -162,6 +169,9 @@ func (m *subagentMonitor) recordEndPayload(payload SubTurnEndPayload) {
 		m.order = append(m.order, id)
 	}
 
+	if run.hidden {
+		return
+	}
 	nextStatus := normalizeSubagentPayloadStatus(payload.Status)
 	if run.Status != "canceled" {
 		// A local cancel wins over a graceful turn result.
@@ -177,6 +187,20 @@ func (m *subagentMonitor) recordEndPayload(payload SubTurnEndPayload) {
 	m.pruneLocked()
 }
 
+// hideRunsOf drops the texts of all runs that worked for a session.
+func (m *subagentMonitor) hideRunsOf(rootKey string) {
+	if m == nil || rootKey == "" {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, run := range m.runs {
+		if run.rootKey == rootKey {
+			m.runs[id] = &SubagentRun{ID: id, Status: "canceled", rootKey: rootKey, hidden: true}
+		}
+	}
+}
+
 func (m *subagentMonitor) list() []SubagentRun {
 	if m == nil {
 		return []SubagentRun{}
@@ -188,7 +212,7 @@ func (m *subagentMonitor) list() []SubagentRun {
 	out := make([]SubagentRun, 0, len(m.order))
 	// Newest first: the order slice stores insertion order.
 	for i := len(m.order) - 1; i >= 0; i-- {
-		if run, ok := m.runs[m.order[i]]; ok {
+		if run, ok := m.runs[m.order[i]]; ok && !run.hidden {
 			out = append(out, *run)
 		}
 	}
