@@ -35,11 +35,11 @@ Returns message with:
   - text: Full text
   - tool_use: name, arguments, toolCallId
   - tool_result: toolCallId only (content omitted - re-run tool if needed)
-  - media: mediaUri (file path), mimeType
+  - media: description (type and size), and mediaUri when it is a file
 
 Notes:
 - tool_result content is not returned (can be large). Re-run the tool if you need the result.
-- Media files are stored on disk at mediaUri path, use bash to access.
+- The data of images that the user sent is not returned.
 
 Example:
   {"message_ids": ["10", "25"]}`
@@ -104,8 +104,10 @@ func (t *ExpandTool) Execute(ctx context.Context, args map[string]any) *tools.To
 				// Omit content - can be large, re-run tool if needed
 				part["toolCallId"] = p.ToolCallID
 			case "media":
-				part["mediaUri"] = p.MediaURI
-				part["mimeType"] = p.MimeType
+				part["description"] = mediaNote(p)
+				if !isDataURI(p.MediaURI) {
+					part["mediaUri"] = p.MediaURI
+				}
 			}
 			parts = append(parts, part)
 		}

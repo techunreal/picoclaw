@@ -339,6 +339,8 @@ func providerToSeahorseMessage(msg protocoltypes.Message) seahorse.Message {
 		}
 		result.Parts = append(result.Parts, part)
 	}
+	// The database keeps only the parts of such a message.
+	result.StoreContentInParts()
 
 	return result
 }

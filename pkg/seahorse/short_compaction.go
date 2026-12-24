@@ -747,11 +747,7 @@ func formatMessagesForSummary(messages []Message) string {
 	var result string
 	for _, m := range messages {
 		ts := m.CreatedAt.Format("2006-01-02 15:04 MST")
-		content := m.Content
-		if content == "" && len(m.Parts) > 0 {
-			content = partsToReadableContent(m.Parts)
-		}
-		result += fmt.Sprintf("[%s]\n%s\n\n", ts, content)
+		result += fmt.Sprintf("[%s]\n%s\n\n", ts, m.readableText())
 	}
 	return result
 }
@@ -849,11 +845,7 @@ Output requirements:
 func truncateSummary(messages []Message) string {
 	content := ""
 	for _, m := range messages {
-		c := m.Content
-		if c == "" && len(m.Parts) > 0 {
-			c = partsToReadableContent(m.Parts)
-		}
-		content += c + "\n"
+		content += m.readableText() + "\n"
 	}
 	if len(content) > 2048 {
 		content = content[:2048]

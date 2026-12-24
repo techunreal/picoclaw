@@ -84,6 +84,13 @@ func newForgetTest(t *testing.T) *forgetTest {
 		List: []config.AgentConfig{{ID: "main", Default: true, Subagents: &config.SubagentsConfig{AllowAgents: []string{"*"}}}, {ID: "research"}},
 	}}
 	provider := &blockingProvider{started: make(chan string, 8), release: make(chan struct{})}
+	f := startForgetTest(t, home, cfg, provider)
+	f.provider = provider
+	return f
+}
+
+func startForgetTest(t *testing.T, home string, cfg *config.Config, provider providers.LLMProvider) *forgetTest {
+	t.Helper()
 	msgBus := bus.NewMessageBus()
 	al := NewAgentLoop(cfg, msgBus, provider)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -99,7 +106,7 @@ func newForgetTest(t *testing.T) *forgetTest {
 		}
 	}()
 	t.Cleanup(func() { cancel(); <-done; al.Close() })
-	return &forgetTest{al: al, provider: provider, home: home}
+	return &forgetTest{al: al, home: home}
 }
 
 func (f *forgetTest) send(t *testing.T, agentID, chat, text string) {

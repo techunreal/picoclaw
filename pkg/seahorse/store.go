@@ -228,32 +228,6 @@ func insertMessageTx(ctx context.Context, db execer, msg Message) (*Message, err
 	return &msg, nil
 }
 
-// partsToReadableContent derives a readable text summary from message parts.
-// This ensures FTS5 indexing and summary formatting can access tool call information.
-func partsToReadableContent(parts []MessagePart) string {
-	var b strings.Builder
-	for i, p := range parts {
-		if i > 0 {
-			b.WriteString("\n")
-		}
-		switch p.Type {
-		case "text":
-			b.WriteString(p.Text)
-		case "tool_use":
-			fmt.Fprintf(&b, "[tool_use: %s, args: %s]", p.Name, p.Arguments)
-		case "tool_result":
-			fmt.Fprintf(&b, "[tool_result for %s: %s]", p.ToolCallID, p.Text)
-		case "media":
-			fmt.Fprintf(&b, "[media: %s (%s)]", p.MediaURI, p.MimeType)
-		default:
-			if p.Text != "" {
-				b.WriteString(p.Text)
-			}
-		}
-	}
-	return b.String()
-}
-
 // AddMessageWithParts adds a message with structured parts.
 func (s *Store) AddMessageWithParts(
 	ctx context.Context,
@@ -424,7 +398,7 @@ func (s *Store) GetMessages(ctx context.Context, convID int64, limit int, before
 		if err != nil {
 			return nil, err
 		}
-		msgs[i].Parts = parts
+		msgs[i].setParts(parts)
 	}
 
 	return msgs, nil
@@ -455,7 +429,11 @@ func (s *Store) GetMessageByID(ctx context.Context, messageID int64) (*Message, 
 		return nil, err
 	}
 	msg.CreatedAt = parseSQLiteTime(createdAt)
-	msg.Parts, _ = s.loadMessageParts(ctx, msg.ID)
+	parts, err := s.loadMessageParts(ctx, msg.ID)
+	if err != nil {
+		return nil, fmt.Errorf("load parts of message %d: %w", messageID, err)
+	}
+	msg.setParts(parts)
 	return &msg, nil
 }
 
@@ -1641,6 +1619,9 @@ func (s *Store) searchMessagesFTS(ctx context.Context, input SearchInput) ([]Sea
 	if err != nil {
 		return nil, err
 	}
+	if err := s.setSnippets(ctx, results); err != nil {
+		return nil, err
+	}
 
 	// Set total count on all results
 	for i := range results {
@@ -1661,7 +1642,26 @@ func (s *Store) searchMessagesLike(ctx context.Context, input SearchInput) ([]Se
 	}
 	defer rows.Close()
 
-	return s.scanMessageSearchResults(rows, false)
+	results, err := s.scanMessageSearchResults(rows, false)
+	if err != nil {
+		return nil, err
+	}
+	return results, s.setSnippets(ctx, results)
+}
+
+// setSnippets replaces the indexed text of messages with parts. Older versions stored the
+// data of images in it.
+func (s *Store) setSnippets(ctx context.Context, results []SearchResult) error {
+	for i := range results {
+		parts, err := s.loadMessageParts(ctx, results[i].MessageID)
+		if err != nil {
+			return err
+		}
+		if len(parts) > 0 {
+			results[i].Snippet = partsToReadableContent(parts)
+		}
+	}
+	return nil
 }
 
 func (s *Store) scanMessageSearchResults(rows *sql.Rows, withRank bool) ([]SearchResult, error) {
