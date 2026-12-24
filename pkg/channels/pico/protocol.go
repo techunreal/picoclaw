@@ -36,6 +36,10 @@ const (
 	// PayloadKeyStopped marks the answer of a turn that the user stopped.
 	PayloadKeyStopped = "stopped"
 
+	// PayloadKeyReplay marks a message that a new connection gets because it came too
+	// late for the original. The page may know the text already.
+	PayloadKeyReplay = "replay"
+
 	MessageKindThought   = "thought"
 	MessageKindToolCalls = "tool_calls"
 )

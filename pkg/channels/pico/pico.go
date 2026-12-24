@@ -538,12 +538,14 @@ func (c *PicoChannel) BeginStream(ctx context.Context, chatID string) (channels.
 		return nil, channels.ErrNotRunning
 	}
 	streamCfg := c.config.Streaming.WithDefaults(0, 1)
-	return &picoStreamer{
+	stream := &picoStreamer{
 		channel:          c,
 		chatID:           chatID,
 		throttleInterval: time.Duration(streamCfg.ThrottleSeconds) * time.Second,
 		minGrowth:        streamCfg.MinGrowthChars,
-	}, nil
+	}
+	c.rememberStream(stream)
+	return stream, nil
 }
 
 var errNoConnections = errors.New("no active connections")
@@ -575,6 +577,13 @@ type picoStreamer struct {
 	reasoningLastAt  time.Time
 	reasoningContent string
 	mu               sync.Mutex
+
+	// For connections that are opened later: when a text started, and the newest one,
+	// which the throttle may have held back.
+	startedAt          time.Time
+	latestContent      string
+	reasoningStartedAt time.Time
+	reasoningLatest    string
 }
 
 var _ bus.ContextUsageUpdater = (*picoStreamer)(nil)
@@ -687,6 +696,7 @@ func (s *picoStreamer) updateLocked(
 		return nil
 	}
 
+	s.latestContent = content
 	now := time.Now()
 	contentLen := len([]rune(content))
 	if s.messageID != "" && !force {
@@ -707,6 +717,7 @@ func (s *picoStreamer) updateReasoningLocked(ctx context.Context, content string
 		return nil
 	}
 
+	s.reasoningLatest = content
 	now := time.Now()
 	contentLen := len([]rune(content))
 	if s.reasoningID != "" && !force {
@@ -723,8 +734,10 @@ func (s *picoStreamer) sendLocked(ctx context.Context, content string, contextUs
 	now := time.Now()
 	contentLen := len([]rune(content))
 
+	s.latestContent = content
 	if s.messageID == "" {
 		s.messageID = uuid.New().String()
+		s.startedAt = now
 		payload := map[string]any{
 			PayloadKeyContent: content,
 			"message_id":      s.messageID,
@@ -771,6 +784,7 @@ func (s *picoStreamer) sendReasoningLocked(ctx context.Context, content string) 
 
 	if s.reasoningID == "" {
 		s.reasoningID = uuid.New().String()
+		s.reasoningStartedAt = now
 		payload := map[string]any{
 			PayloadKeyContent: content,
 			"message_id":      s.reasoningID,

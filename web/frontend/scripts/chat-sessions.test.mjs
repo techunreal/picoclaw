@@ -388,3 +388,39 @@ test("an answer that ends while the page connects is not missed", async () => {
   await settle()
   assert.deepEqual(contents(), ["question", "done"])
 })
+
+test("a reload during a turn shows what has arrived so far, once", async () => {
+  api = () => history(["user", "question", 1])
+  await controller.switchChatSession("replay-a")
+  const socket = socketOf("replay-a")
+  socket.open(true)
+  const thought = { message_id: "t", content: "Let me think", kind: "thought" }
+  socket.receive("message.create", { ...thought, replay: true })
+  assert.deepEqual(contents(), ["question", "Let me think"])
+  assert.equal(state().messages[1].kind, "thought")
+  assert.equal(state().isTyping, true)
+  await settle()
+  // The same connection can get both the running text and a replay of it.
+  socket.receive("message.create", { ...thought, replay: true })
+  socket.receive("message.update", { ...thought, content: "Let me think more" })
+  assert.deepEqual(contents(), ["question", "Let me think more"])
+})
+
+test("a replay of an answer that is already stored is not shown twice", async () => {
+  api = () =>
+    history(
+      ["user", "question", 1],
+      ["assistant", "I will look it up.", "2026-01-01T00:00:05Z"],
+    )
+  await controller.switchChatSession("replay-b")
+  const socket = socketOf("replay-b")
+  socket.open(true)
+  socket.receive(
+    "message.create",
+    { message_id: "a", content: "I will look it up.", replay: true },
+    1000_000_000_000,
+  )
+  assert.deepEqual(contents(), ["question", "I will look it up."])
+  await settle()
+  assert.deepEqual(contents(), ["question", "I will look it up."])
+})

@@ -4,6 +4,7 @@ import {
   parseAssistantMessageCreateState,
   parseAssistantMessageUpdateState,
 } from "@/features/chat/assistant-message-state"
+import { isStoredForm } from "@/features/chat/history"
 import { normalizeUnixTimestamp } from "@/features/chat/state"
 import type {
   ChatAttachment,
@@ -55,6 +56,30 @@ function restoreRewind(
     ...rewind.messages,
     ...current.filter((message) => !restored.has(message.id)),
   ]
+}
+
+// The page can know a replayed message: from this stream before the connection was lost, or
+// from the stored history.
+function addReplayedMessage(
+  messages: ChatMessage[],
+  replayed: ChatMessage,
+): ChatMessage[] {
+  const lastUser = messages.map((message) => message.role).lastIndexOf("user")
+  let index = messages.findIndex((message) => message.id === replayed.id)
+  if (index < 0) {
+    index = messages.findIndex(
+      (message, position) =>
+        position > lastUser && isStoredForm(message, replayed),
+    )
+  }
+  if (index < 0) return [...messages, replayed]
+  return messages.map((message, position) =>
+    position !== index
+      ? message
+      : message.id === replayed.id
+        ? { ...message, content: replayed.content }
+        : { ...message, id: replayed.id },
+  )
 }
 
 function parseAttachments(
@@ -166,21 +191,22 @@ export function handlePicoMessage(
           ? normalizeUnixTimestamp(Number(message.timestamp))
           : Date.now()
 
+      const created: ChatMessage = {
+        id: messageId,
+        role: "assistant",
+        content,
+        kind,
+        ...(modelName ? { modelName } : {}),
+        ...(toolCalls ? { toolCalls } : {}),
+        ...(payload.stopped === true ? { stopped: true } : {}),
+        attachments,
+        timestamp,
+      }
+      const replay = payload.replay === true
       apply((prev) => ({
-        messages: [
-          ...prev.messages,
-          {
-            id: messageId,
-            role: "assistant",
-            content,
-            kind,
-            ...(modelName ? { modelName } : {}),
-            ...(toolCalls ? { toolCalls } : {}),
-            ...(payload.stopped === true ? { stopped: true } : {}),
-            attachments,
-            timestamp,
-          },
-        ],
+        messages: replay
+          ? addReplayedMessage(prev.messages, created)
+          : [...prev.messages, created],
         isTyping:
           !isPlaceholder &&
           (kind === "normal" || message.type === "media.create")

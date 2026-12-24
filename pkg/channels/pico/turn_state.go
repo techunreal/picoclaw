@@ -3,6 +3,7 @@ package pico
 import (
 	"strings"
 	"sync"
+	"time"
 )
 
 const turnInProgressMessage = "The current turn is still running. " +
@@ -13,6 +14,8 @@ const turnInProgressMessage = "The current turn is still running. " +
 type sessionTurn struct {
 	mu     sync.Mutex
 	active int
+	// stream is the last answer of the running turn. Earlier ones are in the history.
+	stream *picoStreamer
 }
 
 func (c *PicoChannel) sessionTurn(sessionID string) *sessionTurn {
@@ -41,6 +44,7 @@ func (c *PicoChannel) TurnEnded(chatID string) {
 	}
 	turn.active--
 	if turn.active == 0 {
+		turn.stream = nil
 		_ = c.broadcastToSession(chatID, newTurnState(false))
 	}
 }
@@ -65,13 +69,58 @@ func (c *PicoChannel) isTurnActive(sessionID string) bool {
 	return turn.active > 0
 }
 
-// sendTurnState tells a new connection whether a turn is running, because it may
-// have missed changes while it was disconnected.
+func (c *PicoChannel) rememberStream(stream *picoStreamer) {
+	turn := c.sessionTurn(strings.TrimPrefix(stream.chatID, "pico:"))
+	turn.mu.Lock()
+	defer turn.mu.Unlock()
+	if turn.active > 0 {
+		turn.stream = stream
+	}
+}
+
+// sendTurnState tells a new connection whether a turn is running and what it has written
+// so far, because it may have missed that while it was disconnected.
 func (c *PicoChannel) sendTurnState(pc *picoConn) {
 	turn := c.sessionTurn(pc.sessionID)
 	turn.mu.Lock()
 	defer turn.mu.Unlock()
 	msg := newTurnState(turn.active > 0)
+	msg.SessionID = pc.sessionID
+	_ = pc.writeJSON(msg)
+	if turn.stream != nil {
+		turn.stream.replayTo(pc)
+	}
+}
+
+// replayTo sends the current texts. The lock keeps them in order with later updates.
+func (s *picoStreamer) replayTo(pc *picoConn) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.reasoningID != "" {
+		s.replayMessage(pc, s.reasoningID, s.reasoningLatest, s.reasoningStartedAt, map[string]any{
+			PayloadKeyKind: MessageKindThought, PayloadKeyThought: true,
+		})
+	}
+	if s.messageID != "" {
+		payload := map[string]any{}
+		if s.stopped {
+			payload[PayloadKeyStopped] = true
+		}
+		s.replayMessage(pc, s.messageID, s.latestContent, s.startedAt, payload)
+	}
+}
+
+func (s *picoStreamer) replayMessage(
+	pc *picoConn, id, content string, startedAt time.Time, payload map[string]any,
+) {
+	payload[PayloadKeyContent] = content
+	payload["message_id"] = id
+	payload[PayloadKeyReplay] = true
+	if s.modelName != "" {
+		payload[PayloadKeyModelName] = s.modelName
+	}
+	msg := newMessage(TypeMessageCreate, payload)
+	msg.Timestamp = startedAt.UnixMilli()
 	msg.SessionID = pc.sessionID
 	_ = pc.writeJSON(msg)
 }

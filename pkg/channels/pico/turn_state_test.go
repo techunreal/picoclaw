@@ -142,3 +142,78 @@ func TestRewindRequestIsRejectedWhileTurnIsActive(t *testing.T) {
 		})
 	}
 }
+
+// A page that is reloaded during a turn sees at once what the turn has written so far.
+func TestNewConnectionGetsTheRunningAnswer(t *testing.T) {
+	_, ch, dial := startTurnStateChannel(t)
+	ch.config.Streaming = config.StreamingConfig{Enabled: true, ThrottleSeconds: 60, MinGrowthChars: 1000}
+	ctx := context.Background()
+	first := dial()
+	expectTurnState(t, first, false)
+	ch.TurnStarted("pico:s1")
+	stream, err := ch.BeginStream(ctx, "pico:s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reasoning := stream.(bus.ReasoningStreamer)
+	expectReplay := func(want ...string) {
+		t.Helper()
+		conn := dial()
+		expectTurnState(t, conn, true)
+		for _, text := range want {
+			msg := readPico(t, conn)
+			if msg.Type != TypeMessageCreate || msg.Payload[PayloadKeyContent] != text || msg.Payload["replay"] != true ||
+				msg.Payload["message_id"] == "" || msg.SessionID != "s1" {
+				t.Fatalf("message = %+v, want a replay of %q", msg, text)
+			}
+			if isThought := msg.Payload[PayloadKeyKind] == MessageKindThought; isThought != strings.HasPrefix(text, "think") {
+				t.Errorf("%q: thought = %v", text, isThought)
+			}
+		}
+		_ = conn.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
+		var more PicoMessage
+		if conn.ReadJSON(&more) == nil {
+			t.Fatalf("unexpected message %+v", more)
+		}
+	}
+
+	expectReplay() // nothing was written yet
+	_ = reasoning.UpdateReasoning(ctx, "think")
+	_ = reasoning.UpdateReasoning(ctx, "think harder") // held back by the throttle
+	expectReplay("think harder")
+	_ = reasoning.FinalizeReasoning(ctx, "think harder!")
+	_ = stream.Update(ctx, "The")
+	_ = stream.Update(ctx, "The answer")
+	expectReplay("think harder!", "The answer")
+
+	// The turn stores the answer only after its end.
+	_ = stream.Finalize(ctx, "The answer.")
+	expectReplay("think harder!", "The answer.")
+	ch.TurnEnded("pico:s1")
+	last := dial()
+	expectTurnState(t, last, false)
+	_ = last.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
+	var more PicoMessage
+	if last.ReadJSON(&more) == nil {
+		t.Errorf("a turn that is over is replayed: %+v", more)
+	}
+}
+
+func TestCanceledStreamIsNotReplayed(t *testing.T) {
+	_, ch, dial := startTurnStateChannel(t)
+	ch.config.Streaming = config.StreamingConfig{Enabled: true}
+	ch.TurnStarted("pico:s1")
+	stream, err := ch.BeginStream(context.Background(), "pico:s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = stream.Update(context.Background(), "wrong")
+	stream.Cancel(context.Background())
+	conn := dial()
+	expectTurnState(t, conn, true)
+	_ = conn.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
+	var more PicoMessage
+	if conn.ReadJSON(&more) == nil {
+		t.Errorf("unexpected message %+v", more)
+	}
+}
