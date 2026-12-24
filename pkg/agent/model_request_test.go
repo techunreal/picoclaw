@@ -20,6 +20,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/seahorse"
 )
@@ -59,6 +60,11 @@ func (s *modelServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.bodies = append(s.bodies, body)
 	messages, _ := body["messages"].([]any)
 	last, _ := messages[len(messages)-1].(map[string]any)
+	if text := textOf(last["content"]); strings.Contains(text, "please fail") {
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprintf(w, `{"error":{"message":"cannot answer %s"}}`, text)
+		return
+	}
 	answer := map[string]any{"role": "assistant", "content": "ANSWER"}
 	reason := "stop"
 	if last["role"] == "user" {
@@ -563,4 +569,45 @@ func TestToolCallsKeepTheirResultsWhenTheContextIsCut(t *testing.T) {
 		t.Fatalf("%d summaries, %v", summaries, err)
 	}
 	check("after a summary")
+}
+
+type silentStreamer struct{}
+
+func (silentStreamer) Update(context.Context, string) error   { return nil }
+func (silentStreamer) Finalize(context.Context, string) error { return nil }
+func (silentStreamer) Cancel(context.Context)                 {}
+
+type silentStreams struct{}
+
+func (silentStreams) GetStreamer(context.Context, string, string, string) (bus.Streamer, bool) {
+	return silentStreamer{}, true
+}
+
+// A provider can repeat the question in its error. The log must not get it from an incognito
+// chat, neither directly nor through the runtime events.
+func TestIncognitoErrorsAreNotLogged(t *testing.T) {
+	for _, incognito := range []bool{true, false} {
+		t.Run(fmt.Sprint(incognito), func(t *testing.T) {
+			f := newRequestTest(t)
+			f.al.bus.(*bus.MessageBus).SetStreamDelegate(silentStreams{})
+			if err := logger.EnableFileLogging(filepath.Join(f.home, "gateway.log")); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(logger.DisableFileLogging)
+			raw := map[string]string{}
+			if incognito {
+				raw["incognito"] = "true"
+			}
+			f.ask(t, "please fail "+secretQuestion, raw)
+			if len(f.requests()) < 2 {
+				t.Errorf("incognito = %v: the stream was not tried first", incognito)
+			}
+			waitUntil(t, "the event of the error is not logged", func() bool {
+				return len(filesContaining(t, f.home, "agent.error")) > 0
+			})
+			if found := filesContainingSecrets(t, f.home); (len(found) == 0) != incognito {
+				t.Errorf("incognito = %v: the question is in %v", incognito, found)
+			}
+		})
+	}
 }

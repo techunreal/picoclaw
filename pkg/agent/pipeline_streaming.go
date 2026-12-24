@@ -125,7 +125,7 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 				"agent_id": ts.agent.ID,
 				"channel":  ts.channel,
 				"model":    exec.llmModel,
-				"error":    updateErr.Error(),
+				"error":    ts.errorForLog(updateErr),
 			}
 			if publisher.Published() {
 				logger.WarnCF("agent", "ChatStream update failed after visible output", logFields)
@@ -156,7 +156,7 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 				"agent_id": ts.agent.ID,
 				"channel":  ts.channel,
 				"model":    exec.llmModel,
-				"error":    streamErr.Error(),
+				"error":    ts.errorForLog(streamErr),
 			})
 			publisher.Cancel(ctx)
 			fallbackResponse, err := exec.activeProvider.Chat(
@@ -236,7 +236,7 @@ func logConfiguredStreamingSummary(
 		fields["chunk_span_ms"] = lastChunkAt.Sub(firstChunkAt).Milliseconds()
 	}
 	if streamErr != nil {
-		fields["error"] = streamErr.Error()
+		fields["error"] = ts.errorForLog(streamErr)
 	}
 	logger.DebugCF("agent", "configured streaming completed", fields)
 }
@@ -280,7 +280,7 @@ func finalizeConfiguredStreamingLLM(
 				"agent_id": ts.agent.ID,
 				"channel":  ts.channel,
 				"model":    exec.llmModel,
-				"error":    err.Error(),
+				"error":    ts.errorForLog(err),
 			})
 			return configuredStreamingVisibleError{err: err}
 		}
@@ -289,7 +289,7 @@ func finalizeConfiguredStreamingLLM(
 			"agent_id": ts.agent.ID,
 			"channel":  ts.channel,
 			"model":    exec.llmModel,
-			"error":    err.Error(),
+			"error":    ts.errorForLog(err),
 		})
 		return err
 	}

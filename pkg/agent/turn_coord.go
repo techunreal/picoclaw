@@ -387,7 +387,7 @@ func (al *AgentLoop) abortTurn(ts *turnState) (turnResult, error) {
 				ts.eventMeta("abortTurn", "turn.error"),
 				ErrorPayload{
 					Stage:   "session_restore",
-					Message: err.Error(),
+					Message: ts.errorForLog(err),
 				},
 			)
 			return turnResult{}, err

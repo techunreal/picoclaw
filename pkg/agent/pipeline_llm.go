@@ -345,7 +345,7 @@ func (p *Pipeline) CallLLM(
 					Attempt:    retry + 1,
 					MaxRetries: maxRetries,
 					Reason:     retryReason,
-					Error:      err.Error(),
+					Error:      ts.errorForLog(err),
 					Backoff:    backoff,
 				},
 			)
@@ -374,7 +374,7 @@ func (p *Pipeline) CallLLM(
 					Attempt:    retry + 1,
 					MaxRetries: maxRetries,
 					Reason:     "context_limit",
-					Error:      err.Error(),
+					Error:      ts.errorForLog(err),
 				},
 			)
 			logger.WarnCF(
@@ -400,7 +400,7 @@ func (p *Pipeline) CallLLM(
 			}); compactErr != nil {
 				logger.WarnCF("agent", "Context overflow compact failed", map[string]any{
 					"session_key": ts.sessionKey,
-					"error":       compactErr.Error(),
+					"error":       ts.errorForLog(compactErr),
 				})
 			}
 			ts.refreshRestorePointFromSession(ts.agent)
@@ -495,7 +495,7 @@ func (p *Pipeline) CallLLM(
 			ts.eventMeta("runTurn", "turn.error"),
 			ErrorPayload{
 				Stage:   "llm",
-				Message: err.Error(),
+				Message: ts.errorForLog(err),
 			},
 		)
 		logger.ErrorCF("agent", "LLM call failed",

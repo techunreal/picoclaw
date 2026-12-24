@@ -57,7 +57,7 @@ func (p *Pipeline) Finalize(
 				ts.eventMeta("runTurn", "turn.error"),
 				ErrorPayload{
 					Stage:   "session_save",
-					Message: err.Error(),
+					Message: ts.errorForLog(err),
 				},
 			)
 			cancelConfiguredStreamingLLM(turnCtx, exec)
