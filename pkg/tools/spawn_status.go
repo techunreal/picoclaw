@@ -20,6 +20,13 @@ func NewSpawnStatusTool(manager *SubagentManager) *SpawnStatusTool {
 	return &SpawnStatusTool{manager: manager}
 }
 
+// ForgetChat drops the tasks of a chat that was closed.
+func (t *SpawnStatusTool) ForgetChat(channel, chatID string) {
+	if t.manager != nil {
+		t.manager.ForgetChat(channel, chatID)
+	}
+}
+
 func (t *SpawnStatusTool) Name() string {
 	return "spawn_status"
 }

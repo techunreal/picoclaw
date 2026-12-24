@@ -3,6 +3,8 @@ package agent
 import (
 	"context"
 	"sync"
+
+	"github.com/sipeed/picoclaw/pkg/tools"
 )
 
 // incognitoChat holds the sessions of an incognito chat: one for each agent that answered
@@ -72,6 +74,18 @@ func (al *AgentLoop) CloseIncognitoChat(
 	for _, key := range keys {
 		al.ReleaseIncognitoSession(key)
 		al.subagentRuns.hideRunsOf(key)
+	}
+	registry := al.GetRegistry()
+	for _, id := range registry.ListAgentIDs() {
+		agent, ok := registry.GetAgent(id)
+		if !ok {
+			continue
+		}
+		if tool, ok := agent.Tools.Get("spawn_status"); ok {
+			if status, ok := tool.(*tools.SpawnStatusTool); ok {
+				status.ForgetChat(channel, chatID)
+			}
+		}
 	}
 	return true, nil
 }

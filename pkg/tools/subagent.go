@@ -214,6 +214,17 @@ func (sm *SubagentManager) FinishTask(taskID, status, result string) {
 	sm.pruneTasksLocked()
 }
 
+// ForgetChat drops the tasks of a chat that was closed.
+func (sm *SubagentManager) ForgetChat(channel, chatID string) {
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+	for id, task := range sm.tasks {
+		if task != nil && task.OriginChannel == channel && task.OriginChatID == chatID {
+			delete(sm.tasks, id)
+		}
+	}
+}
+
 func (sm *SubagentManager) pruneTasksLocked() {
 	if len(sm.tasks) <= maxRetainedSubagentTasks {
 		return

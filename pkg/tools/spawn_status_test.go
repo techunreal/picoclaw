@@ -404,3 +404,14 @@ func TestSpawnStatusTool_ChannelFiltering_NoContext(t *testing.T) {
 		t.Errorf("Expected task visible from no-context caller, got:\n%s", result.ForLLM)
 	}
 }
+
+func TestSpawnStatusForgetsAClosedChat(t *testing.T) {
+	manager := NewSubagentManager(nil, "model", t.TempDir())
+	gone := manager.BeginTask("secret", "", "", "pico", "pico:ghost")
+	manager.BeginTask("kept", "", "", "pico", "pico:other")
+	NewSpawnStatusTool(manager).ForgetChat("pico", "pico:ghost")
+	manager.FinishTask(gone, "canceled", "secret result")
+	if left := manager.ListTaskCopies(); len(left) != 1 || left[0].Task != "kept" {
+		t.Errorf("tasks = %+v, want only the one of the other chat", left)
+	}
+}
