@@ -36,7 +36,7 @@ function isCommandJob(job: CronJob): boolean {
   return Boolean(job.payload.command?.trim())
 }
 
-// The text of a one-time incognito reminder is erased when its chat was closed.
+// The text of a one-time incognito reminder is erased when it failed or its chat was closed.
 // The entry only says so and can only be deleted.
 function isSpent(job: CronJob): boolean {
   return (
@@ -48,10 +48,12 @@ function jobStatusBadge(job: CronJob, t: (key: string) => string) {
   if (job.state.lastStatus === "chat_closed" && (job.enabled || isSpent(job))) {
     return <Badge variant="destructive">{t("cron.status.chatClosed")}</Badge>
   }
-  if (!job.enabled) {
+  // A one-time task that failed stays in the list to show it.
+  const failed = job.state.lastStatus === "error"
+  if (!job.enabled && !(failed && job.schedule.kind === "at")) {
     return <Badge variant="outline">{t("cron.status.disabled")}</Badge>
   }
-  if (job.state.lastStatus === "error") {
+  if (failed) {
     return <Badge variant="destructive">{t("cron.status.lastRunFailed")}</Badge>
   }
   if (job.state.lastStatus === "ok") {
@@ -240,7 +242,11 @@ export function CronPage() {
               </div>
 
               <p className="text-muted-foreground line-clamp-2 text-sm">
-                {isSpent(job) ? t("cron.chatClosedNote") : job.payload.message}
+                {!isSpent(job)
+                  ? job.payload.message
+                  : job.state.lastStatus === "error"
+                    ? t("cron.failedNote")
+                    : t("cron.chatClosedNote")}
               </p>
 
               <div className="text-muted-foreground flex flex-wrap gap-x-6 gap-y-1 text-xs">

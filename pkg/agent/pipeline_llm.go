@@ -350,7 +350,7 @@ func (p *Pipeline) CallLLM(
 				},
 			)
 			logger.WarnCF("agent", "Transient LLM error, retrying after backoff", map[string]any{
-				"error":   err.Error(),
+				"error":   ts.errorForLog(err),
 				"reason":  retryReason,
 				"retry":   retry,
 				"backoff": backoff.String(),
@@ -381,7 +381,7 @@ func (p *Pipeline) CallLLM(
 				"agent",
 				"Context window error detected, attempting compression",
 				map[string]any{
-					"error": err.Error(),
+					"error": ts.errorForLog(err),
 					"retry": retry,
 				},
 			)
@@ -503,7 +503,7 @@ func (p *Pipeline) CallLLM(
 				"agent_id":  ts.agent.ID,
 				"iteration": iteration,
 				"model":     exec.llmModel,
-				"error":     err.Error(),
+				"error":     ts.errorForLog(err),
 			})
 		return ControlBreak, fmt.Errorf("LLM call failed after retries: %w", err)
 	}

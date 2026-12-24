@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -44,6 +45,9 @@ type CronTool struct {
 	commandAllowedRemotes []string
 	chatWait              time.Duration
 }
+
+// maxJobErrorRunes limits the output of a failed command in the task list.
+const maxJobErrorRunes = 500
 
 // chatReconnectWait covers a reload of the page and a restart of the gateway.
 const chatReconnectWait = 15 * time.Second
@@ -754,9 +758,9 @@ func (t *CronTool) waitForChat(ctx context.Context, channel, chatID string) bool
 	}
 }
 
-// ExecuteJob executes a cron job through the agent. It returns cron.StatusChatClosed when
-// the result of an incognito job was dropped.
-func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) string {
+// ExecuteJob executes a cron job through the agent. The error says why the job failed; it
+// is cron.ErrChatClosed when the result of an incognito job was dropped.
+func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) error {
 	// Get channel/chatID from job payload
 	channel := job.Payload.Channel
 	chatID := job.Payload.To
@@ -773,7 +777,7 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) string {
 	if job.Payload.Command != "" {
 		if problem := t.commandProblem(job.Payload.AgentID); problem != "" {
 			t.publish(channel, chatID, "Error executing scheduled command: "+problem)
-			return "ok"
+			return errors.New(problem)
 		}
 
 		args := map[string]any{
@@ -793,15 +797,18 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) string {
 
 		// A command has effects besides its output, so it also ran for a closed chat.
 		if job.Payload.Incognito && !t.waitForChat(ctx, channel, chatID) {
-			return cron.StatusChatClosed
+			return cron.ErrChatClosed
 		}
 		t.publish(channel, chatID, output)
-		return "ok"
+		if result.IsError {
+			return errors.New(utils.Truncate(result.ForLLM, maxJobErrorRunes))
+		}
+		return nil
 	}
 
 	if job.Payload.Incognito {
 		if !t.waitForChat(ctx, channel, chatID) {
-			return cron.StatusChatClosed
+			return cron.ErrChatClosed
 		}
 		ctx = WithToolIncognito(ctx, true)
 	}
@@ -811,7 +818,7 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) string {
 		if exists, _ := t.executor.AgentExecPermission(owner); !exists {
 			t.publish(channel, chatID, fmt.Sprintf(
 				"The scheduled task %q did not run: the agent %q no longer exists.", job.Name, owner))
-			return "ok"
+			return fmt.Errorf("the agent %q no longer exists", owner)
 		}
 	}
 
@@ -831,14 +838,14 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) string {
 		chatID,
 	)
 	if err != nil {
-		return fmt.Sprintf("Error: %v", err)
+		return err
 	}
 
 	if job.Payload.Incognito && !t.waitForChat(ctx, channel, chatID) {
-		return cron.StatusChatClosed
+		return cron.ErrChatClosed
 	}
 	if response != "" {
 		t.executor.PublishResponseIfNeeded(ctx, channel, chatID, sessionKey, response)
 	}
-	return "ok"
+	return nil
 }

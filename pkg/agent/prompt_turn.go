@@ -119,6 +119,14 @@ func (ts *turnState) isIncognito() bool {
 	return ts.agent != nil && isIncognitoSession(ts.agent.Sessions, ts.sessionKey)
 }
 
+// errorForLog hides the errors of incognito turns. A provider can repeat the request in them.
+func (ts *turnState) errorForLog(err error) string {
+	if ts.isIncognito() {
+		return "[incognito]"
+	}
+	return err.Error()
+}
+
 func applyInboundIncognito(
 	sessions session.SessionStore,
 	sessionKey string,

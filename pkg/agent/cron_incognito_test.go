@@ -37,7 +37,7 @@ type incognitoCronTest struct {
 	service *cron.CronService
 	tool    *tools.CronTool
 	channel *openChatChannel
-	results chan string
+	results chan error
 }
 
 func newIncognitoCronTest(t *testing.T) *incognitoCronTest {
@@ -53,14 +53,11 @@ func newIncognitoCronTest(t *testing.T) *incognitoCronTest {
 	}
 	tool.SetChatWait(50 * time.Millisecond)
 	f.al.RegisterTool(tool)
-	results := make(chan string, 8)
+	results := make(chan error, 8)
 	service.SetOnJob(func(job *cron.CronJob) (string, error) {
-		result := tool.ExecuteJob(context.Background(), job)
-		results <- result
-		if result == cron.StatusChatClosed {
-			return result, cron.ErrChatClosed
-		}
-		return result, nil
+		err := tool.ExecuteJob(context.Background(), job)
+		results <- err
+		return "", err
 	})
 	if err := service.Start(); err != nil {
 		t.Fatal(err)
@@ -103,7 +100,7 @@ func (c *incognitoCronTest) onlyJob(t *testing.T) cron.CronJob {
 	return jobs[0]
 }
 
-func (c *incognitoCronTest) runJob(t *testing.T, want string) {
+func (c *incognitoCronTest) runJob(t *testing.T, want error) {
 	t.Helper()
 	if err := c.service.RunNow(c.onlyJob(t).ID); err != nil {
 		t.Fatal(err)
@@ -111,7 +108,7 @@ func (c *incognitoCronTest) runJob(t *testing.T, want string) {
 	select {
 	case got := <-c.results:
 		if got != want {
-			t.Fatalf("result = %q, want %q", got, want)
+			t.Fatalf("result = %v, want %v", got, want)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the task did not run")
@@ -150,7 +147,7 @@ func TestReminderOfAnIncognitoChatStaysOffTheDisk(t *testing.T) {
 		t.Errorf("job = %+v", job)
 	}
 	c.expectOnDisk(t, "after adding", inTaskFile)
-	c.runJob(t, "ok")
+	c.runJob(t, nil)
 	c.expectOnDisk(t, "after a run", inTaskFile)
 	if seen := c.lastRequest(); !strings.Contains(seen, secretQuestion) {
 		t.Errorf("the task did not run:\n%s", seen)
@@ -164,7 +161,7 @@ func TestReminderOfAnIncognitoChatStaysOffTheDisk(t *testing.T) {
 func TestOneTimeReminderOfAnIncognitoChatLeavesNothing(t *testing.T) {
 	c := newIncognitoCronTest(t)
 	c.schedule(t, true, remind("at_seconds"))
-	c.runJob(t, "ok")
+	c.runJob(t, nil)
 	if jobs := c.service.ListJobs(true); len(jobs) != 0 {
 		t.Errorf("jobs = %+v, want none", jobs)
 	}
@@ -176,7 +173,7 @@ func TestReminderOfAClosedIncognitoChatIsDropped(t *testing.T) {
 	c.schedule(t, true, remind("at_seconds"))
 	c.channel.open.Store(false)
 	before := c.provider.requestCount()
-	c.runJob(t, cron.StatusChatClosed)
+	c.runJob(t, cron.ErrChatClosed)
 	if c.provider.requestCount() != before {
 		t.Error("the model was called although nobody can read the answer")
 	}
@@ -200,13 +197,13 @@ func TestRecurringReminderSurvivesAClosedChat(t *testing.T) {
 	c := newIncognitoCronTest(t)
 	c.schedule(t, true, remind("every_seconds"))
 	c.channel.open.Store(false)
-	c.runJob(t, cron.StatusChatClosed)
+	c.runJob(t, cron.ErrChatClosed)
 	job := c.onlyJob(t)
 	if job.State.LastStatus != cron.StatusChatClosed || !job.Enabled || job.Payload.Message == "" {
 		t.Errorf("job = %+v, want it to go on", job)
 	}
 	c.channel.open.Store(true)
-	c.runJob(t, "ok")
+	c.runJob(t, nil)
 	if status := c.onlyJob(t).State.LastStatus; status != "ok" {
 		t.Errorf("status = %q", status)
 	}
@@ -224,8 +221,8 @@ func TestReminderChatThatClosesDuringTheRun(t *testing.T) {
 	<-c.provider.started
 	c.channel.open.Store(false)
 	close(c.provider.release)
-	if got := <-c.results; got != cron.StatusChatClosed {
-		t.Errorf("result = %q", got)
+	if got := <-c.results; got != cron.ErrChatClosed {
+		t.Errorf("result = %v", got)
 	}
 	waitUntil(t, "the service did not save the state", func() bool {
 		return c.onlyJob(t).State.LastStatus == cron.StatusChatClosed
@@ -265,7 +262,7 @@ func TestNormalChatDoesNotReadAnIncognitoReminder(t *testing.T) {
 	if job := c.onlyJob(t); !job.Payload.Incognito || job.Name != cron.IncognitoJobName {
 		t.Errorf("job rewritten by an incognito chat = %+v", job)
 	}
-	c.runJob(t, "ok")
+	c.runJob(t, nil)
 	if found := filesContaining(t, c.home, secretQuestion); len(found) != 1 || found[0] != inTaskFile {
 		t.Errorf("the text is in %v, want only the task file", found)
 	}

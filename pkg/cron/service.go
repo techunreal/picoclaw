@@ -48,6 +48,10 @@ const IncognitoJobName = "Incognito reminder"
 // StatusChatClosed is the LastStatus of a job whose incognito chat was not open.
 const StatusChatClosed = "chat_closed"
 
+// IncognitoJobError is the LastError of a failed incognito job. The real one can repeat
+// its text.
+const IncognitoJobError = "The details are not saved, because an incognito chat scheduled this task."
+
 // ErrChatClosed is returned by a JobHandler when nobody could get the result.
 var ErrChatClosed = errors.New("the incognito chat is closed")
 
@@ -432,7 +436,10 @@ func (cs *CronService) executeJobByID(jobID string) {
 	} else if err != nil {
 		job.State.LastStatus = "error"
 		job.State.LastError = err.Error()
-		log.Printf("[cron] ✗ job '%s' failed after %dms: %v", job.Name, execDuration, err)
+		if job.Payload.Incognito {
+			job.State.LastError = IncognitoJobError
+		}
+		log.Printf("[cron] ✗ job '%s' failed after %dms: %s", job.Name, execDuration, job.State.LastError)
 	} else {
 		job.State.LastStatus = "ok"
 		job.State.LastError = ""
@@ -441,12 +448,14 @@ func (cs *CronService) executeJobByID(jobID string) {
 	// Compute next run time
 	var nextRunStr string
 	if job.Schedule.Kind == "at" {
-		if job.DeleteAfterRun && closed {
-			// Deleting it would hide that the reminder reached nobody. Only its text goes.
-			job.Payload.Message, job.Payload.Command = "", ""
+		if job.DeleteAfterRun && err != nil {
+			// Deleting it would hide that it failed or that the result reached nobody.
+			// Of an incognito job only the text goes.
+			if job.Payload.Incognito {
+				job.Payload.Message, job.Payload.Command = "", ""
+			}
 			job.Enabled = false
 			job.State.NextRunAtMS = nil
-			nextRunStr = "(chat closed)"
 		} else if job.DeleteAfterRun {
 			cs.removeJobUnsafe(job.ID)
 			nextRunStr = "(deleted)"
