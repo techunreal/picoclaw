@@ -61,8 +61,12 @@ export async function getSessions(
   return res.json()
 }
 
-export async function getSessionHistory(id: string): Promise<SessionDetail> {
+/** The result is null when the chat is not stored: it is new or was deleted. */
+export async function getSessionHistory(
+  id: string,
+): Promise<SessionDetail | null> {
   const res = await launcherFetch(`/api/sessions/${encodeURIComponent(id)}`)
+  if (res.status === 404) return null
   if (!res.ok) {
     throw new Error(`Failed to fetch session ${id}: ${res.status}`)
   }

@@ -26,6 +26,7 @@ import {
   type ChatInputDisabledReason,
 } from "@/components/chat/chat-composer"
 import { ChatEmptyState } from "@/components/chat/chat-empty-state"
+import { ChatHistoryState } from "@/components/chat/chat-history-state"
 import { ChatMemoryToggle } from "@/components/chat/chat-memory-toggle"
 import { EditUserMessageDialog } from "@/components/chat/edit-user-message-dialog"
 import { IncognitoLeaveDialog } from "@/components/chat/incognito-leave-dialog"
@@ -136,7 +137,8 @@ export function ChatPage() {
     {},
   )
 
-  const activeSessionIdForAgent = useAtomValue(chatAtom).activeSessionId
+  const { activeSessionId: activeSessionIdForAgent, historyState } =
+    useAtomValue(chatAtom)
   const sessionsQuery = useQuery({
     queryKey: ["sidebar-sessions"],
     queryFn: () => getSessions(0, 50),
@@ -651,7 +653,7 @@ export function ChatPage() {
         className="min-h-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto px-4 py-6 md:px-8 lg:px-24 xl:px-48"
       >
         <div className="mx-auto flex w-full max-w-250 flex-col gap-8 pb-8">
-          {messages.length === 0 && !isTyping && (
+          {messages.length === 0 && !isTyping && historyState === "ready" && (
             <ChatEmptyState
               hasAvailableModels={hasAvailableModels}
               defaultModelName={defaultModelName}
@@ -704,6 +706,8 @@ export function ChatPage() {
               </div>
             )
           })}
+
+          <ChatHistoryState historyState={historyState} />
 
           {isTyping && <TypingIndicator />}
         </div>

@@ -27,6 +27,8 @@ export interface ChatSessionSnapshot {
   isTurnActive: boolean
   pendingRewind?: PendingRewind
   contextUsage?: ContextUsage
+  /** Only for background caches: messages arrived, but the history was never loaded. */
+  incomplete?: boolean
 }
 
 export type ChatSessionPatch = Partial<ChatSessionSnapshot>

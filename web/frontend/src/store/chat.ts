@@ -77,7 +77,11 @@ export type ConnectionState =
   | "connected"
   | "error"
 
+/** Whether the stored messages of the open chat are shown. */
+export type HistoryState = "loading" | "ready" | "failed"
+
 export interface ChatStoreState {
+  historyState: HistoryState
   messages: ChatMessage[]
   connectionState: ConnectionState
   isTyping: boolean
@@ -94,6 +98,7 @@ export interface ChatStoreState {
 type ChatStorePatch = Partial<ChatStoreState>
 
 const DEFAULT_CHAT_STATE: ChatStoreState = {
+  historyState: "ready",
   messages: [],
   connectionState: "disconnected",
   isTyping: false,

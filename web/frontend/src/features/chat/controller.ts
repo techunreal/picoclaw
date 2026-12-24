@@ -18,7 +18,6 @@ import {
   handlePicoMessage,
 } from "@/features/chat/protocol"
 import {
-  clearStoredSessionId,
   generateSessionId,
   isIncognitoSession,
   markIncognitoSession,
@@ -146,8 +145,14 @@ export async function leaveIncognitoChat(): Promise<boolean> {
 }
 
 function captureActiveSnapshot() {
-  // An incognito chat ends when it is left.
-  if (isIncognitoSession(activeSessionIdRef)) return
+  // An incognito chat ends when it is left. A chat that did not load yet has nothing to keep.
+  if (
+    isIncognitoSession(activeSessionIdRef) ||
+    getChatState().historyState !== "ready"
+  ) {
+    backgroundSnapshots.delete(activeSessionIdRef)
+    return
+  }
   backgroundSnapshots.set(activeSessionIdRef, snapshotActiveSession())
 }
 
@@ -168,6 +173,7 @@ function applySessionPatch(sessionId: string): ApplyChatSessionPatch {
       messages: [],
       isTyping: false,
       isTurnActive: false,
+      incomplete: true,
     }
     const next = typeof patch === "function" ? patch(prev) : patch
     backgroundSnapshots.set(sessionId, {
@@ -178,6 +184,7 @@ function applySessionPatch(sessionId: string): ApplyChatSessionPatch {
         "pendingRewind" in next ? next.pendingRewind : prev.pendingRewind,
       contextUsage:
         next.contextUsage !== undefined ? next.contextUsage : prev.contextUsage,
+      incomplete: prev.incomplete,
     })
   }
 }
@@ -411,6 +418,39 @@ function enforceBackgroundLimit() {
   }
 }
 
+let historyRequest = 0
+
+// Loads the stored messages of the open chat. The result of an older request, or of a chat
+// that is not open any more, is dropped.
+async function loadActiveHistory() {
+  const sessionId = activeSessionIdRef
+  const request = ++historyRequest
+  const isCurrent = () =>
+    request === historyRequest && activeSessionIdRef === sessionId
+
+  if (getChatState().historyState !== "ready") {
+    updateChatStore({ historyState: "loading" })
+  }
+  try {
+    const history = await loadSessionMessages(sessionId)
+    if (!isCurrent()) return
+    updateChatStore((prev) => ({
+      messages: mergeHistoryMessages(history, prev.messages),
+      historyState: "ready",
+      hasHydratedActiveSession: true,
+    }))
+  } catch (error) {
+    console.error("Failed to load the chat history:", error)
+    if (!isCurrent()) return
+    updateChatStore({ historyState: "failed", hasHydratedActiveSession: true })
+  }
+}
+
+/** Loads the history again after it failed. */
+export async function retryChatHistory() {
+  await loadActiveHistory()
+}
+
 export async function hydrateActiveSession() {
   if (hydratePromise) {
     return hydratePromise
@@ -430,68 +470,11 @@ export async function hydrateActiveSession() {
     return
   }
 
-  hydratePromise = loadSessionMessages(storedSessionId)
-    .then((historyMessages) => {
-      const currentState = getChatState()
-      if (currentState.activeSessionId !== storedSessionId) {
-        return
-      }
-
-      if (currentState.messages.length > 0) {
-        updateChatStore({
-          messages: mergeHistoryMessages(
-            historyMessages,
-            currentState.messages,
-          ),
-          hasHydratedActiveSession: true,
-        })
-        return
-      }
-
-      updateChatStore({
-        messages: historyMessages,
-        isTyping: false,
-        hasHydratedActiveSession: true,
-      })
-    })
-    .catch((error) => {
-      console.error("Failed to restore last session history:", error)
-
-      const currentState = getChatState()
-      if (currentState.activeSessionId !== storedSessionId) {
-        return
-      }
-
-      if (currentState.messages.length > 0) {
-        updateChatStore({ hasHydratedActiveSession: true })
-        return
-      }
-
-      clearStoredSessionId()
-      updateChatStore({
-        messages: [],
-        isTyping: false,
-        hasHydratedActiveSession: true,
-      })
-    })
-    .finally(() => {
-      hydratePromise = null
-    })
-
+  updateChatStore({ historyState: "loading" })
+  hydratePromise = loadActiveHistory().finally(() => {
+    hydratePromise = null
+  })
   return hydratePromise
-}
-
-async function refreshActiveHistory(sessionId: string) {
-  try {
-    const history = await loadSessionMessages(sessionId)
-    if (activeSessionIdRef !== sessionId) return
-    updateChatStore((prev) => ({
-      messages: mergeHistoryMessages(history, prev.messages),
-      hasHydratedActiveSession: true,
-    }))
-  } catch (error) {
-    console.error("Failed to refresh active session history:", error)
-  }
 }
 
 interface SendChatMessageInput {
@@ -786,37 +769,23 @@ export async function switchChatSession(
 
   const cached = backgroundSnapshots.get(sessionId)
   const live = connections.get(sessionId)?.socket?.readyState === WebSocket.OPEN
-  if (cached) {
-    backgroundSnapshots.delete(sessionId)
-    updateChatStore({
-      messages: cached.messages,
-      isTyping: cached.isTyping,
-      isTurnActive: cached.isTurnActive,
-      pendingRewind: cached.pendingRewind,
-      contextUsage: cached.contextUsage,
-      hasHydratedActiveSession: true,
-    })
-  } else {
-    try {
-      const historyMessages = await loadSessionMessages(sessionId)
-      if (activeSessionIdRef !== sessionId) return true
-      updateChatStore({
-        messages: historyMessages,
-        ...NO_ACTIVE_TURN,
-        hasHydratedActiveSession: true,
-        contextUsage: undefined,
-      })
-    } catch (error) {
-      console.error("Failed to load session history:", error)
-      toast.error(i18n.t("chat.historyOpenFailed"))
-    }
-  }
+  backgroundSnapshots.delete(sessionId)
+  updateChatStore({
+    messages: cached?.messages ?? [],
+    isTyping: cached?.isTyping ?? false,
+    isTurnActive: cached?.isTurnActive ?? false,
+    pendingRewind: cached?.pendingRewind,
+    contextUsage: cached?.contextUsage,
+    historyState: cached && !cached.incomplete ? "ready" : "loading",
+    hasHydratedActiveSession: true,
+  })
 
   // When the session has a live connection, its cache/stream is authoritative.
   // Otherwise merge persisted messages (e.g. a response that completed while
   // this session was in the background) with the snapshot.
-  if (!cached || !live) {
-    void refreshActiveHistory(sessionId)
+  if (!cached || cached.incomplete || !live) {
+    await loadActiveHistory()
+    if (activeSessionIdRef !== sessionId) return true
   }
 
   if (store.get(gatewayAtom).status === "running") {
@@ -848,6 +817,7 @@ export async function newChatSession(agentId?: string) {
   updateChatStore({
     messages: [],
     ...NO_ACTIVE_TURN,
+    historyState: "ready",
     hasHydratedActiveSession: true,
     contextUsage: undefined,
   })
@@ -871,6 +841,7 @@ export async function newIncognitoChatSession(agentId?: string) {
   updateChatStore({
     messages: [],
     ...NO_ACTIVE_TURN,
+    historyState: "ready",
     hasHydratedActiveSession: true,
     contextUsage: undefined,
   })

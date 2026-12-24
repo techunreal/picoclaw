@@ -45,9 +45,10 @@ const closeRequests = () =>
   requests.filter((r) => r.path.startsWith("/api/incognito/"))
 
 beforeEach(async () => {
-  api = () => undefined
+  api = () => ({ closed: true })
   controller.disconnectChat()
   await controller.newChatSession()
+  api = () => undefined
   chat.updateChatStore({ messages: [], isTyping: false, isTurnActive: false })
   socketOf(state().activeSessionId)?.open(false)
   requests.length = 0
@@ -135,4 +136,109 @@ test("a chat that could not be closed stays open", async () => {
   assert.equal(state().activeSessionId, id)
   assert.equal(socket.readyState, FakeWebSocket.OPEN)
   assert.deepEqual(contents(), ["secret", "answer"])
+})
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 5))
+
+// Answers history requests when the test says so.
+function holdHistory() {
+  const waiting = {}
+  api = (path) =>
+    new Promise((resolve) => {
+      waiting[path.replace("/api/sessions/", "")] = resolve
+    })
+  return waiting
+}
+
+function show(...texts) {
+  chat.updateChatStore({
+    messages: texts.map((content, index) => ({
+      id: `${content}-${index}`,
+      role: "user",
+      content,
+      timestamp: index,
+    })),
+  })
+}
+
+test("a chat that is loading shows nothing of the last one", async () => {
+  show("from A")
+  chat.updateChatStore({ isTyping: true, isTurnActive: true })
+  const waiting = holdHistory()
+  const switching = controller.switchChatSession("load-b")
+  await settle()
+  assert.deepEqual(contents(), [])
+  assert.equal(state().isTyping, false)
+  assert.equal(state().historyState, "loading")
+  waiting["load-b"](history(["user", "from B", 1]))
+  await switching
+  assert.deepEqual(contents(), ["from B"])
+  assert.equal(state().historyState, "ready")
+})
+
+test("a chat that cannot be loaded is empty and can be tried again", async () => {
+  show("from A")
+  let broken = true
+  api = () => {
+    if (broken) throw new Error("no connection")
+    return history(["user", "from B", 1])
+  }
+  await controller.switchChatSession("retry-b")
+  assert.deepEqual(contents(), [])
+  assert.equal(state().historyState, "failed")
+  assert.equal(state().activeSessionId, "retry-b")
+  broken = false
+  await controller.retryChatHistory()
+  assert.deepEqual(contents(), ["from B"])
+  assert.equal(state().historyState, "ready")
+})
+
+test("switching twice mixes no chats", async () => {
+  await controller.switchChatSession("fast-a")
+  show("from A")
+  const waiting = holdHistory()
+  const toB = controller.switchChatSession("fast-b")
+  await settle()
+  const toC = controller.switchChatSession("fast-c")
+  await settle()
+  waiting["fast-c"](history(["user", "from C", 1]))
+  await toC
+  waiting["fast-b"](history(["user", "from B", 1]))
+  await toB
+  assert.deepEqual(contents(), ["from C"])
+  api = () => history(["user", "from B", 1])
+  await controller.switchChatSession("fast-b")
+  assert.deepEqual(contents(), ["from B"])
+})
+
+test("a deleted chat is empty and not an error", async () => {
+  show("from A")
+  api = () => undefined
+  await controller.switchChatSession("deleted-b")
+  assert.deepEqual(contents(), [])
+  assert.equal(state().historyState, "ready")
+})
+
+test("a reload that cannot load the chat does not forget it", async () => {
+  const key = "picoclaw:last-session-id"
+  controller.teardownChatStore()
+  localStorage.setItem(key, "reload-a")
+  chat.updateChatStore({
+    activeSessionId: "reload-a",
+    messages: [],
+    hasHydratedActiveSession: false,
+  })
+  let broken = true
+  api = () => {
+    if (broken) throw new Error("no connection")
+    return history(["user", "from A", 1])
+  }
+  controller.initializeChatStore()
+  await settle()
+  assert.equal(state().historyState, "failed")
+  assert.equal(localStorage.getItem(key), "reload-a")
+  assert.equal(socketOf("reload-a")?.sessionId, "reload-a")
+  broken = false
+  await controller.retryChatHistory()
+  assert.deepEqual(contents(), ["from A"])
 })

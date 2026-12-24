@@ -63,6 +63,7 @@ export async function loadSessionMessages(
   sessionId: string,
 ): Promise<ChatMessage[]> {
   const detail = await getSessionHistory(sessionId)
+  if (!detail) return []
   return detail.messages.map((message, index) => {
     const parsedBlocks =
       message.role === "user"
