@@ -2,6 +2,7 @@ package seahorse
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -33,15 +34,8 @@ func ownText(parts []MessagePart) string {
 // setParts gives a loaded message its parts and the matching content.
 func (m *Message) setParts(parts []MessagePart) {
 	m.Parts = parts
-	if len(parts) == 0 {
-		return
-	}
-	m.Content = ownText(parts)
-	for _, part := range parts {
-		if part.Type == "tool_use" || part.Type == "tool_result" {
-			m.Content = partsToReadableContent(parts)
-			return
-		}
+	if len(parts) > 0 {
+		m.Content = ownText(parts)
 	}
 }
 
@@ -56,20 +50,18 @@ func (m *Message) readableText() string {
 func partsToReadableContent(parts []MessagePart) string {
 	var lines []string
 	for _, p := range parts {
+		if p.Type == "tool_result" {
+			lines = append(lines, "Tool result: "+p.Text)
+			continue
+		}
+		if p.Text != "" {
+			lines = append(lines, p.Text)
+		}
 		switch p.Type {
 		case "tool_use":
-			lines = append(lines, fmt.Sprintf("[tool_use: %s, args: %s]", p.Name, p.Arguments))
-		case "tool_result":
-			lines = append(lines, fmt.Sprintf("[tool_result for %s: %s]", p.ToolCallID, p.Text))
+			lines = append(lines, "Tool call: "+p.Name+" "+p.Arguments)
 		case "media":
-			if p.Text != "" {
-				lines = append(lines, p.Text)
-			}
 			lines = append(lines, mediaNote(p))
-		default:
-			if p.Text != "" {
-				lines = append(lines, p.Text)
-			}
 		}
 	}
 	return strings.Join(lines, "\n")
@@ -119,4 +111,18 @@ func formatSize(bytes int) string {
 		return fmt.Sprintf("%d KB", bytes>>10)
 	}
 	return fmt.Sprintf("%d bytes", bytes)
+}
+
+var (
+	inlineData     = regexp.MustCompile(`(?i)data:[\w./+-]*;base64,[A-Za-z0-9+/=]*`)
+	oldPartMarkers = strings.NewReplacer("[tool_use: ", "[Tool call: ", "[tool_result for ", "[Tool result for ")
+)
+
+// cleanOldSummary removes what summaries of versions before 0.1.67.1 can repeat from the
+// texts of that time: the data of images, and markers that a model may imitate.
+func cleanOldSummary(content string) string {
+	if strings.Contains(content, ";base64,") {
+		content = inlineData.ReplaceAllString(content, "image data")
+	}
+	return oldPartMarkers.Replace(content)
 }

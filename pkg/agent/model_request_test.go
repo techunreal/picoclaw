@@ -130,8 +130,11 @@ func (f *requestTest) ask(t *testing.T, text string, raw map[string]string, medi
 		if len(requests) == before {
 			return false
 		}
-		messages := requests[len(requests)-1]["messages"].([]any)
-		calling := callPattern.MatchString(text) && messages[len(messages)-1].(map[string]any)["role"] == "user"
+		calling := callPattern.MatchString(text)
+		for _, request := range requests[before:] {
+			messages := request["messages"].([]any)
+			calling = calling && messages[len(messages)-1].(map[string]any)["role"] != "tool"
+		}
 		idle := true
 		f.al.activeTurnStates.Range(func(any, any) bool { idle = false; return false })
 		return idle && !calling
@@ -377,4 +380,187 @@ func TestImageDataOfOldRecordsStaysInside(t *testing.T) {
 	if err := db.QueryRow(`SELECT content FROM messages WHERE message_id = 1`).Scan(&content); err != nil || content != old {
 		t.Errorf("the chat was rebuilt: %.80q, %v", content, err)
 	}
+}
+
+var wrappers = []string{"[tool_use:", "[tool_result for", "base64"}
+
+const readNote = `call: read_file {"path":"note.txt"}`
+
+func messagesWithRole(request map[string]any, role string) []map[string]any {
+	var found []map[string]any
+	for _, item := range request["messages"].([]any) {
+		if msg := item.(map[string]any); msg["role"] == role {
+			found = append(found, msg)
+		}
+	}
+	return found
+}
+
+func TestToolCallsGoBackAsTheModelWroteThem(t *testing.T) {
+	f := newRequestTest(t)
+	first := f.ask(t, readNote, nil)
+	result := messagesWithRole(first[len(first)-1], "tool")[0]["content"]
+	if !strings.Contains(textOf(result), "FILECONTENT") {
+		t.Fatalf("the tool said %q", result)
+	}
+	expect := func(when string, request map[string]any) {
+		t.Helper()
+		call, answer := messagesWithRole(request, "assistant")[0], messagesWithRole(request, "tool")[0]
+		if call["content"] != beforeToolText {
+			t.Errorf("%s: the model wrote %q", when, call["content"])
+		}
+		function := call["tool_calls"].([]any)[0].(map[string]any)["function"].(map[string]any)
+		if function["name"] != "read_file" || function["arguments"] != `{"path":"note.txt"}` {
+			t.Errorf("%s: call = %v", when, function)
+		}
+		if answer["content"] != result {
+			t.Errorf("%s: result = %q, want %q", when, answer["content"], result)
+		}
+		if expectPairs(t, when, request) == 0 {
+			t.Errorf("%s: no tool call", when)
+		}
+		f.expectClean(t, when, []map[string]any{request}, wrappers...)
+	}
+	expect("next turn", f.ask(t, "and now?", nil)[0])
+	expect("regenerate", f.ask(t, "and now?", map[string]string{"regenerate": "true"})[0])
+
+	// The search still knows the name, the arguments, the sentence and the result.
+	for _, word := range []string{"read_file", "note.txt", beforeToolText, "FILECONTENT"} {
+		results, err := f.al.contextManager.(*seahorseContextManager).engine.GetRetrieval().
+			Grep(context.Background(), seahorse.GrepInput{Pattern: word})
+		if err != nil || len(results.Messages) == 0 {
+			t.Errorf("%s is not found: %v", word, err)
+		}
+	}
+	search := f.ask(t, `call: short_grep {"pattern":"FILECONTENT"}`, nil)
+	expand := f.ask(t, `call: short_expand {"message_ids":["1","2","3","4","5","6"]}`, nil)
+	all := append(append(search, expand...), f.compact(t, 100)...)
+	f.expectClean(t, "search, expand and summary", all, wrappers...)
+	if summary := fmt.Sprint(all[len(all)-1]); !strings.Contains(summary, "read_file") || !strings.Contains(summary, "FILECONTENT") {
+		t.Error("the summary does not know the tool call")
+	}
+}
+
+// The sentence before the tool is not in records of older versions. It stays empty.
+func TestToolCallsOfOldRecords(t *testing.T) {
+	f := newRequestTest(t)
+	f.ask(t, readNote, nil)
+	db := f.database(t)
+	for _, change := range []string{
+		`UPDATE message_parts SET text = '' WHERE type = 'tool_use'`,
+		`UPDATE messages SET content = (SELECT '[tool_use: ' || name || ', args: ' || arguments || ']' FROM message_parts p
+			WHERE p.message_id = messages.message_id) WHERE message_id IN (SELECT message_id FROM message_parts WHERE type = 'tool_use')`,
+		`UPDATE messages SET content = (SELECT '[tool_result for ' || tool_call_id || ': ' || text || ']' FROM message_parts p
+			WHERE p.message_id = messages.message_id) WHERE message_id IN (SELECT message_id FROM message_parts WHERE type = 'tool_result')`,
+	} {
+		if result, err := db.Exec(change); err != nil {
+			t.Fatal(err)
+		} else if changed, _ := result.RowsAffected(); changed != 1 {
+			t.Fatalf("%d records changed", changed)
+		}
+	}
+	next := f.ask(t, "and now?", nil)[0]
+	if content := messagesWithRole(next, "assistant")[0]["content"]; content != nil && content != "" {
+		t.Errorf("the content of the old call is %q", content)
+	}
+	if content := textOf(messagesWithRole(next, "tool")[0]["content"]); !strings.Contains(content, "FILECONTENT") {
+		t.Errorf("result = %q", content)
+	}
+	expectPairs(t, "old records", next)
+	all := append([]map[string]any{next}, f.ask(t, `call: short_grep {"pattern":"FILECONTENT"}`, nil)...)
+	all = append(all, f.ask(t, `call: short_expand {"message_ids":["1","2","3"]}`, nil)...)
+	all = append(all, f.compact(t, 100)...)
+	f.expectClean(t, "old records", all, wrappers...)
+
+	// The session file is the same chat: nothing is rebuilt.
+	key := f.sessionKey(t)
+	history := f.al.GetRegistry().GetDefaultAgent().Sessions.GetHistory(key)
+	if err := f.al.contextManager.(historyReconciler).ReconcileHistory(context.Background(), key, history); err != nil {
+		t.Fatal(err)
+	}
+	var old int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM messages WHERE content LIKE '[tool_%'`).Scan(&old); err != nil || old != 2 {
+		t.Errorf("%d old records are left, want 2 (%v)", old, err)
+	}
+}
+
+func TestStoredTokensMatchWhatTheModelGets(t *testing.T) {
+	f := newRequestTest(t)
+	f.ask(t, imageQuestion, nil, randomImage(50_000))
+	f.ask(t, readNote+"\n"+readNote, nil)
+	f.ask(t, "and now?", nil)
+	got, err := f.al.contextManager.Assemble(context.Background(), &AssembleRequest{
+		SessionKey: f.sessionKey(t), Budget: 100_000, MaxTokens: 1000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := 0
+	for _, msg := range got.History {
+		want += EstimateMessageTokens(msg)
+	}
+	var stored int
+	if err := f.database(t).QueryRow(`SELECT SUM(token_count) FROM context_items`).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored != want || len(got.History) != 9 {
+		t.Errorf("stored = %d tokens, the model gets %d messages with %d", stored, len(got.History), want)
+	}
+}
+
+func TestToolCallsKeepTheirResultsWhenTheContextIsCut(t *testing.T) {
+	f := newRequestTest(t)
+	for range 20 {
+		f.ask(t, readNote+"\n"+readNote, nil)
+	}
+	key := f.sessionKey(t)
+	agent := f.al.GetRegistry().GetDefaultAgent()
+	check := func(when string) {
+		t.Helper()
+		request := f.ask(t, "and now?", nil)[0]
+		if expectPairs(t, when, request) == 0 {
+			t.Errorf("%s: no tool call is left", when)
+		}
+		f.expectClean(t, when, []map[string]any{request}, wrappers...)
+		// The answer to the last question is written again.
+		request = f.ask(t, "and now?", map[string]string{"regenerate": "true"})[0]
+		expectPairs(t, when+", regenerated", request)
+		f.expectClean(t, when+", regenerated", []map[string]any{request}, wrappers...)
+	}
+	check("whole history")
+	// Every possible place for the cut.
+	for budget := 1100; budget < 6000; budget += 37 {
+		got, err := f.al.contextManager.Assemble(context.Background(), &AssembleRequest{
+			SessionKey: key, Budget: budget, MaxTokens: 1000,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		open := map[string]bool{}
+		for _, msg := range sanitizeHistoryForProvider(got.History) {
+			if msg.Role == "tool" {
+				if !open[msg.ToolCallID] {
+					t.Fatalf("budget %d: result %s has no call", budget, msg.ToolCallID)
+				}
+				delete(open, msg.ToolCallID)
+				continue
+			}
+			if len(open) > 0 {
+				t.Fatalf("budget %d: calls without a result: %v", budget, open)
+			}
+			for _, call := range msg.ToolCalls {
+				open[call.ID] = true
+			}
+		}
+	}
+	if err := f.al.contextManager.Compact(context.Background(), &CompactRequest{
+		SessionKey: key, Reason: ContextCompressReasonSummarize, Budget: agent.ContextWindow,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var summaries int
+	if err := f.database(t).QueryRow(`SELECT COUNT(*) FROM summaries`).Scan(&summaries); err != nil || summaries == 0 {
+		t.Fatalf("%d summaries, %v", summaries, err)
+	}
+	check("after a summary")
 }
