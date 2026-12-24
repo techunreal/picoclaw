@@ -242,3 +242,149 @@ test("a reload that cannot load the chat does not forget it", async () => {
   await controller.retryChatHistory()
   assert.deepEqual(contents(), ["from A"])
 })
+
+// Starts a turn in a stored chat. Its answer is half done.
+async function startTurn(id) {
+  api = () => history(["user", "old question", 1], ["assistant", "old", 2])
+  await controller.switchChatSession(id)
+  const socket = socketOf(id)
+  socket.open(false)
+  await settle()
+  controller.sendChatMessage({ content: "question" })
+  socket.turnState(true)
+  socket.receive(
+    "message.create",
+    { message_id: "half", content: "The answer is" },
+    1000_000_000_000,
+  )
+  return socket
+}
+
+const answered = (...more) =>
+  history(
+    ["user", "old question", 1],
+    ["assistant", "old", 2],
+    ["user", "question", "2026-01-01T00:00:00Z"],
+    ...more,
+  )
+
+async function reconnect(id, active) {
+  await controller.connectChat()
+  socketOf(id).open(active)
+  await settle()
+  return socketOf(id)
+}
+
+test("an answer that ended while the connection was lost is complete", async () => {
+  const socket = await startTurn("lost-a")
+  socket.drop()
+  assert.equal(state().isTyping, false)
+  api = () =>
+    answered(["assistant", "The answer is 42.", "2026-01-01T00:00:05Z"])
+  await reconnect("lost-a", false)
+  assert.deepEqual(contents(), [
+    "old question",
+    "old",
+    "question",
+    "The answer is 42.",
+  ])
+  assert.equal(state().isTyping, false)
+  assert.equal(state().isTurnActive, false)
+})
+
+test("half an answer that was replaced does not stay", async () => {
+  const socket = await startTurn("lost-b")
+  socket.receive("message.create", {
+    message_id: "call",
+    content: "",
+    kind: "tool_calls",
+    tool_calls: [{ id: "1", function: { name: "exec", arguments: "{}" } }],
+  })
+  socket.drop()
+  api = () => answered(["assistant", "Something else", "2026-01-01T00:00:05Z"])
+  await reconnect("lost-b", false)
+  assert.deepEqual(contents().slice(2), ["question", "Something else"])
+})
+
+test("a turn that still runs after a reconnect goes on", async () => {
+  const socket = await startTurn("lost-c")
+  socket.drop()
+  api = () => answered()
+  const next = await reconnect("lost-c", true)
+  assert.equal(state().isTyping, true)
+  next.receive("message.update", {
+    message_id: "half",
+    content: "The answer is 42.",
+  })
+  next.turnState(false)
+  assert.deepEqual(contents().slice(2), ["question", "The answer is 42."])
+  assert.equal(state().isTyping, false)
+})
+
+test("the final text can arrive before the history", async () => {
+  const socket = await startTurn("lost-d")
+  socket.drop()
+  const waiting = holdHistory()
+  const next = await reconnect("lost-d", true)
+  next.receive("message.update", {
+    message_id: "half",
+    content: "The answer is 4",
+  })
+  waiting["lost-d"](
+    answered(["assistant", "The answer is 42.", "2026-01-01T00:00:05Z"]),
+  )
+  await settle()
+  next.receive("message.update", {
+    message_id: "half",
+    content: "The answer is 42.",
+  })
+  assert.deepEqual(contents().slice(2), ["question", "The answer is 42."])
+})
+
+test("messages that are not stored survive a reconnect", async () => {
+  const socket = await startTurn("lost-e")
+  socket.receive("message.update", {
+    message_id: "half",
+    content: "Provider error",
+  })
+  socket.turnState(false)
+  socket.drop()
+  api = () => answered()
+  await reconnect("lost-e", false)
+  assert.deepEqual(contents().slice(2), ["question", "Provider error"])
+})
+
+test("a failed refresh keeps the messages and can be tried again", async () => {
+  const socket = await startTurn("lost-f")
+  socket.drop()
+  api = () => {
+    throw new Error("no connection")
+  }
+  await reconnect("lost-f", false)
+  assert.equal(state().historyState, "failed")
+  assert.deepEqual(contents().slice(2), ["question", "The answer is"])
+  api = () =>
+    answered(["assistant", "The answer is 42.", "2026-01-01T00:00:05Z"])
+  await controller.retryChatHistory()
+  assert.deepEqual(contents().slice(2), ["question", "The answer is 42."])
+})
+
+test("a background chat whose connection was lost is refreshed", async () => {
+  const socket = await startTurn("lost-g")
+  await controller.newChatSession()
+  socket.drop()
+  api = () =>
+    answered(["assistant", "The answer is 42.", "2026-01-01T00:00:05Z"])
+  await controller.switchChatSession("lost-g")
+  assert.deepEqual(contents().slice(2), ["question", "The answer is 42."])
+})
+
+test("an answer that ends while the page connects is not missed", async () => {
+  // The history was read during the turn, and the connection came after it.
+  api = () => history(["user", "question", 1])
+  await controller.switchChatSession("late-a")
+  api = () => history(["user", "question", 1], ["assistant", "done", 2])
+  socketOf("late-a").open(false)
+  await settle()
+  assert.deepEqual(contents(), ["question", "done"])
+})

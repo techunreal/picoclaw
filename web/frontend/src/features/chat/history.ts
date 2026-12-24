@@ -7,6 +7,8 @@ import {
 } from "@/features/chat/tool-calls"
 import type { ChatAttachment, ChatMessage } from "@/store/chat"
 
+const HISTORY_ID_PREFIX = "hist-"
+
 function toChatAttachments({
   media,
   attachments,
@@ -71,7 +73,7 @@ export async function loadSessionMessages(
         : { text: message.content, attachments: [] as ChatAttachment[] }
 
     return {
-      id: `hist-${index}-${Date.now()}`,
+      id: `${HISTORY_ID_PREFIX}${index}-${message.created_at ?? ""}`,
       role: message.role,
       content: parsedBlocks.text,
       kind:
@@ -94,62 +96,76 @@ export async function loadSessionMessages(
   })
 }
 
-function normalizeMessageTimestamp(timestamp: number | string): string {
-  if (typeof timestamp === "number") {
-    return String(normalizeUnixTimestamp(timestamp))
+function timestampMs(timestamp: number | string): number {
+  const numeric = Number(timestamp)
+  if (Number.isFinite(numeric)) return normalizeUnixTimestamp(numeric)
+  const parsed = Date.parse(timestamp as string)
+  return Number.isNaN(parsed) ? 0 : parsed
+}
+
+function hasSameToolCalls(left: ChatMessage, right: ChatMessage): boolean {
+  const ids = (message: ChatMessage) =>
+    (message.toolCalls ?? []).map((toolCall) => toolCall.id ?? "").join("|")
+  return (
+    toolCallsSignature(left.toolCalls) ===
+      toolCallsSignature(right.toolCalls) ||
+    (/[^|]/.test(ids(left)) && ids(left) === ids(right))
+  )
+}
+
+/**
+ * Reports whether a stored message is the final form of one that arrived live. A live
+ * answer can still be incomplete; the stored one was written after it had started.
+ */
+export function isStoredForm(stored: ChatMessage, live: ChatMessage): boolean {
+  if (
+    stored.role !== live.role ||
+    (stored.kind ?? "normal") !== (live.kind ?? "normal")
+  ) {
+    return false
   }
+  if (live.kind === "tool_calls") return hasSameToolCalls(stored, live)
 
-  const trimmed = timestamp.trim()
-  if (/^-?\d+(\.\d+)?$/.test(trimmed)) {
-    return String(normalizeUnixTimestamp(Number(trimmed)))
-  }
-
-  const parsed = Date.parse(trimmed)
-  return Number.isNaN(parsed) ? trimmed : String(parsed)
+  const text = live.content.trim()
+  if (stored.content.trim() === text) return true
+  return (
+    live.role === "assistant" &&
+    text !== "" &&
+    stored.content.trimStart().startsWith(text) &&
+    timestampMs(stored.timestamp) >= timestampMs(live.timestamp)
+  )
 }
 
-function messageSignature(message: ChatMessage): string {
-  const attachmentSignature = (message.attachments ?? [])
-    .map(
-      (attachment) =>
-        `${attachment.type}\u0001${attachment.url}\u0001${attachment.filename ?? ""}`,
-    )
-    .join("\u0002")
-
-  return `${message.role}\u0000${message.content}\u0000${normalizeMessageTimestamp(
-    message.timestamp,
-  )}\u0000${message.kind ?? ""}\u0000${message.modelName ?? ""}\u0000${attachmentSignature}\u0000${toolCallsSignature(
-    message.toolCalls,
-  )}`
-}
-
-function comparableTimestamp(timestamp: number | string): number {
-  const normalized = normalizeMessageTimestamp(timestamp)
-  const numeric = Number(normalized)
-  return Number.isFinite(numeric) ? numeric : 0
-}
-
+/**
+ * Puts the stored history in the place of what is shown. A live message that is not stored,
+ * such as an error or a question that was just sent, stays unless isLost says otherwise.
+ */
 export function mergeHistoryMessages(
-  historyMessages: ChatMessage[],
-  currentMessages: ChatMessage[],
+  history: ChatMessage[],
+  current: ChatMessage[],
+  isLost: (message: ChatMessage) => boolean = () => false,
 ): ChatMessage[] {
-  const currentIds = new Set(currentMessages.map((message) => message.id))
-  const currentSignatures = new Set(
-    currentMessages.map((message) => messageSignature(message)),
-  )
-
-  const merged = [
-    ...historyMessages.filter(
-      (message) =>
-        !currentIds.has(message.id) &&
-        !currentSignatures.has(messageSignature(message)),
-    ),
-    ...currentMessages,
-  ]
-
-  return merged.sort(
-    (left, right) =>
-      comparableTimestamp(left.timestamp) -
-      comparableTimestamp(right.timestamp),
-  )
+  const merged: ChatMessage[] = []
+  let next = 0
+  let unstored: ChatMessage[] = []
+  for (const live of current) {
+    if (live.id.startsWith(HISTORY_ID_PREFIX)) continue
+    const found = history.findIndex(
+      (stored, index) => index >= next && isStoredForm(stored, live),
+    )
+    if (found < 0) {
+      if (!isLost(live)) unstored.push(live)
+      continue
+    }
+    const stored = history[found]
+    merged.push(...history.slice(next, found), ...unstored, {
+      ...stored,
+      // Later updates of the gateway name the live message.
+      id: live.id,
+      attachments: stored.attachments ?? live.attachments,
+    })
+    unstored = []
+    next = found + 1
+  }
+  return [...merged, ...history.slice(next), ...unstored]
 }

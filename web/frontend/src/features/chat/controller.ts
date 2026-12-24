@@ -28,6 +28,7 @@ import { invalidateSocket } from "@/features/chat/websocket"
 import i18n from "@/i18n"
 import {
   type ChatAttachment,
+  type ChatMessage,
   getChatState,
   updateChatStore,
 } from "@/store/chat"
@@ -44,6 +45,10 @@ interface SessionConnection {
   reconnectAttempts: number
   lastActivity: number
   closedByUs: boolean
+  /** The gateway has not told yet whether a turn is running. */
+  awaitsTurnState: boolean
+  /** Messages that arrived since the connection was opened. */
+  seenMessageIds: Set<string>
 }
 
 const NO_ACTIVE_TURN = {
@@ -53,6 +58,8 @@ const NO_ACTIVE_TURN = {
 }
 
 const connections = new Map<string, SessionConnection>()
+// Chats that may have missed messages while they had no connection.
+const missedSessions = new Map<string, { turnActive: boolean }>()
 const backgroundSnapshots = new Map<string, ChatSessionSnapshot>()
 const MAX_BACKGROUND_CONNECTIONS = 4
 const MAX_BACKGROUND_RECONNECTS = 2
@@ -189,7 +196,25 @@ function applySessionPatch(sessionId: string): ApplyChatSessionPatch {
   }
 }
 
+function sessionSnapshot(sessionId: string): ChatSessionSnapshot | undefined {
+  return sessionId === activeSessionIdRef
+    ? snapshotActiveSession()
+    : backgroundSnapshots.get(sessionId)
+}
+
+function markMissed(sessionId: string) {
+  // An incognito chat has no stored history to catch up with.
+  if (isIncognitoSession(sessionId)) return
+  const snapshot = sessionSnapshot(sessionId)
+  missedSessions.set(sessionId, {
+    turnActive:
+      Boolean(snapshot?.isTurnActive || snapshot?.isTyping) ||
+      missedSessions.get(sessionId)?.turnActive === true,
+  })
+}
+
 function closeConnection(connection: SessionConnection) {
+  if (connection.socket) markMissed(connection.sessionId)
   connection.closedByUs = true
   if (connection.reconnectTimer !== null) {
     window.clearTimeout(connection.reconnectTimer)
@@ -288,6 +313,8 @@ function connectSession(sessionId: string, agentId: string) {
       reconnectAttempts: 0,
       lastActivity: Date.now(),
       closedByUs: false,
+      awaitsTurnState: true,
+      seenMessageIds: new Set(),
     }
     connections.set(sessionId, connection)
   }
@@ -304,6 +331,8 @@ function connectSession(sessionId: string, agentId: string) {
     connection.connecting = false
     connection.reconnectAttempts = 0
     connection.lastActivity = Date.now()
+    connection.awaitsTurnState = true
+    connection.seenMessageIds.clear()
     if (sessionId === activeSessionIdRef) {
       updateChatStore({ connectionState: "connected" })
     }
@@ -314,7 +343,16 @@ function connectSession(sessionId: string, agentId: string) {
     connection.lastActivity = Date.now()
     try {
       const message = JSON.parse(event.data) as PicoMessage
+      if (typeof message.payload?.message_id === "string") {
+        connection.seenMessageIds.add(message.payload.message_id)
+      }
       handlePicoMessage(message, sessionId, applySessionPatch(sessionId))
+      if (message.type === "turn.state" && connection.awaitsTurnState) {
+        connection.awaitsTurnState = false
+        if (sessionId === activeSessionIdRef && mayHaveMissedMessages()) {
+          void loadActiveHistory()
+        }
+      }
     } catch {
       console.warn("Non-JSON message from pico:", event.data)
     }
@@ -325,6 +363,7 @@ function connectSession(sessionId: string, agentId: string) {
     connection.socket = null
     connection.connecting = false
     if (connection.closedByUs) return
+    markMissed(sessionId)
     // The turn state is unknown now; the gateway sends it on reconnect.
     applySessionPatch(sessionId)(NO_ACTIVE_TURN)
     if (sessionId === activeSessionIdRef) {
@@ -418,6 +457,36 @@ function enforceBackgroundLimit() {
   }
 }
 
+// Reports whether the gateway may have sent something between the last look into the
+// history and this connection.
+function mayHaveMissedMessages(): boolean {
+  if (isIncognitoSession(activeSessionIdRef)) return false
+  const { messages, isTurnActive } = getChatState()
+  const last = messages.at(-1)
+  const unanswered =
+    last !== undefined &&
+    (last.role === "user" || (last.kind ?? "normal") !== "normal")
+  return missedSessions.has(activeSessionIdRef) || isTurnActive || unanswered
+}
+
+// Reports which messages of the page are left over from a turn that went on without it.
+// What the gateway still sends or has stored is newer.
+function lostMessages(
+  sessionId: string,
+  messages: ChatMessage[],
+): (message: ChatMessage) => boolean {
+  if (!missedSessions.get(sessionId)?.turnActive) return () => false
+  const seen = connections.get(sessionId)?.seenMessageIds
+  const lastUser = messages.map((message) => message.role).lastIndexOf("user")
+  const lost = new Set(
+    messages
+      .slice(lastUser + 1)
+      .map((message) => message.id)
+      .filter((id) => !seen?.has(id)),
+  )
+  return (message) => lost.has(message.id)
+}
+
 let historyRequest = 0
 
 // Loads the stored messages of the open chat. The result of an older request, or of a chat
@@ -431,14 +500,23 @@ async function loadActiveHistory() {
   if (getChatState().historyState !== "ready") {
     updateChatStore({ historyState: "loading" })
   }
+  const missed = missedSessions.get(sessionId)
   try {
     const history = await loadSessionMessages(sessionId)
     if (!isCurrent()) return
     updateChatStore((prev) => ({
-      messages: mergeHistoryMessages(history, prev.messages),
+      messages: mergeHistoryMessages(
+        history,
+        prev.messages,
+        lostMessages(sessionId, prev.messages),
+      ),
       historyState: "ready",
       hasHydratedActiveSession: true,
     }))
+    // The connection can have been lost again in the meantime.
+    if (missedSessions.get(sessionId) === missed) {
+      missedSessions.delete(sessionId)
+    }
   } catch (error) {
     console.error("Failed to load the chat history:", error)
     if (!isCurrent()) return
@@ -780,10 +858,8 @@ export async function switchChatSession(
     hasHydratedActiveSession: true,
   })
 
-  // When the session has a live connection, its cache/stream is authoritative.
-  // Otherwise merge persisted messages (e.g. a response that completed while
-  // this session was in the background) with the snapshot.
-  if (!cached || cached.incomplete || !live) {
+  // With a connection that was never lost, the cached messages are complete.
+  if (!cached || cached.incomplete || !live || missedSessions.has(sessionId)) {
     await loadActiveHistory()
     if (activeSessionIdRef !== sessionId) return true
   }
