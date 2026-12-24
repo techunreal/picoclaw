@@ -6,6 +6,50 @@ All notable changes to this fork of PicoClaw. Versions use the
 Earlier versions up to `0.1.27` are recorded as git tags. This file starts
 with the first batch that was built locally before tagging.
 
+## [0.1.67.1] - 2026-12-24
+
+### Added
+- A chat whose messages cannot be loaded has a "Try again" button.
+
+### Changed
+- **Leaving an incognito chat ends it.** Its connection is closed, its turns and subagents
+  are stopped and its messages are dropped from memory. The page asks first, but only
+  while something is still running. Closing or reloading the tab works as before.
+- A one-time task that fails stays in the list with its error. It was deleted, so nobody
+  saw that it had failed. An incognito task keeps only its row, without its text.
+- The note that an agent gets with the result of a background task no longer looks like a
+  system message. Some models took it for a prompt injection. Results from older versions
+  are shown like new ones; their records are not changed.
+
+### Fixed
+- **Images no longer fill the context.** The whole base64 data of an image was stored as the
+  text of its message. It went to the model as text in every later turn and into
+  summaries, and what the user had written next to the image was lost for the model and
+  for the search. The text is now what the user wrote and a note such as
+  `[image: image/jpeg, 2.9 MB]`; the image itself still goes to the model. Records of older
+  versions are not changed, but their data is left out when they are read.
+- **Models read their own tool calls again as they wrote them.** In later turns the
+  sentence before a tool call was replaced by `[tool_use: ...]`, and every result was
+  wrapped in `[tool_result for ...]`. Records of older versions do not have the sentence;
+  it stays empty. The search still finds tools by name and arguments.
+- **A failed scheduled task no longer shows "Last run OK".** This covers model errors,
+  commands that fail or are refused, and tasks of a deleted agent.
+- **Switching chats never shows messages of another chat.** They stayed on screen until the
+  next history had arrived, and for good when it could not be loaded. Switching twice
+  could also store the messages of one chat under another. A reload that cannot load
+  the last chat does not forget it any more.
+- **After a lost connection the last answer is complete.** An answer that ended in the
+  meantime was missing or stayed half done until the page was reloaded.
+- **A reload during an answer shows the thinking box at once,** with everything that was
+  written so far. It used to appear only when the model wrote more.
+- Regenerate and edit replace the history and drop its summary in one step. A write error
+  between the two could leave the new history with the old summary.
+- A chat in which the user wrote nothing is named after its first text, not "(empty)".
+
+### Security
+- Errors of incognito turns and tasks are not written to the log or the task file. A
+  provider can repeat the question in them.
+
 ## [0.1.67] - 2026-12-23
 
 ### Added
