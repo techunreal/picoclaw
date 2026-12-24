@@ -544,7 +544,8 @@ toolLoop:
 					ContentLen: len(content),
 				},
 			)
-			al.publishBackgroundResult(ts, asyncToolName, content, !result.Silent && result.ForUser != "")
+			label, _ := toolArgs["label"].(string)
+			al.publishBackgroundResult(ts, asyncToolName, label, content, !result.Silent && result.ForUser != "")
 		}
 
 		toolStart := time.Now()

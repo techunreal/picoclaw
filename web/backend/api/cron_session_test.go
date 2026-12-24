@@ -41,17 +41,18 @@ func TestHistoryHidesRuntimeMessages(t *testing.T) {
 	history := []providers.Message{
 		user("a real question", ""),
 		{Role: "assistant", Content: "started"},
-		user(protocoltypes.BackgroundResultText("async:spawn", "found [1] it"), protocoltypes.OriginBackgroundResult),
+		user(protocoltypes.BackgroundResultText("spawn", "", "found [1] it"), protocoltypes.OriginBackgroundResult),
 		{Role: "assistant", Content: "it is done"},
 		user("note for the model", protocoltypes.OriginRuntime),
 		user("[SubTurn Result] from an older version", ""),
+		user("[System: async:spawn] an older result", ""),
 		user("[System] is a normal text", ""),
 	}
 	var got []string
 	for _, msg := range detailSessionMessages(history, 100) {
 		got = append(got, msg.Role+": "+msg.Content)
 	}
-	want := "user: a real question|assistant: started|assistant: found [1] it|assistant: it is done|user: [System] is a normal text"
+	want := "user: a real question|assistant: started|assistant: found [1] it|assistant: it is done|assistant: an older result|user: [System] is a normal text"
 	if joined := strings.Join(got, "|"); joined != want {
 		t.Errorf("history = %s\nwant      %s", joined, want)
 	}

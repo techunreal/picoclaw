@@ -16,12 +16,15 @@ import (
 // rawResultShown marks a background result that the chat has already displayed.
 const rawResultShown = "result_shown"
 
+// rawResultLabel is the name that the model gave the task.
+const rawResultLabel = "result_label"
+
 // publishBackgroundResult sends the result of a background tool to the chat that started
 // it, as a message on the "system" channel. The session key says which chat, because the
 // address alone does not: every agent has its own session for it.
-func (al *AgentLoop) publishBackgroundResult(ts *turnState, toolName, content string, shown bool) {
+func (al *AgentLoop) publishBackgroundResult(ts *turnState, toolName, label, content string, shown bool) {
 	root := ts.root()
-	raw := map[string]string{}
+	raw := map[string]string{rawResultLabel: label}
 	if ts.isIncognito() {
 		raw["incognito"] = "true"
 	}
@@ -69,9 +72,10 @@ func messageOrigin(msg bus.InboundMessage) (channel, chatID string) {
 // backgroundResultMessage is what the history of the chat gets.
 func backgroundResultMessage(msg bus.InboundMessage) providers.Message {
 	message := promptMessageWithMetadata(providers.Message{
-		Role:    "user",
-		Content: protocoltypes.BackgroundResultText(msg.SenderID, msg.Content),
-		Origin:  protocoltypes.OriginRuntime,
+		Role: "user",
+		Content: protocoltypes.BackgroundResultText(
+			strings.TrimPrefix(msg.SenderID, "async:"), msg.Context.Raw[rawResultLabel], msg.Content),
+		Origin: protocoltypes.OriginRuntime,
 	}, PromptLayerTurn, PromptSlotSubTurn, PromptSourceSubTurnResult)
 	if msg.Context.Raw[rawResultShown] == "true" {
 		message.Origin = protocoltypes.OriginBackgroundResult

@@ -456,6 +456,9 @@ func buildSessionListItem(sessionID string, sess sessionFile, toolFeedbackMaxArg
 			break
 		}
 	}
+	if preview == "" {
+		preview = previewWithoutQuestion(sess.Messages, transcript)
+	}
 	preview = truncateRunes(preview, maxSessionTitleRunes)
 
 	if preview == "" {
@@ -481,6 +484,29 @@ func buildSessionListItem(sessionID string, sess sessionFile, toolFeedbackMaxArg
 		Created:      sess.Created.Format(time.RFC3339),
 		Updated:      sess.Updated.Format(time.RFC3339),
 	}
+}
+
+// previewWithoutQuestion names a chat in which the user wrote nothing: after the first text
+// that it shows, or else after a background result that only the model saw.
+func previewWithoutQuestion(messages []providers.Message, transcript []sessionChatMessage) string {
+	for _, msg := range transcript {
+		if line := firstLine(msg.Content); line != "" {
+			return line
+		}
+	}
+	for _, msg := range messages {
+		if msg.IsSynthetic() && msg.Content != protocoltypes.LoadedImageText {
+			if line := firstLine(msg.BackgroundResult()); line != "" {
+				return line
+			}
+		}
+	}
+	return ""
+}
+
+func firstLine(text string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	return strings.TrimSpace(line)
 }
 
 func isEmptySession(sess sessionFile) bool {
@@ -553,7 +579,7 @@ func sessionTranscriptMessages(
 		case "user":
 			role, content := "user", msg.Content
 			if msg.IsSynthetic() {
-				if msg.Origin != protocoltypes.OriginBackgroundResult {
+				if !msg.IsBackgroundResult() {
 					continue
 				}
 				role, content = "assistant", msg.BackgroundResult()

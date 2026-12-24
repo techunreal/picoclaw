@@ -88,6 +88,9 @@ func TestBackgroundResultGoesToTheChatThatStartedIt(t *testing.T) {
 		history[len(history)-1].Role != "assistant" {
 		t.Errorf("the result and the answer to it are not in the chat:\n%s", sessionTexts(history))
 	}
+	if text := history[len(history)-2].Content; !strings.Contains(text, `with the "helper" tool`) || strings.Contains(text, "System") {
+		t.Errorf("the model reads %q", text)
+	}
 	if !history[len(history)-2].IsSynthetic() || history[0].IsSynthetic() {
 		t.Error("the result looks like a message of the user, or the other way round")
 	}
