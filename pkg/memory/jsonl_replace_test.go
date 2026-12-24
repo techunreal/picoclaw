@@ -24,6 +24,9 @@ func TestSetHistoryFailureKeepsTheOldHistory(t *testing.T) {
 	if err := store.TruncateHistory(ctx, "s", 2); err != nil {
 		t.Fatal(err)
 	}
+	if err := store.SetSummary(ctx, "s", "old summary"); err != nil {
+		t.Fatal(err)
+	}
 	// A folder in the place of the file makes the rename fail.
 	path := store.jsonlPath("s")
 	data, err := os.ReadFile(path)
@@ -39,6 +42,9 @@ func TestSetHistoryFailureKeepsTheOldHistory(t *testing.T) {
 	if err := store.SetHistory(ctx, "s", []providers.Message{{Role: "user", Content: "new"}}); err == nil {
 		t.Fatal("SetHistory did not fail")
 	}
+	if err := store.ReplaceHistory(ctx, "s", []providers.Message{{Role: "user", Content: "new"}}); err == nil {
+		t.Fatal("ReplaceHistory did not fail")
+	}
 	if err := os.RemoveAll(path); err != nil {
 		t.Fatal(err)
 	}
@@ -48,5 +54,8 @@ func TestSetHistoryFailureKeepsTheOldHistory(t *testing.T) {
 	history, err := store.GetHistory(ctx, "s")
 	if err != nil || len(history) != 2 || history[0].Content != "one" {
 		t.Errorf("history = %+v, %v; want the two old messages", history, err)
+	}
+	if summary, err := store.GetSummary(ctx, "s"); err != nil || summary != "old summary" {
+		t.Errorf("summary = %q, %v; want the old one", summary, err)
 	}
 }

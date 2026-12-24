@@ -818,6 +818,15 @@ func (s *JSONLStore) SetHistory(
 	sessionKey string,
 	history []providers.Message,
 ) error {
+	return s.replaceHistory(sessionKey, history, false)
+}
+
+// ReplaceHistory is SetHistory that also drops the summary, in the same step.
+func (s *JSONLStore) ReplaceHistory(_ context.Context, sessionKey string, history []providers.Message) error {
+	return s.replaceHistory(sessionKey, history, true)
+}
+
+func (s *JSONLStore) replaceHistory(sessionKey string, history []providers.Message, dropSummary bool) error {
 	history = messageutil.FilterInvalidHistoryMessages(history)
 
 	l := s.sessionLock(sessionKey)
@@ -836,6 +845,9 @@ func (s *JSONLStore) SetHistory(
 	meta.Skip = 0
 	meta.Count = len(history)
 	meta.UpdatedAt = now
+	if dropSummary {
+		meta.Summary = ""
+	}
 
 	for i := range history {
 		if history[i].CreatedAt == nil {
@@ -853,7 +865,7 @@ func (s *JSONLStore) SetHistory(
 	}
 
 	if err := s.rewriteJSONL(sessionKey, history); err != nil {
-		// The old file is still there and needs its old offset.
+		// The old file is still there and needs its old offset and summary.
 		if metaErr := s.writeMeta(sessionKey, previous); metaErr != nil {
 			log.Printf("memory: restore meta: %v", metaErr)
 		}
