@@ -5,6 +5,7 @@ package agent
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -87,10 +88,21 @@ func filesContaining(t *testing.T, dir string, texts ...string) []string {
 	t.Helper()
 	var found []string
 	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
 		if err != nil || entry.IsDir() {
 			return err
 		}
 		data, err := os.ReadFile(path)
+		// A file can be replaced at this moment. Windows also refuses to open it then.
+		for deadline := time.Now().Add(testPatience); err != nil && time.Now().Before(deadline); {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			time.Sleep(5 * time.Millisecond)
+			data, err = os.ReadFile(path)
+		}
 		if err != nil {
 			return err
 		}

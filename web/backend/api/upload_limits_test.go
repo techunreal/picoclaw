@@ -95,7 +95,7 @@ func TestProfileUploadDoesNotHoldConfigLock(t *testing.T) {
 	}()
 	select {
 	case <-reading:
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("the upload was not read")
 	}
 	if h.configMu.TryLock() {

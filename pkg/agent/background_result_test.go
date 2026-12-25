@@ -6,7 +6,6 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/providers"
@@ -126,8 +125,14 @@ func TestBackgroundResultJoinsARunningTurn(t *testing.T) {
 	f.send(t, "", "chat", "slow question")
 	<-f.provider.started
 	callback(context.Background(), tools.NewToolResult("/stop "+backgroundText))
-	time.Sleep(50 * time.Millisecond)
-	if running := len(f.al.ListActiveTurns()); running != 1 {
+	f.barrier(t)
+	running := 0
+	for _, turn := range f.al.ListActiveTurns() {
+		if turn.ChatID == "pico:chat" {
+			running++
+		}
+	}
+	if running != 1 {
 		t.Errorf("%d turns run in one chat, want 1", running)
 	}
 	close(f.provider.release)
@@ -166,7 +171,11 @@ func TestBackgroundResultOfADeletedChatIsDropped(t *testing.T) {
 		t.Fatal(err)
 	}
 	callback(context.Background(), tools.NewToolResult(backgroundText))
-	time.Sleep(200 * time.Millisecond)
+	f.barrier(t)
+	f.waitIdle(t, 2)
+	if got := f.provider.requestCount(); got != 2 {
+		t.Errorf("the model got %d requests, want 2", got)
+	}
 	if found := filesContaining(t, f.home, backgroundText); len(found) > 0 || len(f.chat("gone")) != 0 {
 		t.Errorf("the deleted chat is back: %v", found)
 	}

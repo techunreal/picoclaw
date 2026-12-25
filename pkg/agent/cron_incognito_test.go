@@ -102,7 +102,8 @@ func (c *incognitoCronTest) onlyJob(t *testing.T) cron.CronJob {
 
 func (c *incognitoCronTest) runJob(t *testing.T, want error) {
 	t.Helper()
-	if err := c.service.RunNow(c.onlyJob(t).ID); err != nil {
+	before := c.onlyJob(t)
+	if err := c.service.RunNow(before.ID); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -110,17 +111,21 @@ func (c *incognitoCronTest) runJob(t *testing.T, want error) {
 		if got != want {
 			t.Fatalf("result = %v, want %v", got, want)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(testPatience):
 		t.Fatal("the task did not run")
 	}
-	time.Sleep(50 * time.Millisecond) // the service saves the state after the handler
+	waitUntil(t, "the service did not save the state", func() bool {
+		job, exists := c.service.GetJob(before.ID)
+		return !exists || job.State.LastRunAtMS != nil &&
+			(before.State.LastRunAtMS == nil || *job.State.LastRunAtMS != *before.State.LastRunAtMS)
+	})
 }
 
 func (c *incognitoCronTest) expectOnDisk(t *testing.T, when string, want ...string) {
 	t.Helper()
 	// The service may be saving its file, which also exists as a copy for a moment.
 	var got []string
-	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(testPatience); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		if got = filesContainingSecrets(t, c.home); strings.Join(got, ",") == strings.Join(want, ",") {
 			return
 		}

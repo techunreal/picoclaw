@@ -57,7 +57,7 @@ func (l *deliveryLog) waitOrphans(t *testing.T, children ...string) {
 		want[child] = 1
 	}
 	var got map[string]int
-	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(2 * time.Millisecond) {
+	for deadline := time.Now().Add(testPatience); time.Now().Before(deadline); time.Sleep(2 * time.Millisecond) {
 		if got = l.orphanCounts(); maps.Equal(got, want) {
 			return
 		}

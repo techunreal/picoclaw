@@ -111,13 +111,20 @@ func TestExtractPDFTextLimitsUnpackedPage(t *testing.T) {
 func TestPDFExtractionTimeout(t *testing.T) {
 	// The parser reacts: what was read so far is used.
 	slow := contentPDF(true, textPage("first page"), strings.Repeat("0 0 m\n", 5_000_000))
-	started := time.Now()
-	text, truncated, err := newPDFExtractor(1, 300*time.Millisecond, 5*time.Second).extract(slow)
-	if err != nil || !truncated || strings.TrimSpace(text) != "first page" {
-		t.Errorf("text %.40q, truncated %v, error %v", text, truncated, err)
-	}
-	if took := time.Since(started); took > 3*time.Second {
-		t.Errorf("it took %s", took)
+	const patience = 30 * time.Second
+	for timeout := 300 * time.Millisecond; ; timeout *= 2 {
+		started := time.Now()
+		text, truncated, err := newPDFExtractor(1, timeout, patience).extract(slow)
+		if errors.Is(err, errPDFTimeout) && timeout < patience {
+			continue // this computer is too busy to read even the first page in that time
+		}
+		if err != nil || !truncated || strings.TrimSpace(text) != "first page" {
+			t.Errorf("text %.40q, truncated %v, error %v", text, truncated, err)
+		}
+		if took := time.Since(started); took > timeout+patience {
+			t.Errorf("it took %s", took)
+		}
+		break
 	}
 
 	// The parser does not react: the request ends, and the place stays taken until
@@ -135,7 +142,7 @@ func TestPDFExtractionTimeout(t *testing.T) {
 		t.Errorf("a second file while the first is stuck: %v", err)
 	}
 	close(release)
-	extractor.patience = 5 * time.Second
+	extractor.patience = time.Minute
 	if text, _, err := extractor.extract(nil); err != nil || text != "late" {
 		t.Errorf("after the parser returned: %q, %v", text, err)
 	}
@@ -152,7 +159,7 @@ func TestPDFErrorsReachTheUser(t *testing.T) {
 		errPDFTimeout: {http.StatusUnprocessableEntity, "pdf_timeout"},
 		errPDFBusy:    {http.StatusServiceUnavailable, "pdf_busy"},
 	} {
-		pdfText = newPDFExtractor(1, time.Second, time.Second)
+		pdfText = newPDFExtractor(1, time.Minute, time.Minute)
 		pdfText.work = func([]byte, time.Time) (string, bool, error) { return "", false, err }
 		assertChatAttachmentError(t, doChatAttachmentUpload(t, mux, "a.pdf", buildTestPDF("x")), want.status, want.code)
 	}

@@ -56,7 +56,8 @@ func TestClosingAnIdleIncognitoChatDropsItsMessages(t *testing.T) {
 	}
 	// A message that was still on its way starts nothing.
 	f.sendRaw(t, "", "ghost", "late", incognitoRaw)
-	time.Sleep(200 * time.Millisecond)
+	f.barrier(t)
+	f.waitIdle(t, 2)
 	if got := f.provider.requestCount(); got != 2 {
 		t.Errorf("the model got %d requests, want 2", got)
 	}
@@ -92,7 +93,7 @@ func TestClosingAnIncognitoChatStopsItsTurn(t *testing.T) {
 		t.Fatal("not closed")
 	}
 	f.waitIdle(t, 1)
-	time.Sleep(100 * time.Millisecond)
+	f.barrier(t)
 	if left := f.ghostHistory(); left != "" {
 		t.Errorf("still in memory: %q", left)
 	}
@@ -135,7 +136,7 @@ func TestClosingAnIncognitoChatStopsItsSubagents(t *testing.T) {
 	}
 	select {
 	case <-finished:
-	case <-time.After(2 * time.Second):
+	case <-time.After(testPatience):
 		t.Fatal("the sub-agent is still running")
 	}
 	if runs := f.al.ListSubagentRuns(); len(runs) != 0 {

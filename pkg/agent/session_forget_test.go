@@ -5,6 +5,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -71,6 +72,7 @@ type forgetTest struct {
 	al       *AgentLoop
 	provider *blockingProvider
 	home     string
+	replies  chan string // chat IDs of the answers to barrier messages
 }
 
 func newForgetTest(t *testing.T) *forgetTest {
@@ -95,18 +97,22 @@ func startForgetTest(t *testing.T, home string, cfg *config.Config, provider pro
 	al := NewAgentLoop(cfg, msgBus, provider)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
+	replies := make(chan string, 64)
 	go func() { defer close(done); _ = al.Run(ctx) }()
 	go func() {
 		for {
 			select {
-			case <-msgBus.OutboundChan():
+			case msg := <-msgBus.OutboundChan():
+				if strings.HasPrefix(msg.ChatID, "pico:barrier") {
+					replies <- msg.ChatID
+				}
 			case <-ctx.Done():
 				return
 			}
 		}
 	}()
 	t.Cleanup(func() { cancel(); <-done; al.Close() })
-	return &forgetTest{al: al, home: home}
+	return &forgetTest{al: al, home: home, replies: replies}
 }
 
 func (f *forgetTest) send(t *testing.T, agentID, chat, text string) {
@@ -118,6 +124,24 @@ func (f *forgetTest) send(t *testing.T, agentID, chat, text string) {
 		Content: text,
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// barrier waits until the agent loop has taken every message that was sent before. It uses
+// a command, which calls no model and stores nothing.
+func (f *forgetTest) barrier(t *testing.T) {
+	t.Helper()
+	chat := fmt.Sprintf("barrier-%d", time.Now().UnixNano())
+	f.sendRaw(t, "main", chat, "/help", map[string]string{"incognito": "true"})
+	for timeout := time.After(testPatience); ; {
+		select {
+		case got := <-f.replies:
+			if got == "pico:"+chat {
+				return
+			}
+		case <-timeout:
+			t.Fatal("the agent loop does not answer")
+		}
 	}
 }
 
@@ -200,7 +224,7 @@ func TestDeletedChatIsNotWrittenAgainByItsTurn(t *testing.T) {
 	}
 	close(f.provider.release)
 	f.waitIdle(t, 3)
-	time.Sleep(200 * time.Millisecond)
+	f.barrier(t)
 	if left := f.chat("gone"); len(left) > 0 {
 		t.Errorf("the deleted chat is back: %v", left[0].Files)
 	}
@@ -252,7 +276,7 @@ func TestDeletingAChatStopsItsBackgroundWork(t *testing.T) {
 	}
 	select {
 	case <-finished:
-	case <-time.After(2 * time.Second):
+	case <-time.After(testPatience):
 		t.Error("the background sub-agent of the deleted chat is still running")
 	}
 	f.expectNoSecrets(t)

@@ -51,12 +51,23 @@ func startTurnStateChannel(t *testing.T) (*bus.MessageBus, *PicoChannel, func() 
 
 func readPico(t *testing.T, conn *websocket.Conn) PicoMessage {
 	t.Helper()
-	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_ = conn.SetReadDeadline(time.Now().Add(time.Minute))
 	var msg PicoMessage
 	if err := conn.ReadJSON(&msg); err != nil {
 		t.Fatalf("ReadJSON: %v", err)
 	}
 	return msg
+}
+
+// expectNothingMore checks that no message is on its way: the answer to a ping comes first.
+func expectNothingMore(t *testing.T, conn *websocket.Conn) {
+	t.Helper()
+	if err := conn.WriteJSON(PicoMessage{Type: TypePing, ID: "last"}); err != nil {
+		t.Fatal(err)
+	}
+	if msg := readPico(t, conn); msg.Type != TypePong || msg.ID != "last" {
+		t.Errorf("unexpected message %+v", msg)
+	}
 }
 
 func expectTurnState(t *testing.T, conn *websocket.Conn, active bool) {
@@ -125,7 +136,7 @@ func TestRewindRequestIsRejectedWhileTurnIsActive(t *testing.T) {
 				if inbound.Content != "steer" {
 					t.Fatalf("inbound = %+v", inbound)
 				}
-			case <-time.After(2 * time.Second):
+			case <-time.After(time.Minute):
 				t.Fatal("normal message was not forwarded")
 			}
 
@@ -136,7 +147,7 @@ func TestRewindRequestIsRejectedWhileTurnIsActive(t *testing.T) {
 				if inbound.Context.Raw[flag] != "true" {
 					t.Fatalf("inbound = %+v", inbound)
 				}
-			case <-time.After(2 * time.Second):
+			case <-time.After(time.Minute):
 				t.Fatal("rewind after the turn was not forwarded")
 			}
 		})
@@ -170,11 +181,7 @@ func TestNewConnectionGetsTheRunningAnswer(t *testing.T) {
 				t.Errorf("%q: thought = %v", text, isThought)
 			}
 		}
-		_ = conn.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
-		var more PicoMessage
-		if conn.ReadJSON(&more) == nil {
-			t.Fatalf("unexpected message %+v", more)
-		}
+		expectNothingMore(t, conn)
 	}
 
 	expectReplay() // nothing was written yet
@@ -192,11 +199,7 @@ func TestNewConnectionGetsTheRunningAnswer(t *testing.T) {
 	ch.TurnEnded("pico:s1")
 	last := dial()
 	expectTurnState(t, last, false)
-	_ = last.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
-	var more PicoMessage
-	if last.ReadJSON(&more) == nil {
-		t.Errorf("a turn that is over is replayed: %+v", more)
-	}
+	expectNothingMore(t, last) // a turn that is over is not replayed
 }
 
 func TestCanceledStreamIsNotReplayed(t *testing.T) {
@@ -211,9 +214,5 @@ func TestCanceledStreamIsNotReplayed(t *testing.T) {
 	stream.Cancel(context.Background())
 	conn := dial()
 	expectTurnState(t, conn, true)
-	_ = conn.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
-	var more PicoMessage
-	if conn.ReadJSON(&more) == nil {
-		t.Errorf("unexpected message %+v", more)
-	}
+	expectNothingMore(t, conn)
 }

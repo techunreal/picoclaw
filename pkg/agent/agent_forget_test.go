@@ -63,7 +63,8 @@ func TestDeletedAgentStopsLivingInTheGateway(t *testing.T) {
 	before := f.provider.requestCount()
 	f.send(t, "research", "gone", secretQuestion)
 	f.send(t, "research", "new", secretQuestion)
-	time.Sleep(300 * time.Millisecond)
+	f.barrier(t)
+	f.waitIdle(t, before)
 	if _, err := f.al.ProcessAsAgent(context.Background(), "research", secretQuestion, "agent:cron-1-x", "cli", "direct"); err == nil {
 		t.Error("a task ran as the deleted agent")
 	}
