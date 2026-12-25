@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/windows"
 )
 
 // The Windows side of the tests that need a Unix shell: every way to name a file
@@ -20,6 +22,7 @@ func TestShellTool_WindowsEscapes(t *testing.T) {
 	share := strings.ToLower(drive[:1]) + "$" + tail
 	forward := filepath.ToSlash(outside)
 	short := shortNameOr(t, outside)
+	t.Logf("short name: %s", short)
 
 	for name, commands := range map[string][]string{
 		"parent folder": {
@@ -147,11 +150,23 @@ func TestShellTool_WindowsOtherDrive(t *testing.T) {
 	}
 }
 
-// shortNameOr returns the 8.3 form, or the path itself on a drive without them.
-func shortNameOr(t *testing.T, path string) (short string) {
+// shortNameOr returns the path with the 8.3 form of every folder, or the path itself
+// on a drive without them.
+func shortNameOr(t *testing.T, path string) string {
 	t.Helper()
-	short = path
-	t.Run("short name", func(t *testing.T) { short = shortName(t, path) })
+	long, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	n, err := windows.GetShortPathName(long, &buf[0], uint32(len(buf)))
+	if err != nil {
+		t.Fatalf("GetShortPathName(%q): %v", path, err)
+	}
+	short := windows.UTF16ToString(buf[:n])
+	if short == path {
+		t.Log("this drive does not create short names, so they are not tested")
+	}
 	return short
 }
 
