@@ -46,11 +46,19 @@ interface SessionConnection {
   reconnectTimer: number | null
   reconnectAttempts: number
   lastActivity: number
+  /** Counts what happened on the connection. */
+  activity: number
   closedByUs: boolean
   /** The gateway has not told yet whether a turn is running. */
   awaitsTurnState: boolean
   /** Messages that arrived since the connection was opened. */
   seenMessageIds: Set<string>
+  /** Waits for a sign that the connection still works before anything is sent on it. */
+  checkTimer: number | null
+  /** Notices a connection that died while a message was on its way. */
+  deliveryTimer: number | null
+  /** Messages of the user by the ping that was sent right after them. */
+  unconfirmed: Map<string, string>
 }
 
 const NO_ACTIVE_TURN = {
@@ -65,6 +73,9 @@ const missedSessions = new Map<string, { turnActive: boolean }>()
 const backgroundSnapshots = new Map<string, ChatSessionSnapshot>()
 const MAX_BACKGROUND_CONNECTIONS = 4
 const MAX_BACKGROUND_RECONNECTS = 2
+const CHECK_TIMEOUT_MS = 3000
+const DELIVERY_TIMEOUT_MS = 30000
+const SEND_WAIT_MS = 15000
 
 let msgIdCounter = 0
 let activeSessionIdRef = getChatState().activeSessionId
@@ -88,6 +99,7 @@ function needsActiveSessionHydration(): boolean {
 function setActiveSessionId(sessionId: string) {
   activeSessionIdRef = sessionId
   updateChatStore({ activeSessionId: sessionId })
+  connectionChanged()
 }
 
 function snapshotActiveSession(): ChatSessionSnapshot {
@@ -215,6 +227,26 @@ function markMissed(sessionId: string) {
   })
 }
 
+// Called whenever a connection ends, whoever ended it.
+function detachSocket(connection: SessionConnection) {
+  connection.socket = null
+  connection.connecting = false
+  for (const timer of [connection.checkTimer, connection.deliveryTimer]) {
+    if (timer !== null) window.clearTimeout(timer)
+  }
+  connection.checkTimer = null
+  connection.deliveryTimer = null
+  if (connection.unconfirmed.size === 0) return
+  const lost = new Set(connection.unconfirmed.values())
+  connection.unconfirmed.clear()
+  // Whether they arrived is not known, so they are never sent again on their own.
+  applySessionPatch(connection.sessionId)((prev) => ({
+    messages: prev.messages.map((message) =>
+      lost.has(message.id) ? { ...message, unconfirmed: true } : message,
+    ),
+  }))
+}
+
 function closeConnection(connection: SessionConnection) {
   if (connection.socket) markMissed(connection.sessionId)
   connection.closedByUs = true
@@ -223,8 +255,7 @@ function closeConnection(connection: SessionConnection) {
     connection.reconnectTimer = null
   }
   const socket = connection.socket
-  connection.socket = null
-  connection.connecting = false
+  detachSocket(connection)
   invalidateSocket(socket)
 }
 
@@ -240,6 +271,149 @@ function reconnectActiveSession() {
   if (store.get(gatewayAtom).status === "running") {
     void connectChat()
   }
+}
+
+const connectionListeners = new Set<() => void>()
+
+function connectionChanged() {
+  for (const listener of [...connectionListeners]) listener()
+}
+
+/** Reports whether a message can be sent right now. */
+function isReadyToSend(connection: SessionConnection | undefined): boolean {
+  return (
+    connection?.socket?.readyState === WebSocket.OPEN &&
+    connection.checkTimer === null
+  )
+}
+
+let pingCounter = 0
+
+function sendPing(socket: WebSocket): string {
+  const id = `ping-${++pingCounter}-${Date.now()}`
+  socket.send(JSON.stringify({ type: "ping", id }))
+  return id
+}
+
+// Calls onDead when nothing arrives in time and no upload moves on either.
+function expectActivity(
+  connection: SessionConnection,
+  timeout: number,
+  setTimer: (timer: number) => void,
+  isDone: () => boolean,
+) {
+  const { socket, activity } = connection
+  const waiting = socket?.bufferedAmount ?? 0
+  setTimer(
+    window.setTimeout(() => {
+      if (connection.socket !== socket || !socket || isDone()) return
+      if (connection.activity !== activity || socket.bufferedAmount < waiting) {
+        expectActivity(connection, timeout, setTimer, isDone)
+        return
+      }
+      replaceDeadConnection(connection)
+    }, timeout),
+  )
+}
+
+function replaceDeadConnection(connection: SessionConnection) {
+  const { sessionId, agentId, socket } = connection
+  markMissed(sessionId)
+  detachSocket(connection)
+  invalidateSocket(socket)
+  applySessionPatch(sessionId)(NO_ACTIVE_TURN)
+  connection.reconnectAttempts = 0
+  if (sessionId === activeSessionIdRef) {
+    updateChatStore({ connectionState: "connecting" })
+  }
+  connectSession(sessionId, agentId)
+}
+
+function endCheck(connection: SessionConnection) {
+  if (connection.checkTimer === null) return
+  window.clearTimeout(connection.checkTimer)
+  connection.checkTimer = null
+  connectionChanged()
+}
+
+function checkConnection(connection: SessionConnection) {
+  const { socket } = connection
+  if (!socket || connection.checkTimer !== null) return
+  if (socket.readyState === WebSocket.OPEN) sendPing(socket)
+  expectActivity(
+    connection,
+    CHECK_TIMEOUT_MS,
+    (timer) => {
+      connection.checkTimer = timer
+    },
+    () => false,
+  )
+}
+
+// The page was hidden or the network was gone. A closed connection is opened without
+// waiting for the next try; one that looks open can be dead and has to answer first.
+function wakeConnections() {
+  if (!shouldMaintainConnection || store.get(gatewayAtom).status !== "running")
+    return
+  const active = connections.get(activeSessionIdRef)
+  if (active) active.reconnectAttempts = 0
+  if (!active?.socket) void connectChat()
+  for (const connection of connections.values()) checkConnection(connection)
+}
+
+/**
+ * Runs a send action as soon as the connection is known to work. Without a connection
+ * nothing is sent and the result is false.
+ */
+export function runWhenConnected(
+  send: () => boolean,
+): boolean | Promise<boolean> {
+  const sessionId = activeSessionIdRef
+  const isReady = () => isReadyToSend(connections.get(sessionId))
+  if (isReady()) return send()
+  return new Promise((resolve) => {
+    const finish = (canSend: boolean) => {
+      window.clearTimeout(timer)
+      connectionListeners.delete(listener)
+      resolve(canSend && send())
+    }
+    const listener = () => {
+      if (activeSessionIdRef !== sessionId) finish(false)
+      else if (isReady()) finish(true)
+    }
+    const timer = window.setTimeout(() => finish(false), SEND_WAIT_MS)
+    connectionListeners.add(listener)
+  })
+}
+
+// Sends a message of the user. The gateway answers the ping after it has taken over the
+// message, so without that answer it is not known whether the message arrived.
+function sendUserMessage(
+  connection: SessionConnection,
+  socket: WebSocket,
+  id: string,
+  payload: Record<string, unknown>,
+) {
+  socket.send(
+    JSON.stringify({
+      type: "message.send",
+      id,
+      session_id: connection.sessionId,
+      payload,
+    }),
+  )
+  connection.unconfirmed.set(sendPing(socket), id)
+  if (connection.deliveryTimer !== null) {
+    window.clearTimeout(connection.deliveryTimer)
+  }
+  expectActivity(
+    connection,
+    DELIVERY_TIMEOUT_MS,
+    (timer) => {
+      connection.deliveryTimer = timer
+    },
+    () => connection.unconfirmed.size === 0,
+  )
 }
 
 function scheduleConnectionReconnect(
@@ -331,6 +505,10 @@ function connectSession(sessionId: string, agentId: string) {
       closedByUs: false,
       awaitsTurnState: true,
       seenMessageIds: new Set(),
+      activity: 0,
+      checkTimer: null,
+      deliveryTimer: null,
+      unconfirmed: new Map(),
     }
     connections.set(sessionId, connection)
   }
@@ -348,18 +526,26 @@ function connectSession(sessionId: string, agentId: string) {
     connection.connecting = false
     connection.reconnectAttempts = 0
     connection.lastActivity = Date.now()
+    connection.activity += 1
     connection.awaitsTurnState = true
     connection.seenMessageIds.clear()
     if (sessionId === activeSessionIdRef) {
       updateChatStore({ connectionState: "connected" })
     }
+    endCheck(connection)
+    connectionChanged()
   }
 
   socket.onmessage = (event) => {
     if (connection.socket !== socket || connection.closedByUs) return
     connection.lastActivity = Date.now()
+    connection.activity += 1
+    endCheck(connection)
     try {
       const message = JSON.parse(event.data) as PicoMessage
+      if (message.type === "pong" && message.id) {
+        connection.unconfirmed.delete(message.id)
+      }
       if (typeof message.payload?.message_id === "string") {
         connection.seenMessageIds.add(message.payload.message_id)
       }
@@ -378,8 +564,7 @@ function connectSession(sessionId: string, agentId: string) {
   socket.onclose = () => {
     if (!connection.closedByUs) void explainRefusal()
     if (connection.socket !== socket) return
-    connection.socket = null
-    connection.connecting = false
+    detachSocket(connection)
     if (connection.closedByUs) return
     markMissed(sessionId)
     // The turn state is unknown now; the gateway sends it on reconnect.
@@ -584,7 +769,7 @@ export function sendChatMessage({
 }: SendChatMessageInput) {
   const connection = connections.get(activeSessionIdRef)
   const socket = connection?.socket
-  if (!socket || socket.readyState !== WebSocket.OPEN) {
+  if (!connection || !socket || !isReadyToSend(connection)) {
     console.warn("WebSocket not connected")
     return false
   }
@@ -642,14 +827,7 @@ export function sendChatMessage({
       }))
     }
 
-    socket.send(
-      JSON.stringify({
-        type: "message.send",
-        id,
-        session_id: activeSessionIdRef,
-        payload,
-      }),
-    )
+    sendUserMessage(connection, socket, id, payload)
     return true
   } catch (error) {
     console.error("Failed to send pico message:", error)
@@ -659,6 +837,24 @@ export function sendChatMessage({
     }))
     return false
   }
+}
+
+/** Sends a message again that may not have arrived. Only the user decides that. */
+export async function sendAgain(messageId: string): Promise<boolean> {
+  return runWhenConnected(() => {
+    const { messages } = getChatState()
+    const lost = messages.find((message) => message.id === messageId)
+    if (!lost?.unconfirmed) return false
+    if (
+      !sendChatMessage({ content: lost.content, attachments: lost.attachments })
+    ) {
+      return false
+    }
+    updateChatStore((prev) => ({
+      messages: prev.messages.filter((message) => message.id !== messageId),
+    }))
+    return true
+  })
 }
 
 export function stopActiveTurn() {
@@ -692,7 +888,7 @@ export function stopActiveTurn() {
 export function regenerateLastAnswer() {
   const connection = connections.get(activeSessionIdRef)
   const socket = connection?.socket
-  if (!socket || socket.readyState !== WebSocket.OPEN) {
+  if (!connection || !socket || !isReadyToSend(connection)) {
     return false
   }
 
@@ -741,14 +937,7 @@ export function regenerateLastAnswer() {
     pendingRewind: { requestId: id, messages: previousMessages },
   }))
   try {
-    socket.send(
-      JSON.stringify({
-        type: "message.send",
-        id,
-        session_id: activeSessionIdRef,
-        payload,
-      }),
-    )
+    sendUserMessage(connection, socket, id, payload)
     return true
   } catch (error) {
     console.error("Failed to regenerate the last answer:", error)
@@ -767,7 +956,7 @@ export function editLastUserMessage(
 ) {
   const connection = connections.get(activeSessionIdRef)
   const socket = connection?.socket
-  if (!socket || socket.readyState !== WebSocket.OPEN) {
+  if (!connection || !socket || !isReadyToSend(connection)) {
     return false
   }
 
@@ -811,26 +1000,21 @@ export function editLastUserMessage(
   }
 
   const previousMessages = current.messages
+  const id = `msg-${++msgIdCounter}-${Date.now()}`
   const editedMessage = {
     ...current.messages[lastUserIndex],
+    id,
     content: trimmed,
     attachments: attachments.length > 0 ? attachments : undefined,
+    unconfirmed: undefined,
   }
-  const id = `msg-${++msgIdCounter}-${Date.now()}`
   updateChatStore((prev) => ({
     messages: [...prev.messages.slice(0, lastUserIndex), editedMessage],
     isTyping: true,
     pendingRewind: { requestId: id, messages: previousMessages },
   }))
   try {
-    socket.send(
-      JSON.stringify({
-        type: "message.send",
-        id,
-        session_id: activeSessionIdRef,
-        payload,
-      }),
-    )
+    sendUserMessage(connection, socket, id, payload)
     return true
   } catch (error) {
     console.error("Failed to edit the last message:", error)
@@ -1000,12 +1184,19 @@ export function initializeChatStore() {
       syncConnectionWithGateway(true)
     }
   }
+  const onVisible = () => {
+    if (document.visibilityState === "visible") wakeConnections()
+  }
   globalThis.addEventListener?.("pagehide", closeConnectionsOfHiddenPage)
   globalThis.addEventListener?.("pageshow", onPageShow)
+  globalThis.addEventListener?.("online", wakeConnections)
+  globalThis.document?.addEventListener("visibilitychange", onVisible)
   unsubscribeGateway = () => {
     unsubscribe()
     globalThis.removeEventListener?.("pagehide", closeConnectionsOfHiddenPage)
     globalThis.removeEventListener?.("pageshow", onPageShow)
+    globalThis.removeEventListener?.("online", wakeConnections)
+    globalThis.document?.removeEventListener("visibilitychange", onVisible)
   }
 
   if (!readStoredSessionId()) {

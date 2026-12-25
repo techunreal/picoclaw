@@ -69,6 +69,8 @@ interface ChatComposerProps {
   onDrop: (event: ReactDragEvent<HTMLDivElement>) => void
   onRemoveItem: (id: string) => void
   onSend: () => void
+  /** The message waits for the check of the connection. */
+  isSending?: boolean
   onStop: () => void
   isTyping: boolean
   // The gateway is running a turn. isTyping drops as soon as some text arrives,
@@ -95,6 +97,7 @@ export function ChatComposer({
   onDrop,
   onRemoveItem,
   onSend,
+  isSending = false,
   onStop,
   isTyping,
   isTurnActive,
@@ -108,9 +111,10 @@ export function ChatComposer({
   const { t } = useTranslation()
   const composingRef = useRef(false)
   const hasInput = input.trim().length > 0
-  const status =
-    inputDisabledReason === "websocketDisconnected" ||
-    inputDisabledReason === "websocketError"
+  const status = isSending
+    ? t("chat.checkingConnection")
+    : inputDisabledReason === "websocketDisconnected" ||
+        inputDisabledReason === "websocketError"
       ? t("chat.reconnecting")
       : inputDisabledReason !== null
         ? t(`chat.disabledPlaceholder.${inputDisabledReason}`)
@@ -202,6 +206,7 @@ export function ChatComposer({
                   <button
                     type="button"
                     onClick={() => onRemoveItem(id)}
+                    disabled={isSending}
                     className="bg-background/85 text-foreground absolute top-1 right-1 inline-flex h-6 w-6 items-center justify-center rounded-full border shadow-sm transition hover:bg-white"
                     aria-label={t("chat.removeAttachment")}
                     title={t("chat.removeAttachment")}
@@ -222,6 +227,7 @@ export function ChatComposer({
             onCompositionEnd={() => {
               composingRef.current = false
             }}
+            readOnly={isSending}
             onPaste={onPaste}
             onKeyDown={handleKeyDown}
             placeholder={t("chat.placeholder")}
@@ -238,6 +244,7 @@ export function ChatComposer({
                 size="icon"
                 className="text-muted-foreground hover:text-foreground h-8 w-8 rounded-full"
                 onClick={onAddFiles}
+                disabled={isSending}
                 aria-label={t("chat.attachFiles")}
                 title={t("chat.attachFiles")}
               >
@@ -275,7 +282,11 @@ export function ChatComposer({
                     aria-label={t("chat.sendMessage")}
                     title={status ?? undefined}
                   >
-                    <IconArrowUp className="size-4" />
+                    {isSending ? (
+                      <IconLoader2 className="size-4 animate-spin" />
+                    ) : (
+                      <IconArrowUp className="size-4" />
+                    )}
                   </Button>
                 </span>
               )}

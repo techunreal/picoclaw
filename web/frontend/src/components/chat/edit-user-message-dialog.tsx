@@ -28,7 +28,7 @@ interface EditUserMessageDialogProps {
   onOpenChange: (open: boolean) => void
   initialContent: string
   initialAttachments: ChatAttachment[]
-  onSave: (content: string, attachments: ChatAttachment[]) => boolean
+  onSave: (content: string, attachments: ChatAttachment[]) => Promise<boolean>
 }
 
 export function EditUserMessageDialog({
@@ -59,13 +59,15 @@ export function EditUserMessageDialog({
     setItems(itemsRef.current)
   }, [open, initialContent, initialAttachments])
 
-  const canSave = isDraftReady({ input: content, items })
+  const [isSaving, setIsSaving] = useState(false)
+  const canSave = isDraftReady({ input: content, items }) && !isSaving
 
-  const save = () => {
+  const save = async () => {
     if (!canSave) return
-    if (onSave(content.trim(), readyAttachments(items))) {
-      onOpenChange(false)
-    }
+    setIsSaving(true)
+    const saved = await onSave(content.trim(), readyAttachments(items))
+    setIsSaving(false)
+    if (saved) onOpenChange(false)
   }
 
   return (
@@ -155,7 +157,7 @@ export function EditUserMessageDialog({
           >
             {t("common.cancel", "Cancel")}
           </Button>
-          <Button type="button" onClick={save} disabled={!canSave}>
+          <Button type="button" onClick={() => void save()} disabled={!canSave}>
             {t("chat.saveEdit", "Save and regenerate")}
           </Button>
         </DialogFooter>

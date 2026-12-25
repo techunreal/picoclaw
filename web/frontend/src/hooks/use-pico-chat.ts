@@ -7,6 +7,8 @@ import {
   newChatSession,
   newIncognitoChatSession,
   regenerateLastAnswer,
+  runWhenConnected,
+  sendAgain,
   sendChatMessage,
   setChatAgent,
   stopActiveTurn,
@@ -61,6 +63,12 @@ export function formatMessageTime(dateRaw: number | string | Date): string {
   return date.format("ll LT")
 }
 
+const sendMessage = (message: Parameters<typeof sendChatMessage>[0]) =>
+  runWhenConnected(() => sendChatMessage(message))
+const regenerateLast = () => runWhenConnected(regenerateLastAnswer)
+const editLast = (...edit: Parameters<typeof editLastUserMessage>) =>
+  runWhenConnected(() => editLastUserMessage(...edit))
+
 export function usePicoChat(agentId?: string) {
   const chat = useAtomValue(chatAtom)
   const {
@@ -84,10 +92,11 @@ export function usePicoChat(agentId?: string) {
     canRewind: canRewindLastTurn(chat),
     activeSessionId,
     contextUsage,
-    sendMessage: sendChatMessage,
+    sendMessage,
+    sendAgain,
     stopActiveTurn,
-    regenerateLast: regenerateLastAnswer,
-    editLast: editLastUserMessage,
+    regenerateLast,
+    editLast,
     switchSession: switchChatSession,
     newChat: newChatSession,
     newIncognitoChat: newIncognitoChatSession,

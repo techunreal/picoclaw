@@ -324,7 +324,11 @@ export function handlePicoMessage(
         const rewind = prev.pendingRewind
         if (requestId && rewind?.requestId === requestId) {
           return {
-            messages: restoreRewind(rewind, prev.messages),
+            messages: restoreRewind(
+              rewind,
+              // An edited message has the ID of its request.
+              prev.messages.filter((msg) => msg.id !== requestId),
+            ),
             pendingRewind: undefined,
             isTyping: prev.isTurnActive,
           }

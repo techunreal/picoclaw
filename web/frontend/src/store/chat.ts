@@ -52,6 +52,8 @@ export interface ChatMessage {
   toolCalls?: ChatToolCall[]
   /** The user stopped the turn, so the text can be incomplete or empty. */
   stopped?: boolean
+  /** The connection was lost before the gateway confirmed this message of the user. */
+  unconfirmed?: boolean
 }
 
 export interface ContextUsage {

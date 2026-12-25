@@ -13,7 +13,10 @@ export class FakeWebSocket {
   static OPEN = 1
   static CLOSED = 3
   readyState = FakeWebSocket.CONNECTING
+  bufferedAmount = 0
   sent = []
+  /** Pings that wait for an answer. The gateway answers after what was sent before. */
+  pings = []
 
   constructor(url) {
     this.url = url
@@ -26,7 +29,14 @@ export class FakeWebSocket {
     this.turnState(active)
   }
   send(data) {
-    this.sent.push(JSON.parse(data))
+    const message = JSON.parse(data)
+    if (message.type === "ping") this.pings.push(message.id)
+    else this.sent.push(message)
+  }
+  pong() {
+    for (const id of this.pings.splice(0)) {
+      this.onmessage?.({ data: JSON.stringify({ type: "pong", id }) })
+    }
   }
   close() {
     this.readyState = FakeWebSocket.CLOSED

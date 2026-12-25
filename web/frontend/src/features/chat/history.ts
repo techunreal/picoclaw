@@ -136,6 +136,24 @@ export function isStoredForm(stored: ChatMessage, live: ChatMessage): boolean {
   )
 }
 
+// Reports how much of the history the page knew before this message was written. The same
+// text further up is an older message, not this one.
+function knownBefore(
+  live: ChatMessage,
+  current: ChatMessage[],
+  history: ChatMessage[],
+): number {
+  let known = 0
+  for (const message of current) {
+    if (message === live) break
+    const index = /^hist-(\d+)-/.exec(message.id)?.[1]
+    if (index === undefined) continue
+    const stored = history[Number(index)]
+    if (stored && isStoredForm(stored, message)) known = Number(index) + 1
+  }
+  return known
+}
+
 /**
  * Puts the stored history in the place of what is shown. A live message that is not stored,
  * such as an error or a question that was just sent, stays unless isLost says otherwise.
@@ -150,8 +168,11 @@ export function mergeHistoryMessages(
   let unstored: ChatMessage[] = []
   for (const live of current) {
     if (live.id.startsWith(HISTORY_ID_PREFIX)) continue
+    const start = live.unconfirmed
+      ? Math.max(next, knownBefore(live, current, history))
+      : next
     const found = history.findIndex(
-      (stored, index) => index >= next && isStoredForm(stored, live),
+      (stored, index) => index >= start && isStoredForm(stored, live),
     )
     if (found < 0) {
       if (!isLost(live)) unstored.push(live)

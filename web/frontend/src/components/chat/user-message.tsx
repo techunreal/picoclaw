@@ -1,4 +1,5 @@
 import {
+  IconAlertTriangle,
   IconCheck,
   IconCopy,
   IconPaperclip,
@@ -19,6 +20,9 @@ interface UserMessageProps {
   timestamp?: string | number
   canEdit?: boolean
   onEdit?: () => void
+  /** It is not known whether the message arrived. */
+  unconfirmed?: boolean
+  onSendAgain?: () => void
 }
 
 export function UserMessage({
@@ -27,6 +31,8 @@ export function UserMessage({
   timestamp = "",
   canEdit = false,
   onEdit,
+  unconfirmed = false,
+  onSendAgain,
 }: UserMessageProps) {
   const { t } = useTranslation()
   const { copy, isCopied } = useCopyToClipboard()
@@ -123,6 +129,24 @@ export function UserMessage({
             ) : (
               <IconCopy className="h-4 w-4" />
             )}
+          </Button>
+        </div>
+      )}
+
+      {unconfirmed && (
+        <div
+          role="status"
+          className="text-muted-foreground flex max-w-[70%] flex-wrap items-center justify-end gap-x-2 gap-y-1 px-1 text-xs"
+        >
+          <IconAlertTriangle className="size-3.5 shrink-0 text-amber-500" />
+          <span>{t("chat.unconfirmed")}</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            onClick={onSendAgain}
+          >
+            {t("chat.sendAgain")}
           </Button>
         </div>
       )}

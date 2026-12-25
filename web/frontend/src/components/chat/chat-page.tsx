@@ -171,6 +171,7 @@ export function ChatPage() {
     activeSessionId,
     contextUsage,
     sendMessage,
+    sendAgain,
     stopActiveTurn,
     regenerateLast,
     editLast,
@@ -346,16 +347,21 @@ export function ChatPage() {
   })
   const canInput = inputDisabledReason === null
 
-  const canSubmit = canInput && isDraftReady(draft)
+  // After the page was in the background the connection is checked first. The message
+  // stays in the box until it is really sent.
+  const [isSending, setIsSending] = useState(false)
+  const canSubmit = canInput && isDraftReady(draft) && !isSending
 
-  const handleSend = () => {
+  const handleSend = async () => {
     if (!canSubmit) return
-    if (
-      sendMessage({
-        content: draft.input,
-        attachments: readyAttachments(draft.items),
-      })
-    ) {
+    const result = sendMessage({
+      content: draft.input,
+      attachments: readyAttachments(draft.items),
+    })
+    if (typeof result !== "boolean") setIsSending(true)
+    const sent = await result
+    setIsSending(false)
+    if (sent) {
       clearDraft()
       follow()
     }
@@ -627,7 +633,7 @@ export function ChatPage() {
                     }
                     timestamp={msg.timestamp}
                     canRegenerate={canRewind && msg.id === lastAssistantId}
-                    onRegenerate={regenerateLast}
+                    onRegenerate={() => void regenerateLast()}
                   />
                 ) : (
                   <UserMessage
@@ -640,6 +646,8 @@ export function ChatPage() {
                       msg.id === messages[lastUserIndex]?.id
                     }
                     onEdit={() => setEditMessageId(msg.id)}
+                    unconfirmed={msg.unconfirmed}
+                    onSendAgain={() => void sendAgain(msg.id)}
                   />
                 )}
               </div>
@@ -670,8 +678,8 @@ export function ChatPage() {
           editMessage ? stripAttachmentBlocks(editMessage.content) : ""
         }
         initialAttachments={editMessage?.attachments ?? EMPTY_ATTACHMENTS}
-        onSave={(content, nextAttachments) => {
-          const sent = editLast(content, nextAttachments)
+        onSave={async (content, nextAttachments) => {
+          const sent = await editLast(content, nextAttachments)
           if (sent) follow()
           else toast.error(t("chat.editNotSent"))
           return sent
@@ -693,7 +701,8 @@ export function ChatPage() {
         onDragOver={handleComposerDragOver}
         onDrop={handleComposerDrop}
         onRemoveItem={removeDraftItem}
-        onSend={handleSend}
+        onSend={() => void handleSend()}
+        isSending={isSending}
         onStop={() => {
           stopActiveTurn()
         }}
@@ -701,7 +710,9 @@ export function ChatPage() {
         isTurnActive={isTurnActive}
         turnRunning={activeSessionRunning}
         onContextDetail={() => {
-          if (sendMessage({ content: "/context", attachments: [] })) follow()
+          void Promise.resolve(
+            sendMessage({ content: "/context", attachments: [] }),
+          ).then((sent) => sent && follow())
         }}
         inputDisabledReason={inputDisabledReason}
         canSend={canSubmit}
