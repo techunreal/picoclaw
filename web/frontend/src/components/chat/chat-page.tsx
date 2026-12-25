@@ -54,6 +54,7 @@ import { leaveIncognitoChat } from "@/features/chat/controller"
 import { stripLeakedText } from "@/features/chat/leaked-text"
 import { isIncognitoSession } from "@/features/chat/state"
 import { useChatModels } from "@/hooks/use-chat-models"
+import { useChatScroll } from "@/hooks/use-chat-scroll"
 import { useGateway } from "@/hooks/use-gateway"
 import { usePicoChat } from "@/hooks/use-pico-chat"
 import type { ConnectionState } from "@/store/chat"
@@ -122,11 +123,8 @@ function resolveChatInputDisabledReason({
 
 export function ChatPage() {
   const { t } = useTranslation()
-  const scrollRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const dragDepthRef = useRef(0)
-  const [isAtBottom, setIsAtBottom] = useState(true)
-  const [hasScrolled, setHasScrolled] = useState(false)
   const [input, setInput] = useState("")
   const [attachments, setAttachments] = useState<ChatAttachment[]>([])
   const [editMessageId, setEditMessageId] = useState<string | null>(null)
@@ -173,6 +171,8 @@ export function ChatPage() {
     newChat,
     newIncognitoChat,
   } = usePicoChat(chatAgentId)
+  const { scrollRef, contentRef, hasScrolled, follow } =
+    useChatScroll(activeSessionId)
   const isIncognito = isIncognitoSession(activeSessionId)
   let lastUserIndex = -1
   for (let index = messages.length - 1; index >= 0; index -= 1) {
@@ -333,25 +333,6 @@ export function ChatPage() {
   })
   const canInput = inputDisabledReason === null
 
-  const syncScrollState = (element: HTMLDivElement) => {
-    const { clientHeight, scrollHeight, scrollTop } = element
-    setHasScrolled(scrollTop > 0)
-    setIsAtBottom(scrollHeight - scrollTop <= clientHeight + 10)
-  }
-
-  const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
-    syncScrollState(e.currentTarget)
-  }
-
-  useEffect(() => {
-    if (scrollRef.current) {
-      if (isAtBottom) {
-        scrollRef.current.scrollTop = scrollRef.current.scrollHeight
-      }
-      syncScrollState(scrollRef.current)
-    }
-  }, [messages, isTyping, isAtBottom])
-
   const handleSend = () => {
     if ((!input.trim() && attachments.length === 0) || !canInput) return
     if (
@@ -362,6 +343,7 @@ export function ChatPage() {
     ) {
       setInput("")
       setAttachments([])
+      follow()
     }
   }
 
@@ -649,10 +631,12 @@ export function ChatPage() {
 
       <div
         ref={scrollRef}
-        onScroll={handleScroll}
         className="min-h-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto px-4 py-6 md:px-8 lg:px-24 xl:px-48"
       >
-        <div className="mx-auto flex w-full max-w-250 flex-col gap-8 pb-8">
+        <div
+          ref={contentRef}
+          className="mx-auto flex w-full max-w-250 flex-col gap-8 pb-8"
+        >
           {messages.length === 0 && !isTyping && historyState === "ready" && (
             <ChatEmptyState
               hasAvailableModels={hasAvailableModels}
@@ -731,9 +715,11 @@ export function ChatPage() {
           editMessage ? stripAttachmentBlocks(editMessage.content) : ""
         }
         initialAttachments={editMessage?.attachments ?? EMPTY_ATTACHMENTS}
-        onSave={(content, nextAttachments) =>
-          editLast(content, nextAttachments)
-        }
+        onSave={(content, nextAttachments) => {
+          const sent = editLast(content, nextAttachments)
+          if (sent) follow()
+          return sent
+        }}
       />
 
       <IncognitoLeaveDialog />
@@ -759,6 +745,7 @@ export function ChatPage() {
         onContextDetail={() => {
           if (sendMessage({ content: "/context", attachments: [] })) {
             setInput("")
+            follow()
           }
         }}
         inputDisabledReason={inputDisabledReason}
