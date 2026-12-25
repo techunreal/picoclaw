@@ -1062,6 +1062,9 @@ func (h *Handler) startGatewayLocked(initialStatus string, existingPid int) (int
 	if h.configPath != "" {
 		cmd.Env = append(cmd.Env, config.EnvConfig+"="+h.configPath)
 	}
+	if h.serverPort > 0 {
+		cmd.Env = append(cmd.Env, config.EnvLauncherPort+"="+strconv.Itoa(h.serverPort))
+	}
 	gatewayHostOverride := h.gatewayHostOverride()
 	if gatewayHostOverride != "" {
 		cmd.Env = append(cmd.Env, config.EnvGatewayHost+"="+gatewayHostOverride)

@@ -17,6 +17,7 @@ type browserRunner interface {
 	Run(ctx context.Context, session string, argv ...string) (string, error)
 	NavigationHost(raw string) (string, error)
 	IsDomainAllowed(host string) bool
+	RefusalSince(host string, start time.Time) string
 }
 
 type approvalAsker interface {
@@ -153,8 +154,11 @@ func (t *BrowserTool) Execute(ctx context.Context, args map[string]any) *ToolRes
 		if !t.client.IsDomainAllowed(host) {
 			switch policy {
 			case "allow":
-				// The client normally allows everything already; keep this for
-				// configs whose policy changed without a restart.
+				// "All sites" does not include devices at home. Public sites get here
+				// only when the policy changed without a restart.
+				if browser.HostScope(host) != browser.ScopePublic {
+					return ErrorResult(browser.LocalRefusal(host))
+				}
 			case "deny":
 				return ErrorResult("Access to " + host + " is denied by the browser permission policy.")
 			default:
@@ -169,7 +173,13 @@ func (t *BrowserTool) Execute(ctx context.Context, args map[string]any) *ToolRes
 				}
 			}
 		}
-		return t.run(ctx, session, "Opening page", "open", url)
+		start := time.Now()
+		result := t.run(ctx, session, "Opening page", "open", url)
+		// The browser shows only a connection error or a plain text page.
+		if reason := t.client.RefusalSince(host, start); reason != "" {
+			return ErrorResult(reason)
+		}
+		return result
 
 	case "snapshot":
 		argv := []string{"snapshot", "--compact"}

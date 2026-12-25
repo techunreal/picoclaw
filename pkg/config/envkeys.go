@@ -41,6 +41,10 @@ const (
 	// EnvGatewayHost overrides the host address for the gateway server.
 	// Default: "localhost"
 	EnvGatewayHost = "PICOCLAW_GATEWAY_HOST"
+
+	// EnvLauncherPort is set by the web launcher for the gateway it starts, so that
+	// the browser tool can stay away from the launcher's own page.
+	EnvLauncherPort = "PICOCLAW_LAUNCHER_PORT"
 )
 
 func GetHome() string {

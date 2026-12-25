@@ -18,7 +18,10 @@ type fakeBrowserRunner struct {
 	output       string
 	runErr       error
 	allowedHosts map[string]bool
+	refusal      string
 }
+
+func (f *fakeBrowserRunner) RefusalSince(string, time.Time) string { return f.refusal }
 
 func (f *fakeBrowserRunner) NavigationHost(raw string) (string, error) {
 	if f.validateErr != nil {
@@ -276,5 +279,30 @@ func TestBrowserTool_UnknownAction(t *testing.T) {
 	result := tool.Execute(context.Background(), map[string]any{"action": "eval"})
 	if !result.IsError {
 		t.Fatal("eval should not be exposed")
+	}
+}
+
+func TestBrowserTool_LocalNetwork(t *testing.T) {
+	runner := &fakeBrowserRunner{allowedHosts: map[string]bool{"192.168.1.60": true}}
+	tool := newTestBrowserTool(t, runner)
+	tool.unknownPolicy = "allow"
+	open := func(host string) *ToolResult {
+		return tool.Execute(context.Background(), map[string]any{"action": "open", "url": "https://" + host + "/"})
+	}
+	// "All sites" stops at the door, without asking and without opening the browser.
+	if result := open("192.168.1.50"); !result.IsError || !strings.Contains(result.ForLLM, "Allowed domains") {
+		t.Errorf("not listed: %s", result.ForLLM)
+	}
+	if len(runner.calls) != 0 {
+		t.Errorf("the browser was opened: %v", runner.calls)
+	}
+	if result := open("192.168.1.60"); result.IsError {
+		t.Errorf("listed: %s", result.ForLLM)
+	}
+	// What the proxy refused is said in words, not as a connection error.
+	runner.refusal = "example.com leads to an address in the local network."
+	runner.runErr = errors.New("net::ERR_TUNNEL_CONNECTION_FAILED")
+	if result := open("example.com"); !result.IsError || result.ForLLM != runner.refusal {
+		t.Errorf("refused by the proxy: %s", result.ForLLM)
 	}
 }

@@ -94,14 +94,20 @@ export function BrowserApprovalWatcher() {
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>
-            {t("browserApproval.title", "Allow this website?")}
+            {active.scope
+              ? t(`browserApproval.title_${active.scope}`)
+              : t("browserApproval.title", "Allow this website?")}
           </AlertDialogTitle>
           <AlertDialogDescription>
-            {t("browserApproval.description", {
-              domain: active.domain,
-              defaultValue:
-                "The agent wants to open {{domain}}. Only allow sites you trust.",
-            })}
+            {active.scope
+              ? t(`browserApproval.description_${active.scope}`, {
+                  domain: active.domain,
+                })
+              : t("browserApproval.description", {
+                  domain: active.domain,
+                  defaultValue:
+                    "The agent wants to open {{domain}}. Only allow sites you trust.",
+                })}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter className="flex-wrap gap-2 sm:justify-end">

@@ -6,6 +6,8 @@ export interface BrowserApproval {
   id: string
   domain: string
   created_at: number
+  /** Set when the address is not a public website. */
+  scope?: "network" | "computer"
 }
 
 export async function listBrowserApprovals(): Promise<BrowserApproval[]> {

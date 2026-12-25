@@ -210,17 +210,28 @@ func (c *Client) NavigationHost(raw string) (string, error) {
 }
 
 // IsDomainAllowed reports whether the host is on the allowlist or was approved.
+//
+// Permission for all sites does not include addresses in the local network.
 func (c *Client) IsDomainAllowed(host string) bool {
-	if domains, allowAll, ok := runtimeDomainOverride(); ok {
-		if allowAll || HostAllowed(host, domains) {
-			return true
-		}
-		return DefaultApprovals().IsAlwaysAllowed(host)
+	domains, allowAll := c.domains, c.allowAll
+	if live, liveAllowAll, ok := runtimeDomainOverride(); ok {
+		domains, allowAll = live, liveAllowAll
 	}
-	if c.allowAll || HostAllowed(host, c.domains) {
+	if DefaultApprovals().IsAlwaysAllowed(host) {
 		return true
 	}
-	return DefaultApprovals().IsAlwaysAllowed(host)
+	if HostScope(host) != ScopePublic {
+		return hostListed(host, domains)
+	}
+	return allowAll || HostAllowed(host, domains)
+}
+
+// RefusalSince returns why the proxy refused a host after start, or "".
+func (c *Client) RefusalSince(host string, start time.Time) string {
+	if sharedProxy == nil {
+		return ""
+	}
+	return sharedProxy.refused.since(host, start)
 }
 
 // Close releases the browser session used by this chat.

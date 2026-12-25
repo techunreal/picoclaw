@@ -276,7 +276,7 @@ export function BrowserTab() {
               )}
               description={t(
                 "pages.agent.tools.browser.unlisted_description",
-                "Ask shows Allow once / Always allow / Deny. Allow lets every site through without asking (not recommended). Deny refuses unlisted sites.",
+                "Ask shows Allow once / Always allow / Deny. Allow lets every public site through without asking (not recommended). Deny refuses unlisted sites.",
               )}
             >
               <Select
@@ -345,6 +345,9 @@ export function BrowserTab() {
                   "One host per line. Use *.example.com to allow subdomains. CDN hosts must be listed too or pages may render blank.",
                 )}
               </p>
+              <p className="text-muted-foreground text-sm">
+                {t("pages.agent.tools.browser.domains_local")}
+              </p>
             </div>
             <Textarea
               value={draft.allowed_domains.join("\n")}
@@ -359,7 +362,6 @@ export function BrowserTab() {
               placeholder={"example.com\n*.wikipedia.org"}
               rows={6}
               className="font-mono text-sm"
-              disabled={draft.allow_all_domains}
             />
           </div>
 

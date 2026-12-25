@@ -23,6 +23,9 @@ type PendingApproval struct {
 	ID        string `json:"id"`
 	Domain    string `json:"domain"`
 	CreatedAt int64  `json:"created_at"`
+	// Scope is set when the address is not a public website, so that the dialog can
+	// say what the user allows.
+	Scope LocalScope `json:"scope,omitempty"`
 }
 
 type approvalWaiter struct {
@@ -79,6 +82,7 @@ func (s *ApprovalStore) Request(ctx context.Context, domain string, timeout time
 		ID:        newApprovalID(),
 		Domain:    domain,
 		CreatedAt: time.Now().UnixMilli(),
+		Scope:     HostScope(domain),
 	}
 	waiter := &approvalWaiter{
 		request: request,

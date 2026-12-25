@@ -2,6 +2,7 @@ package utils
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -24,6 +25,16 @@ type PrivateHostWhitelist struct {
 }
 
 type allowedFirstHopHostKey struct{}
+
+// ErrPrivateAddress is returned by NewSafeDialContext when a host is or resolves to a
+// private address that is not allowed.
+var ErrPrivateAddress = errors.New("private or local address")
+
+// privateAddressError keeps its own text and is an ErrPrivateAddress.
+type privateAddressError string
+
+func (e privateAddressError) Error() string        { return string(e) }
+func (e privateAddressError) Is(target error) bool { return target == ErrPrivateAddress }
 
 func NewPrivateHostWhitelist(entries []string) (*PrivateHostWhitelist, error) {
 	if len(entries) == 0 {
@@ -151,7 +162,7 @@ func NewSafeDialContext(
 
 		if ip := net.ParseIP(host); ip != nil {
 			if shouldBlockPrivateIP(ip, whitelist) {
-				return nil, fmt.Errorf("blocked private or local target: %s", host)
+				return nil, privateAddressError("blocked private or local target: " + host)
 			}
 			return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
 		}
@@ -180,10 +191,10 @@ func NewSafeDialContext(
 		}
 
 		if attempted == 0 {
-			return nil, fmt.Errorf(
+			return nil, privateAddressError(fmt.Sprintf(
 				"all resolved addresses for %s are private, restricted, or not whitelisted",
 				host,
-			)
+			))
 		}
 		if lastErr != nil {
 			return nil, fmt.Errorf(

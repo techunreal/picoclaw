@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"net"
 	"net/url"
 	"strings"
 )
@@ -22,6 +23,13 @@ func NormalizeDomainPattern(raw string) string {
 	}
 	if idx := strings.IndexByte(value, '/'); idx >= 0 {
 		value = value[:idx]
+	}
+	// IP addresses first: the colons of IPv6 are no port.
+	if host, _, err := net.SplitHostPort(value); err == nil && net.ParseIP(host) != nil {
+		return canonicalHost(host)
+	}
+	if net.ParseIP(strings.Trim(value, "[]")) != nil {
+		return canonicalHost(value)
 	}
 	if host, port, err := splitHostPortLoose(value); err == nil && port != "" {
 		value = host
@@ -64,7 +72,7 @@ func normalizeDomainPatterns(patterns []string) []string {
 
 // HostAllowed reports whether host matches one of the allowlist patterns.
 func HostAllowed(host string, patterns []string) bool {
-	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	host = canonicalHost(host)
 	if host == "" {
 		return false
 	}

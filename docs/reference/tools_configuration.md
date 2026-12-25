@@ -223,6 +223,44 @@ For Kagi, `d`, `w`, and `m` map to Kagi lens `time_relative`; `y` maps to a lens
 }
 ```
 
+## Browser Tool
+
+The browser tool opens pages in a real browser. All of its traffic goes through a proxy
+inside PicoClaw that checks every connection.
+
+| Config              | Type   | Default | Description                                                        |
+|---------------------|--------|---------|--------------------------------------------------------------------|
+| `allowed_domains`   | array  | `[]`    | Hosts that open without asking. `*.example.com` includes subdomains |
+| `permission_policy` | string | `ask`   | Other public websites: `ask`, `allow` or `deny`                     |
+| `allow_all_domains` | bool   | `false` | Older form of `"permission_policy": "allow"`                        |
+
+A port in `allowed_domains` is ignored: `example.com:8080` allows every port of that host.
+
+### Local network
+
+The tool never connects to a private address on its own. **Local addresses** are:
+
+- private and other non-public IP addresses, for example `192.168.x.x`, `10.x.x.x`,
+  `172.16.x.x`-`172.31.x.x`, `100.64.x.x`-`100.127.x.x` (also used by Tailscale), `169.254.x.x`,
+  `127.x.x.x`, `fd00::...` and `fe80::...`;
+- names without a dot, for example `nas` or `localhost`;
+- names that end in `.local`, `.lan`, `.home.arpa`, `.home`, `.internal`, `.localdomain` or
+  `.localhost`.
+
+Every other name is a public website, wherever it leads.
+
+- A local address opens only when exactly this address is in `allowed_domains`, or when the
+  user allows it in the dialog. The dialog says that it is a device in the home network or
+  this computer. `192.168.1.50` and `homeassistant.local` are two entries, also when they are
+  the same device.
+- `"permission_policy": "allow"`, `allow_all_domains` and `*.` patterns do not include local
+  addresses. With `allow`, an address that is not listed is refused without a question.
+- A public name that leads to a private address is refused, also when the name is allowed
+  and the address is listed. Its owner could change it at any time. The check uses the
+  resolved address of each connection. Use the IP address or the local name instead.
+- The pages of PicoClaw itself, the launcher and the gateway, are never opened, whatever is
+  allowed. An agent could otherwise change its own permissions.
+
 ## Exec Tool
 
 The exec tool is used to execute shell commands.

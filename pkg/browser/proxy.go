@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
@@ -13,6 +14,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
 // allowlistProxy is a local HTTP CONNECT proxy that only forwards traffic to
@@ -30,6 +33,10 @@ type allowlistProxy struct {
 
 	tempMu    sync.Mutex
 	temporary map[string]time.Time
+
+	dialer    *net.Dialer
+	transport *http.Transport
+	refused   refusals
 }
 
 var (
@@ -68,6 +75,19 @@ func startAllowlistProxy() (*allowlistProxy, error) {
 		pass:      pass,
 		temporary: make(map[string]time.Time),
 	}
+	proxy.dialer = &net.Dialer{
+		// For each address of a host; the whole request has a limit of its own.
+		Timeout: 8 * time.Second,
+		Control: refuseOwnPorts,
+	}
+	proxy.transport = &http.Transport{
+		// No proxy from the environment: the address has to be checked here.
+		Proxy:              nil,
+		DialContext:        proxy.dial,
+		DisableCompression: true,
+		// Every request is checked again, also after a permission has ended.
+		DisableKeepAlives: true,
+	}
 	proxy.url = fmt.Sprintf("http://%s:%s@%s/", user, pass, listener.Addr().String())
 
 	empty := []string{}
@@ -90,32 +110,73 @@ func (p *allowlistProxy) setAllowlist(domains []string, allowAll bool) {
 	p.allowAll.Store(allowAll)
 }
 
-func (p *allowlistProxy) hostAllowed(host string) bool {
-	if p.allowAll.Load() {
-		return true
-	}
+// approved reports whether the user allowed exactly this host in the dialog.
+func (p *allowlistProxy) approved(host string) bool {
 	if DefaultApprovals().IsAlwaysAllowed(host) {
 		return true
 	}
+	host = canonicalHost(host)
 	p.tempMu.Lock()
-	expires, ok := p.temporary[strings.ToLower(strings.TrimSpace(host))]
+	defer p.tempMu.Unlock()
+	expires, ok := p.temporary[host]
 	if ok && time.Now().After(expires) {
-		delete(p.temporary, strings.ToLower(strings.TrimSpace(host)))
-		ok = false
-	}
-	p.tempMu.Unlock()
-	if ok {
-		return true
-	}
-	patterns := p.domains.Load()
-	if patterns == nil {
+		delete(p.temporary, host)
 		return false
 	}
-	return HostAllowed(host, *patterns)
+	return ok
+}
+
+func (p *allowlistProxy) hostAllowed(host string) bool {
+	if p.approved(host) {
+		return true
+	}
+	patterns := *p.domains.Load()
+	if HostScope(host) != ScopePublic {
+		return hostListed(host, patterns)
+	}
+	return p.allowAll.Load() || HostAllowed(host, patterns)
+}
+
+// dial connects to a host that passed hostAllowed. The address is checked after the
+// name was resolved, so a public name cannot lead into the local network. A local
+// address was allowed by the user by its own name.
+func (p *allowlistProxy) dial(ctx context.Context, network, address string) (net.Conn, error) {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, err
+	}
+	local := HostScope(host) != ScopePublic && p.hostAllowed(host)
+	return utils.NewSafeDialContext(p.dialer, nil, func() bool { return local })(ctx, network, address)
+}
+
+// refuse answers a request for a host that is not allowed.
+func (p *allowlistProxy) refuse(w http.ResponseWriter, host string) {
+	reason := "domain is not in the browser allowlist: " + host
+	if HostScope(host) != ScopePublic {
+		reason = LocalRefusal(host)
+	}
+	p.refused.add(host, reason)
+	http.Error(w, reason, http.StatusForbidden)
+}
+
+// dialFailed answers a request whose connection failed.
+func (p *allowlistProxy) dialFailed(w http.ResponseWriter, host string, err error) {
+	switch {
+	case errors.Is(err, utils.ErrPrivateAddress):
+		reason := leadsIntoLocalNetwork(host)
+		p.refused.add(host, reason)
+		http.Error(w, reason, http.StatusForbidden)
+	case errors.Is(err, errOwnPort):
+		reason := host + ": " + errOwnPort.Error()
+		p.refused.add(host, reason)
+		http.Error(w, reason, http.StatusForbidden)
+	default:
+		http.Error(w, "failed to connect to "+host, http.StatusBadGateway)
+	}
 }
 
 func (p *allowlistProxy) allowTemporarily(host string, ttl time.Duration) {
-	host = strings.ToLower(strings.TrimSpace(host))
+	host = canonicalHost(host)
 	if host == "" {
 		return
 	}
@@ -171,13 +232,15 @@ func (p *allowlistProxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 		port = "443"
 	}
 	if !p.hostAllowed(host) {
-		http.Error(w, "domain is not in the browser allowlist: "+host, http.StatusForbidden)
+		p.refuse(w, host)
 		return
 	}
 
-	target, err := net.DialTimeout("tcp", net.JoinHostPort(host, port), 15*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	target, err := p.dial(ctx, "tcp", net.JoinHostPort(host, port))
 	if err != nil {
-		http.Error(w, "failed to connect to "+host, http.StatusBadGateway)
+		p.dialFailed(w, host, err)
 		return
 	}
 
@@ -211,7 +274,7 @@ func (p *allowlistProxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	host := r.URL.Hostname()
 	if !p.hostAllowed(host) {
-		http.Error(w, "domain is not in the browser allowlist: "+host, http.StatusForbidden)
+		p.refuse(w, host)
 		return
 	}
 
@@ -224,17 +287,15 @@ func (p *allowlistProxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	outbound.Host = r.URL.Host
 
 	client := &http.Client{
-		Timeout: 60 * time.Second,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if !p.hostAllowed(req.URL.Hostname()) {
-				return errors.New("redirect blocked by browser allowlist")
-			}
-			return nil
-		},
+		Transport: p.transport,
+		Timeout:   60 * time.Second,
+		// The browser follows redirects itself. Otherwise the page of the second host
+		// would belong to the first one, whose scripts could read it.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	resp, err := client.Do(outbound)
 	if err != nil {
-		http.Error(w, "upstream request failed", http.StatusBadGateway)
+		p.dialFailed(w, host, err)
 		return
 	}
 	defer resp.Body.Close()
