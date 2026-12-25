@@ -153,7 +153,7 @@ function normalizeImageFileForDataUrl(file: File, filename: string): File {
   return new File([file], normalizedName, { type: mimeType })
 }
 
-function getAttachmentFilename(file: File, index: number): string {
+export function getAttachmentFilename(file: File, index: number): string {
   const trimmedName = file.name.trim()
   if (trimmedName) {
     return trimmedName
@@ -233,25 +233,34 @@ function formatSizeLabel(bytes: number): string {
   return `${Math.round(bytes / (1024 * 1024))} MB`
 }
 
+/** A document is read by the launcher, which can be out of reach for a moment. */
+export interface AttachmentRetry {
+  retryDelay?: number
+  retries?: number
+  /** False once the user has removed the file. */
+  isWanted?: () => boolean
+}
+
+// Long enough to read all of it; the user has to notice the reason.
+const REASON_DURATION_MS = 8000
+
+function refuse(message: string): null {
+  toast.error(message, { duration: REASON_DURATION_MS })
+  return null
+}
+
 async function buildImageAttachment(
   file: File,
   filename: string,
   t: TFunction,
 ): Promise<ChatAttachment | null> {
-  const mimeType = getSupportedImageMimeType(file)
-  if (!mimeType) {
-    toast.error(t("chat.invalidImage", { name: filename }))
-    return null
-  }
-
   if (file.size > MAX_CHAT_IMAGE_SIZE_BYTES) {
-    toast.error(
+    return refuse(
       t("chat.imageTooLarge", {
         name: filename,
         size: formatSizeLabel(MAX_CHAT_IMAGE_SIZE_BYTES),
       }),
     )
-    return null
   }
 
   try {
@@ -260,11 +269,10 @@ async function buildImageAttachment(
       type: "image",
       filename,
       url: await readFileAsDataUrl(normalizedFile),
-      contentType: mimeType,
+      contentType: normalizedFile.type,
     }
   } catch {
-    toast.error(t("chat.imageReadFailed", { name: filename }))
-    return null
+    return refuse(t("chat.imageReadFailed", { name: filename }))
   }
 }
 
@@ -273,75 +281,78 @@ async function buildFileAttachment(
   kind: ChatFileKind,
   filename: string,
   t: TFunction,
+  { retryDelay = 2000, retries = 30, isWanted = () => true }: AttachmentRetry,
 ): Promise<ChatAttachment | null> {
   const limit = fileSizeLimitForKind(kind)
   if (file.size > limit) {
-    toast.error(
+    return refuse(
       t("chat.fileTooLarge", {
         name: filename,
         size: formatSizeLabel(limit),
       }),
     )
-    return null
   }
 
+  let copy: File
   try {
-    const extracted = await extractChatAttachment(file)
-    const contentType = extracted.content_type || file.type
-    const text = extracted.text ?? ""
-    if (!text.trim()) {
-      toast.error(t("chat.emptyFileText", { name: filename }))
-      return null
+    // A phone can take a chosen file back. With a copy, a failed upload can only
+    // mean that PicoClaw was not reached.
+    copy = new File([await file.arrayBuffer()], filename, { type: file.type })
+  } catch {
+    return refuse(t("chat.fileReadFailed", { name: filename }))
+  }
+
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      const extracted = await extractChatAttachment(copy)
+      if (!isWanted()) return null
+      const text = extracted.text ?? ""
+      if (!text.trim()) {
+        return refuse(t("chat.emptyFileText", { name: filename }))
+      }
+      if (extracted.truncated) {
+        toast.warning(t("chat.fileTruncated", { name: filename }))
+      }
+      return {
+        type: kind === "audio" ? "audio" : "file",
+        url: "",
+        filename: extracted.filename || filename,
+        contentType: extracted.content_type || file.type,
+        text,
+      }
+    } catch (error) {
+      if (!isWanted()) return null
+      if (error instanceof ChatAttachmentError) {
+        return refuse(`${filename}: ${error.message}`)
+      }
+      if (attempt >= retries) {
+        return refuse(t("chat.fileNeedsConnection", { name: filename }))
+      }
+      await new Promise((resolve) => setTimeout(resolve, retryDelay))
+      if (!isWanted()) return null
     }
-    if (extracted.truncated) {
-      toast.warning(t("chat.fileTruncated", { name: filename }))
-    }
-    return {
-      type: kind === "audio" ? "audio" : "file",
-      url: "",
-      filename: extracted.filename || filename,
-      contentType,
-      text,
-    }
-  } catch (error) {
-    const message =
-      error instanceof ChatAttachmentError
-        ? error.message
-        : t("chat.fileReadFailed", { name: filename })
-    toast.error(message)
-    return null
   }
 }
 
 /**
- * Turns selected/dropped files into chat attachments. Images stay inline as
- * data URLs; PDF/text/audio files are extracted on the launcher and carried as
- * text so any provider can read them.
+ * Turns a chosen file into a chat attachment, or tells the user why it cannot be added
+ * and returns null. Images stay inline as data URLs; PDF/text/audio files are extracted
+ * on the launcher and carried as text so any provider can read them.
  */
-export async function buildChatAttachments(
-  files: readonly File[],
+export async function buildChatAttachment(
+  file: File,
+  filename: string,
   t: TFunction,
-): Promise<ChatAttachment[]> {
-  const attachments: ChatAttachment[] = []
-
-  for (const [index, file] of files.entries()) {
-    const filename = getAttachmentFilename(file, index)
-    const kind = classifyFile(file)
-
-    if (kind === "unsupported") {
-      toast.error(t("chat.unsupportedFile", { name: filename }))
-      continue
-    }
-
-    const attachment =
-      kind === "image"
-        ? await buildImageAttachment(file, filename, t)
-        : await buildFileAttachment(file, kind, filename, t)
-
-    if (attachment) {
-      attachments.push(attachment)
-    }
+  retry: AttachmentRetry = {},
+): Promise<ChatAttachment | null> {
+  const kind = classifyFile(file)
+  if (kind === "unsupported") {
+    return refuse(t("chat.unsupportedFile", { name: filename }))
   }
-
-  return attachments
+  if (file.size === 0) {
+    return refuse(t("chat.emptyFile", { name: filename }))
+  }
+  return kind === "image"
+    ? buildImageAttachment(file, filename, t)
+    : buildFileAttachment(file, kind, filename, t, retry)
 }

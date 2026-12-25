@@ -1,8 +1,7 @@
-import { IconPaperclip, IconX } from "@tabler/icons-react"
+import { IconLoader2, IconPaperclip, IconX } from "@tabler/icons-react"
 import { useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import TextareaAutosize from "react-textarea-autosize"
-import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -13,10 +12,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { CHAT_ATTACHMENT_ACCEPT } from "@/features/chat/attachment-input"
 import {
-  MAX_CHAT_ATTACHMENTS,
-  buildChatAttachments,
-} from "@/features/chat/attachment-input"
+  type DraftItem,
+  type DraftItemList,
+  addFiles,
+  isDraftReady,
+  readyAttachments,
+  toDraftItems,
+} from "@/features/chat/draft"
 import type { ChatAttachment } from "@/store/chat"
 
 interface EditUserMessageDialogProps {
@@ -36,38 +40,30 @@ export function EditUserMessageDialog({
 }: EditUserMessageDialogProps) {
   const { t } = useTranslation()
   const [content, setContent] = useState(initialContent)
-  const [attachments, setAttachments] =
-    useState<ChatAttachment[]>(initialAttachments)
+  const [items, setItems] = useState<DraftItem[]>([])
   const fileInputRef = useRef<HTMLInputElement>(null)
+  // Files are read in the background, so the list is needed between two renders.
+  const itemsRef = useRef<DraftItem[]>([])
+  const itemList: DraftItemList = {
+    get: () => itemsRef.current,
+    update: (change) => {
+      itemsRef.current = change(itemsRef.current)
+      setItems(itemsRef.current)
+    },
+  }
 
   useEffect(() => {
     if (!open) return
     setContent(initialContent)
-    setAttachments(initialAttachments)
+    itemsRef.current = toDraftItems(initialAttachments)
+    setItems(itemsRef.current)
   }, [open, initialContent, initialAttachments])
 
-  const canSave = content.trim() !== "" || attachments.length > 0
-
-  const handleFiles = async (files: FileList | null) => {
-    const selected = Array.from(files ?? [])
-    if (selected.length === 0) return
-    const remaining = MAX_CHAT_ATTACHMENTS - attachments.length
-    if (remaining <= 0) {
-      toast.error(t("chat.attachmentLimit", { count: MAX_CHAT_ATTACHMENTS }))
-      return
-    }
-    if (selected.length > remaining) {
-      toast.error(t("chat.attachmentLimit", { count: MAX_CHAT_ATTACHMENTS }))
-    }
-    const added = await buildChatAttachments(selected.slice(0, remaining), t)
-    setAttachments((current) =>
-      [...current, ...added].slice(0, MAX_CHAT_ATTACHMENTS),
-    )
-  }
+  const canSave = isDraftReady({ input: content, items })
 
   const save = () => {
     if (!canSave) return
-    if (onSave(content.trim(), attachments)) {
+    if (onSave(content.trim(), readyAttachments(items))) {
       onOpenChange(false)
     }
   }
@@ -96,23 +92,29 @@ export function EditUserMessageDialog({
           placeholder={t("chat.placeholder")}
         />
 
-        {attachments.length > 0 && (
+        {items.length > 0 && (
           <div className="flex flex-wrap gap-2">
-            {attachments.map((attachment, index) => (
+            {items.map(({ id, filename, attachment }) => (
               <div
-                key={`${attachment.filename}-${index}`}
+                key={id}
                 className="bg-muted/50 flex max-w-full items-center gap-2 rounded-lg border px-2 py-1 text-xs"
               >
-                <IconPaperclip className="text-muted-foreground size-3.5 shrink-0" />
+                {attachment ? (
+                  <IconPaperclip className="text-muted-foreground size-3.5 shrink-0" />
+                ) : (
+                  <IconLoader2 className="text-muted-foreground size-3.5 shrink-0 animate-spin" />
+                )}
                 <span className="max-w-52 truncate">
-                  {attachment.filename || t("chat.attachedFile")}
+                  {attachment
+                    ? attachment.filename || t("chat.attachedFile")
+                    : t("chat.preparingFile", { name: filename })}
                 </span>
                 <button
                   type="button"
                   className="text-muted-foreground hover:text-foreground"
                   onClick={() =>
-                    setAttachments((current) =>
-                      current.filter((_, itemIndex) => itemIndex !== index),
+                    itemList.update((current) =>
+                      current.filter((item) => item.id !== id),
                     )
                   }
                   aria-label={t("chat.removeAttachment", "Remove attachment")}
@@ -128,11 +130,12 @@ export function EditUserMessageDialog({
           ref={fileInputRef}
           type="file"
           multiple
-          accept="image/*,.pdf,.txt,.md,.json,.csv,.docx,.xlsx,.pptx,audio/*"
+          accept={CHAT_ATTACHMENT_ACCEPT}
           className="hidden"
           onChange={(event) => {
-            void handleFiles(event.target.files)
+            const files = Array.from(event.target.files ?? [])
             event.target.value = ""
+            void addFiles(itemList, files, t)
           }}
         />
 

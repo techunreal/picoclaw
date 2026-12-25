@@ -1,5 +1,6 @@
 import {
   IconArrowUp,
+  IconLoader2,
   IconPaperclip,
   IconPlayerStopFilled,
   IconX,
@@ -8,15 +9,18 @@ import {
   type ClipboardEvent as ReactClipboardEvent,
   type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
+  useEffect,
   useRef,
+  useState,
 } from "react"
 import { useTranslation } from "react-i18next"
 import TextareaAutosize from "react-textarea-autosize"
 
 import { ContextUsageRing } from "@/components/chat/context-usage-ring"
 import { Button } from "@/components/ui/button"
+import type { DraftItem } from "@/features/chat/draft"
 import { cn } from "@/lib/utils"
-import type { ChatAttachment, ContextUsage } from "@/store/chat"
+import type { ContextUsage } from "@/store/chat"
 
 export type ChatInputDisabledReason =
   | "gatewayUnknown"
@@ -30,9 +34,32 @@ export type ChatInputDisabledReason =
   | "websocketError"
   | "noDefaultModel"
 
+const STATUS_DELAY_MS = 800
+
+/** Says above the message box why it cannot be sent. Short interruptions show nothing. */
+function ComposerStatus({ text }: { text: string | null }) {
+  const [shown, setShown] = useState<string | null>(null)
+
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => setShown(text),
+      text === null ? 0 : STATUS_DELAY_MS,
+    )
+    return () => window.clearTimeout(timer)
+  }, [text])
+
+  return (
+    <div role="status">
+      {text !== null && shown !== null && (
+        <p className="text-muted-foreground px-2 pt-1 pb-1.5 text-xs">{text}</p>
+      )}
+    </div>
+  )
+}
+
 interface ChatComposerProps {
   input: string
-  attachments: ChatAttachment[]
+  items: DraftItem[]
   onInputChange: (value: string) => void
   onAddFiles: () => void
   onPaste: (event: ReactClipboardEvent<HTMLTextAreaElement>) => void
@@ -40,7 +67,7 @@ interface ChatComposerProps {
   onDragLeave: (event: ReactDragEvent<HTMLDivElement>) => void
   onDragOver: (event: ReactDragEvent<HTMLDivElement>) => void
   onDrop: (event: ReactDragEvent<HTMLDivElement>) => void
-  onRemoveAttachment: (index: number) => void
+  onRemoveItem: (id: string) => void
   onSend: () => void
   onStop: () => void
   isTyping: boolean
@@ -58,7 +85,7 @@ interface ChatComposerProps {
 
 export function ChatComposer({
   input,
-  attachments,
+  items,
   onInputChange,
   onAddFiles,
   onPaste,
@@ -66,7 +93,7 @@ export function ChatComposer({
   onDragLeave,
   onDragOver,
   onDrop,
-  onRemoveAttachment,
+  onRemoveItem,
   onSend,
   onStop,
   isTyping,
@@ -79,14 +106,17 @@ export function ChatComposer({
   contextUsage,
 }: ChatComposerProps) {
   const { t } = useTranslation()
-  const canInput = inputDisabledReason === null
   const composingRef = useRef(false)
   const hasInput = input.trim().length > 0
-  const disabledMessage =
-    inputDisabledReason === null
-      ? null
-      : t(`chat.disabledPlaceholder.${inputDisabledReason}`)
-  const placeholder = disabledMessage ?? t("chat.placeholder")
+  const status =
+    inputDisabledReason === "websocketDisconnected" ||
+    inputDisabledReason === "websocketError"
+      ? t("chat.reconnecting")
+      : inputDisabledReason !== null
+        ? t(`chat.disabledPlaceholder.${inputDisabledReason}`)
+        : items.some((item) => !item.attachment)
+          ? t("chat.preparingFiles")
+          : null
 
   const handleKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     const nativeEvent = e.nativeEvent as Event & {
@@ -128,18 +158,27 @@ export function ChatComposer({
             </div>
           )}
 
-          {attachments.length > 0 && (
+          <ComposerStatus text={status} />
+
+          {items.length > 0 && (
             <div className="mb-3 flex flex-wrap gap-2 px-2">
-              {attachments.map((attachment, index) => (
+              {items.map(({ id, filename, attachment }) => (
                 <div
-                  key={`${attachment.filename ?? attachment.url}-${index}`}
+                  key={id}
                   className={
-                    attachment.type === "image"
+                    attachment?.type === "image"
                       ? "bg-background relative h-20 w-20 overflow-hidden rounded-xl border"
                       : "bg-background relative flex max-w-[220px] items-center gap-2 rounded-xl border py-2 pr-8 pl-3 text-[13px]"
                   }
                 >
-                  {attachment.type === "image" ? (
+                  {!attachment ? (
+                    <>
+                      <IconLoader2 className="text-muted-foreground h-4 w-4 shrink-0 animate-spin" />
+                      <div className="truncate" title={filename}>
+                        {t("chat.preparingFile", { name: filename })}
+                      </div>
+                    </>
+                  ) : attachment.type === "image" ? (
                     <img
                       src={attachment.url}
                       alt={attachment.filename || t("chat.uploadedImage")}
@@ -162,7 +201,7 @@ export function ChatComposer({
                   )}
                   <button
                     type="button"
-                    onClick={() => onRemoveAttachment(index)}
+                    onClick={() => onRemoveItem(id)}
                     className="bg-background/85 text-foreground absolute top-1 right-1 inline-flex h-6 w-6 items-center justify-center rounded-full border shadow-sm transition hover:bg-white"
                     aria-label={t("chat.removeAttachment")}
                     title={t("chat.removeAttachment")}
@@ -185,13 +224,8 @@ export function ChatComposer({
             }}
             onPaste={onPaste}
             onKeyDown={handleKeyDown}
-            placeholder={placeholder}
-            disabled={!canInput}
-            title={disabledMessage || undefined}
-            className={cn(
-              "placeholder:text-muted-foreground/50 max-h-[200px] resize-none border-0 bg-transparent px-2 py-1.5 text-[15px] leading-6 shadow-none transition-colors focus-visible:ring-0 focus-visible:outline-none dark:bg-transparent",
-              !canInput && "cursor-not-allowed",
-            )}
+            placeholder={t("chat.placeholder")}
+            className="placeholder:text-muted-foreground/50 max-h-[200px] resize-none border-0 bg-transparent px-2 py-1.5 text-[15px] leading-6 shadow-none transition-colors focus-visible:ring-0 focus-visible:outline-none dark:bg-transparent"
             minRows={1}
             maxRows={8}
           />
@@ -204,7 +238,6 @@ export function ChatComposer({
                 size="icon"
                 className="text-muted-foreground hover:text-foreground h-8 w-8 rounded-full"
                 onClick={onAddFiles}
-                disabled={!canInput}
                 aria-label={t("chat.attachFiles")}
                 title={t("chat.attachFiles")}
               >
@@ -231,7 +264,7 @@ export function ChatComposer({
                 >
                   <IconPlayerStopFilled className="size-3.5" />
                 </Button>
-              ) : canInput ? (
+              ) : (
                 <span tabIndex={!canSend ? 0 : undefined}>
                   <Button
                     type="button"
@@ -240,11 +273,12 @@ export function ChatComposer({
                     onClick={onSend}
                     disabled={!canSend}
                     aria-label={t("chat.sendMessage")}
+                    title={status ?? undefined}
                   >
                     <IconArrowUp className="size-4" />
                   </Button>
                 </span>
-              ) : null}
+              )}
             </div>
           </div>
         </div>

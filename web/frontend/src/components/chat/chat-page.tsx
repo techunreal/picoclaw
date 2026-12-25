@@ -45,13 +45,20 @@ import {
 import { stripAttachmentBlocks } from "@/features/chat/attachment-blocks"
 import {
   CHAT_ATTACHMENT_ACCEPT,
-  MAX_CHAT_ATTACHMENTS,
-  buildChatAttachments,
   getTransferredFiles,
   hasFileTransfer,
 } from "@/features/chat/attachment-input"
 import { detailBlockKeys, displayModeFor } from "@/features/chat/chat-display"
 import { leaveIncognitoChat } from "@/features/chat/controller"
+import {
+  addFilesToDraft,
+  chatDraftAtom,
+  clearDraft,
+  isDraftReady,
+  readyAttachments,
+  removeDraftItem,
+  setDraftInput,
+} from "@/features/chat/draft"
 import { stripLeakedText } from "@/features/chat/leaked-text"
 import { isIncognitoSession } from "@/features/chat/state"
 import { useChatModels } from "@/hooks/use-chat-models"
@@ -126,8 +133,7 @@ export function ChatPage() {
   const { t } = useTranslation()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const dragDepthRef = useRef(0)
-  const [input, setInput] = useState("")
-  const [attachments, setAttachments] = useState<ChatAttachment[]>([])
+  const draft = useAtomValue(chatDraftAtom)
   const [editMessageId, setEditMessageId] = useState<string | null>(null)
   const [isDragActive, setIsDragActive] = useState(false)
   const chatDisplay = useAtomValue(chatDisplayAtom)
@@ -340,68 +346,27 @@ export function ChatPage() {
   })
   const canInput = inputDisabledReason === null
 
+  const canSubmit = canInput && isDraftReady(draft)
+
   const handleSend = () => {
-    if ((!input.trim() && attachments.length === 0) || !canInput) return
+    if (!canSubmit) return
     if (
       sendMessage({
-        content: input,
-        attachments,
+        content: draft.input,
+        attachments: readyAttachments(draft.items),
       })
     ) {
-      setInput("")
-      setAttachments([])
+      clearDraft()
       follow()
     }
   }
 
-  const handleAddFiles = () => {
-    if (!canInput) return
-    fileInputRef.current?.click()
-  }
-
-  const handleRemoveAttachment = (index: number) => {
-    setAttachments((prev) => prev.filter((_, itemIndex) => itemIndex !== index))
-  }
-
-  const appendFiles = async (files: readonly File[]) => {
-    if (!canInput || files.length === 0) {
-      return
-    }
-
-    const remainingSlots = Math.max(
-      0,
-      MAX_CHAT_ATTACHMENTS - attachments.length,
-    )
-    if (remainingSlots === 0) {
-      toast.error(t("chat.attachmentLimit", { count: MAX_CHAT_ATTACHMENTS }))
-      return
-    }
-    if (files.length > remainingSlots) {
-      toast.error(t("chat.attachmentLimit", { count: MAX_CHAT_ATTACHMENTS }))
-    }
-
-    const nextAttachments = await buildChatAttachments(
-      files.slice(0, remainingSlots),
-      t,
-    )
-    if (nextAttachments.length === 0) {
-      return
-    }
-
-    setAttachments((prev) =>
-      [...prev, ...nextAttachments].slice(0, MAX_CHAT_ATTACHMENTS),
-    )
-  }
-
-  const handleFileSelection = async (event: ChangeEvent<HTMLInputElement>) => {
+  // Files are added whatever the connection does; only sending waits for it. A phone
+  // is still reconnecting when it comes back from its camera.
+  const handleFileSelection = (event: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.target.files ?? [])
     event.target.value = ""
-
-    if (files.length === 0) {
-      return
-    }
-
-    await appendFiles(files)
+    void addFilesToDraft(files, t)
   }
 
   const resetDragState = () => {
@@ -409,15 +374,8 @@ export function ChatPage() {
     setIsDragActive(false)
   }
 
-  const handleComposerPaste = async (
-    event: ClipboardEvent<HTMLTextAreaElement>,
-  ) => {
-    const files = getTransferredFiles(event.clipboardData)
-    if (files.length === 0) {
-      return
-    }
-
-    await appendFiles(files)
+  const handleComposerPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    void addFilesToDraft(getTransferredFiles(event.clipboardData), t)
   }
 
   const handleComposerDragEnter = (event: DragEvent<HTMLDivElement>) => {
@@ -426,9 +384,6 @@ export function ChatPage() {
     }
 
     event.preventDefault()
-    if (!canInput) {
-      return
-    }
     dragDepthRef.current += 1
     setIsDragActive(true)
   }
@@ -439,10 +394,6 @@ export function ChatPage() {
     }
 
     event.preventDefault()
-    if (!canInput) {
-      resetDragState()
-      return
-    }
     dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
     if (dragDepthRef.current === 0) {
       setIsDragActive(false)
@@ -455,10 +406,10 @@ export function ChatPage() {
     }
 
     event.preventDefault()
-    event.dataTransfer.dropEffect = canInput ? "copy" : "none"
+    event.dataTransfer.dropEffect = "copy"
   }
 
-  const handleComposerDrop = async (event: DragEvent<HTMLDivElement>) => {
+  const handleComposerDrop = (event: DragEvent<HTMLDivElement>) => {
     if (!hasFileTransfer(event.dataTransfer)) {
       return
     }
@@ -466,16 +417,12 @@ export function ChatPage() {
     event.preventDefault()
     const files = getTransferredFiles(event.dataTransfer)
     resetDragState()
-
-    if (!canInput || files.length === 0) {
+    if (files.length === 0) {
+      toast.error(t("chat.noFileReceived"))
       return
     }
-
-    await appendFiles(files)
+    void addFilesToDraft(files, t)
   }
-
-  const canSubmit =
-    canInput && (Boolean(input.trim()) || attachments.length > 0)
 
   return (
     <div className="bg-background/95 flex h-full flex-col">
@@ -726,6 +673,7 @@ export function ChatPage() {
         onSave={(content, nextAttachments) => {
           const sent = editLast(content, nextAttachments)
           if (sent) follow()
+          else toast.error(t("chat.editNotSent"))
           return sent
         }}
       />
@@ -735,16 +683,16 @@ export function ChatPage() {
       {isButtonVisible && <ScrollToEndButton onClick={scrollToEnd} />}
 
       <ChatComposer
-        input={input}
-        attachments={attachments}
-        onInputChange={setInput}
-        onAddFiles={handleAddFiles}
+        input={draft.input}
+        items={draft.items}
+        onInputChange={setDraftInput}
+        onAddFiles={() => fileInputRef.current?.click()}
         onPaste={handleComposerPaste}
         onDragEnter={handleComposerDragEnter}
         onDragLeave={handleComposerDragLeave}
         onDragOver={handleComposerDragOver}
         onDrop={handleComposerDrop}
-        onRemoveAttachment={handleRemoveAttachment}
+        onRemoveItem={removeDraftItem}
         onSend={handleSend}
         onStop={() => {
           stopActiveTurn()
@@ -753,10 +701,7 @@ export function ChatPage() {
         isTurnActive={isTurnActive}
         turnRunning={activeSessionRunning}
         onContextDetail={() => {
-          if (sendMessage({ content: "/context", attachments: [] })) {
-            setInput("")
-            follow()
-          }
+          if (sendMessage({ content: "/context", attachments: [] })) follow()
         }}
         inputDisabledReason={inputDisabledReason}
         canSend={canSubmit}

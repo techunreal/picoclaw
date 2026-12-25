@@ -26,7 +26,7 @@ before(async () => {
     renderToStaticMarkup(
       createElement(ChatComposer, {
         input,
-        attachments: [],
+        items: [],
         isTyping: chat.getChatState().isTyping,
         isTurnActive: chat.getChatState().isTurnActive,
         inputDisabledReason: null,
