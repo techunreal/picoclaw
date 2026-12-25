@@ -138,14 +138,18 @@ export function ChatPage() {
   const draft = useAtomValue(chatDraftAtom)
   useEffect(() => {
     const lost = restoreDraft()
-    const keep = { duration: Infinity, closeButton: true }
+    const notes: string[] = []
     if (lost.files.length > 0) {
-      toast.warning(
-        t("chat.filesLostOnReload", { name: lost.files.join(", ") }),
-        keep,
-      )
+      const name = lost.files.join(", ")
+      notes.push(t("chat.filesLostOnReload", { name }))
     }
-    if (lost.wasChoosing) toast.warning(t("chat.photoLostOnReload"), keep)
+    if (lost.wasChoosing) notes.push(t("chat.photoLostOnReload"))
+    // The place where notes appear is ready only after this page.
+    window.setTimeout(() => {
+      for (const note of notes) {
+        toast.warning(note, { duration: Infinity, closeButton: true })
+      }
+    })
   }, [t])
   // The page is still there after the camera or the file window was closed.
   useEffect(() => {
