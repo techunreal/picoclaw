@@ -4,7 +4,6 @@ package local
 
 import (
 	"os/exec"
-	"strconv"
 	"syscall"
 	"unsafe"
 
@@ -63,11 +62,66 @@ func processCommandLine(pid int) (string, error) {
 	return (*windows.NTUnicodeString)(unsafe.Pointer(&buf[0])).String(), nil
 }
 
+// killProcessTree ends a process and everything it started. It does not use
+// taskkill, which can hang for a minute on a busy computer.
 func killProcessTree(pid int) {
 	if pid <= 0 {
 		return
 	}
-	cmd := exec.Command("taskkill", "/PID", strconv.Itoa(pid), "/T", "/F")
-	hideWindow(cmd)
-	_ = cmd.Run()
+	process, err := openForKill(uint32(pid))
+	if err != nil {
+		return
+	}
+	defer windows.CloseHandle(process)
+	killTree(process, uint32(pid))
+}
+
+func openForKill(pid uint32) (windows.Handle, error) {
+	return windows.OpenProcess(windows.PROCESS_TERMINATE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+}
+
+// killTree ends the parent first, so that it cannot start more children. Its ID
+// is not given to another process while the handle is open.
+func killTree(process windows.Handle, pid uint32) {
+	started, err := startTime(process)
+	_ = windows.TerminateProcess(process, 1)
+	if err != nil {
+		return
+	}
+	for _, childID := range childProcesses(pid) {
+		child, err := openForKill(childID)
+		if err != nil {
+			continue
+		}
+		// An older process only names an earlier owner of this ID as its parent.
+		if childStarted, err := startTime(child); err == nil && childStarted >= started {
+			killTree(child, childID)
+		}
+		_ = windows.CloseHandle(child)
+	}
+}
+
+func startTime(process windows.Handle) (int64, error) {
+	var created, exited, kernel, user windows.Filetime
+	if err := windows.GetProcessTimes(process, &created, &exited, &kernel, &user); err != nil {
+		return 0, err
+	}
+	return created.Nanoseconds(), nil
+}
+
+func childProcesses(pid uint32) []uint32 {
+	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return nil
+	}
+	defer windows.CloseHandle(snapshot)
+	var children []uint32
+	entry := windows.ProcessEntry32{}
+	entry.Size = uint32(unsafe.Sizeof(entry))
+	for err = windows.Process32First(snapshot, &entry); err == nil; err = windows.Process32Next(snapshot, &entry) {
+		if entry.ParentProcessID == pid && entry.ProcessID != pid {
+			children = append(children, entry.ProcessID)
+		}
+	}
+	return children
 }

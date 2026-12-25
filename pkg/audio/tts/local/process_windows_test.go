@@ -128,3 +128,13 @@ func TestUnusedVoiceOfAnOldVersionIsStopped(t *testing.T) {
 	}
 	other.quit(t)
 }
+
+func TestKillProcessTreeNeedsNoOtherProgram(t *testing.T) {
+	m := NewManager(newRoot(t, "voice"))
+	setFile(t, m, "voice", "wait", true)
+	startOldVoice(t, m)
+	pids := startedPIDs(t, m, "voice")[0]
+	t.Setenv("PATH", t.TempDir()) // no taskkill
+	killProcessTree(pids[0])
+	waitExit(t, pids[0], pids[1])
+}
