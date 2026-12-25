@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -439,6 +440,16 @@ func (m *Manager) stopUnused(id string, condition func(string) bool) {
 	}
 }
 
+// healthClient gives up early when nothing listens. Windows needs two seconds to
+// refuse such a connection, and even a busy voice accepts one at once.
+var healthClient = &http.Client{
+	Timeout: 2 * time.Second,
+	Transport: &http.Transport{
+		DialContext:       (&net.Dialer{Timeout: 300 * time.Millisecond}).DialContext,
+		DisableKeepAlives: true,
+	},
+}
+
 func (m *Manager) healthy(installed Installed) bool {
 	if installed.Port <= 0 {
 		return false
@@ -450,8 +461,7 @@ func (m *Manager) healthy(installed Installed) bool {
 	if installed.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+installed.Token)
 	}
-	client := &http.Client{Timeout: 2 * time.Second}
-	resp, err := client.Do(req)
+	resp, err := healthClient.Do(req)
 	if err != nil {
 		return false
 	}
@@ -510,9 +520,10 @@ func runInGroup(group *processGroup, cmd *exec.Cmd) ([]byte, error) {
 	return out.Bytes(), err
 }
 
-// The registry is read and written by several processes.
+// The registry is read and written by several processes. A change takes only
+// milliseconds, but much longer on a busy computer.
 func (m *Manager) lockRegistry(shared bool) (*fileLock, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	return waitLock(ctx, filepath.Join(m.root, "run", "registry.lock"), shared)
 }
