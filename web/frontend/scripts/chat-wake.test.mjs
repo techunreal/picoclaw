@@ -103,6 +103,7 @@ test("a connection that still works is kept", () => {
 test("a dead connection that looks open is replaced", () => {
   const count = sockets.length
   wake()
+  socket.bufferedAmount = 0 // the system took the ping, but it does not arrive
   mock.timers.tick(3000)
   assert.equal(socket.readyState, FakeWebSocket.CLOSED)
   assert.equal(sockets.length, count + 1)
@@ -119,10 +120,10 @@ test("a try that hangs since the page was hidden is replaced", () => {
 })
 
 test("an upload that goes on is not cut off", () => {
-  socket.bufferedAmount = 9000
+  socket.bufferedAmount = 9_000_000
   controller.sendChatMessage({ content: "photo" })
   wake()
-  for (let left = 8000; left >= 0; left -= 1000) {
+  for (let left = 8_000_000; left >= 0; left -= 1_000_000) {
     socket.bufferedAmount = left
     mock.timers.tick(3000)
   }
@@ -227,6 +228,7 @@ test("the same text further up is not taken for the message", async () => {
 
 test("a dead connection is noticed after sending", () => {
   controller.sendChatMessage({ content: "hello" })
+  socket.bufferedAmount = 0
   mock.timers.tick(30000)
   assert.equal(socket.readyState, FakeWebSocket.CLOSED)
   assert.deepEqual(shown(), ["yes", "first", "hello?"])

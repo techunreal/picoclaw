@@ -29,6 +29,8 @@ export class FakeWebSocket {
     this.turnState(active)
   }
   send(data) {
+    // Like a browser, which hands the bytes over a moment later.
+    this.bufferedAmount += data.length
     const message = JSON.parse(data)
     if (message.type === "ping") this.pings.push(message.id)
     else this.sent.push(message)

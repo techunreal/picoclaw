@@ -80,6 +80,8 @@ const MAX_BACKGROUND_RECONNECTS = 2
 const CHECK_TIMEOUT_MS = 3000
 const DELIVERY_TIMEOUT_MS = 30000
 const SEND_WAIT_MS = 15000
+// Less than this is handed to the system at once, also when nothing arrives any more.
+const UPLOAD_BYTES = 256 * 1024
 
 let msgIdCounter = 0
 let activeSessionIdRef = getChatState().activeSessionId
@@ -311,7 +313,9 @@ function expectActivity(
   setTimer(
     window.setTimeout(() => {
       if (connection.socket !== socket || !socket || isDone()) return
-      if (connection.activity !== activity || socket.bufferedAmount < waiting) {
+      const isUploading =
+        waiting >= UPLOAD_BYTES && socket.bufferedAmount < waiting
+      if (connection.activity !== activity || isUploading) {
         expectActivity(connection, timeout, setTimer, isDone)
         return
       }
