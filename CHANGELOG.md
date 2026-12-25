@@ -6,6 +6,51 @@ All notable changes to this fork of PicoClaw. Versions use the
 Earlier versions up to `0.1.27` are recorded as git tags. This file starts
 with the first batch that was built locally before tagging.
 
+## [0.1.69] - 2026-12-25
+
+### Added
+- **The restart button works for every launcher.** The new launcher gets the options, the
+  environment and the folder of the old one, so `-port`, the config path and `PICOCLAW_HOME`
+  are kept. Until now another folder could be opened.
+- The page follows to the restarted launcher, also from a phone and to another port. When a
+  device cannot reach it any more, for example after LAN access was switched off, the page
+  says why instead of waiting.
+
+### Changed
+- **The chat accepts only PicoClaw's own address** when `allow_origins` of the Pico channel
+  is empty. A filled list, `*` included, works as before, and so do programs that connect
+  to the gateway with their own token. A reverse proxy that changes the Host header has to
+  set `X-Forwarded-Host`, or its address has to be in `allow_origins`.
+- **The browser tool does not open the local network on its own,** also when all sites are
+  allowed. A device opens when its private IP address or local name is listed or allowed in
+  the dialog, which now says that it is a device in the home network. The rules are in
+  `docs/reference/tools_configuration.md`.
+- A public name that leads to a private address is refused by the browser tool, also when
+  the name is allowed.
+- The browser tool ignores `HTTP_PROXY` for plain HTTP, as it already did for HTTPS.
+
+### Fixed
+- **A failed restart no longer leaves you without PicoClaw.** The old launcher ends only
+  when the new one serves the page. If the new one fails, the old one keeps running or
+  opens its page again, and the page shows the reason.
+- The new launcher no longer gives up when the old one needs more than eight seconds.
+- IPv6 addresses in the browser tool's list work.
+
+### Security
+- **Other web pages can no longer change settings or open chats.** Browsers send the
+  session cookie from every port of the same computer, so any local web page could use it.
+  Requests that change something are refused when they come from another page, with a text
+  for the user and a line in the log. Two GET requests that save credentials (the WeChat
+  and WeCom logins) are included.
+- **The browser tool checks the resolved address of every connection,** so a name cannot be
+  pointed at the router, another device or this computer. The launcher and the gateway
+  are never opened, whatever is allowed.
+- The browser tool's proxy gives redirects back to the browser. It followed them itself, so a
+  page could read another site under its own name.
+- **Commands cannot leave the workspace through network paths** such as `\\localhost\c$\...`
+  and `\\server\share`, or through the current folder of another drive (`D:file`). Found by
+  the new Windows tests for everything that was only tested with a Unix shell.
+
 ## [0.1.68] - 2026-12-25
 
 ### Added
