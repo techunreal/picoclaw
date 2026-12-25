@@ -255,11 +255,9 @@ func startGatewayAndCaptureEnv(t *testing.T, h *Handler) gatewayStartEnvSnapshot
 			}
 			return snapshot
 		}
-		if !os.IsNotExist(err) {
-			t.Fatalf("ReadFile(%q) error = %v", envPath, err)
-		}
+		// Windows also refuses to open the file while it is put in its place.
 		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for gateway child env snapshot %q", envPath)
+			t.Fatalf("timed out waiting for gateway child env snapshot %q: %v", envPath, err)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
