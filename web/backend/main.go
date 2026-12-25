@@ -776,7 +776,7 @@ func main() {
 	// Apply middleware stack
 	handler := middleware.Recoverer(
 		middleware.Logger(
-			middleware.ReferrerPolicyNoReferrer(
+			middleware.ReferrerPolicySameOrigin(
 				middleware.JSONContentType(middleware.OwnPageOnly(dashAuth)),
 			),
 		),

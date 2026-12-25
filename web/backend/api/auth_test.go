@@ -326,10 +326,10 @@ func TestReferrerPolicyMiddleware(t *testing.T) {
 	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
-	h := middleware.ReferrerPolicyNoReferrer(next)
+	h := middleware.ReferrerPolicySameOrigin(next)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
-	if got := rec.Header().Get("Referrer-Policy"); got != "no-referrer" {
+	if got := rec.Header().Get("Referrer-Policy"); got != "same-origin" {
 		t.Fatalf("Referrer-Policy = %q", got)
 	}
 }

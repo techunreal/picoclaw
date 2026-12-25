@@ -27,6 +27,9 @@ with the first batch that was built locally before tagging.
   `docs/reference/tools_configuration.md`.
 - A public name that leads to a private address is refused by the browser tool, also when
   the name is allowed.
+- The launcher sends `Referrer-Policy: same-origin` instead of `no-referrer`. Other sites
+  still get nothing. With `no-referrer`, Firefox and Safari hide the origin of some requests,
+  and PicoClaw could have refused its own page.
 - The browser tool ignores `HTTP_PROXY` for plain HTTP, as it already did for HTTPS.
 
 ### Fixed

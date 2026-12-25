@@ -55,6 +55,7 @@ func TestOwnPageOnly(t *testing.T) {
 		{"address as a prefix", phone, headers{"Origin": "http://192.168.1.20:18800.evil.example"}, false},
 		{"address as the user", phone, headers{"Origin": "http://192.168.1.20:18800@evil.example"}, false},
 		{"sandboxed page", local, headers{"Origin": "null"}, false},
+		{"sandboxed page, phone", phone, headers{"Origin": "null"}, false},
 		{"file", local, headers{"Origin": "file://"}, false},
 		{"proxy, another site", proxied, headers{"Origin": "https://evil.example", "X-Forwarded-Host": "claw.example"}, false},
 	} {

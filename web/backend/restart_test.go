@@ -332,6 +332,18 @@ func TestLauncherInTheLocalNetwork(t *testing.T) {
 		text, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, string(text)
 	}
+	// With no-referrer, browsers send "Origin: null" for some requests of the own page.
+	page, err := l.client.Get(fmt.Sprintf("http://127.0.0.1:%d/launcher-login", port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page.Body.Close()
+	if got := page.Header.Get("Referrer-Policy"); got != "same-origin" {
+		t.Errorf("Referrer-Policy = %q", got)
+	}
+	if code, _ := send("null", "/api/pico/setup", ""); code != http.StatusForbidden {
+		t.Errorf("Origin null: %d", code)
+	}
 	own := fmt.Sprintf("http://%s:%d", host, port)
 	if code, text := send(own, "/api/auth/login", `{"password":"only-for-this-test"}`); code != http.StatusOK {
 		t.Fatalf("login: %d %s", code, text)
