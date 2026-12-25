@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -51,7 +50,6 @@ type testLauncher struct {
 	home   string
 	client *http.Client
 	first  *exec.Cmd
-	output bytes.Buffer
 }
 
 func freePort(t *testing.T) int {
@@ -93,7 +91,14 @@ func startTestLauncher(t *testing.T, port int, args ...string) *testLauncher {
 		}
 	}
 	l.first.Env = append(l.first.Env, envTestLauncher+"="+folder, config.EnvHome+"="+l.home)
-	l.first.Stdout, l.first.Stderr = &l.output, &l.output
+	// A file and no pipe: the next launcher can inherit it, and Wait would then wait
+	// for that one too.
+	output, err := os.Create(filepath.Join(folder, "output.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer output.Close()
+	l.first.Stdout, l.first.Stderr = output, output
 	hideTestWindow(l.first)
 	if err = l.first.Start(); err != nil {
 		t.Fatal(err)
@@ -107,7 +112,8 @@ func startTestLauncher(t *testing.T, port int, args ...string) *testLauncher {
 			waitUntilGone(t, pid)
 		}
 		if t.Failed() {
-			t.Logf("launcher: %s", l.output.String())
+			text, _ := os.ReadFile(filepath.Join(folder, "output.txt"))
+			t.Logf("launcher: %s", text)
 		}
 	})
 	l.waitForPage(port)
