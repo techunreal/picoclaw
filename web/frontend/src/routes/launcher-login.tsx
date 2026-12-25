@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { forgetStoredDraft } from "@/features/chat/stored-draft"
 import { useTheme } from "@/hooks/use-theme"
 
 function LauncherLoginPage() {
@@ -31,6 +32,8 @@ function LauncherLoginPage() {
   const [password, setPassword] = React.useState("")
   const [submitting, setSubmitting] = React.useState(false)
   const [error, setError] = React.useState("")
+
+  React.useEffect(forgetStoredDraft, [])
 
   // If the password store has never been initialized, go to setup instead.
   React.useEffect(() => {

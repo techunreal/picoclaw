@@ -8,7 +8,19 @@ import {
   buildChatAttachment,
   getAttachmentFilename,
 } from "@/features/chat/attachment-input"
-import type { ChatAttachment } from "@/store/chat"
+import { isIncognitoSession } from "@/features/chat/state"
+import {
+  readStoredDraft,
+  setChoosingFile,
+  wasChoosingFile,
+  writeStoredDraft,
+} from "@/features/chat/stored-draft"
+import { type ChatAttachment, getChatState } from "@/store/chat"
+
+export {
+  forgetStoredDraft,
+  setChoosingFile,
+} from "@/features/chat/stored-draft"
 
 /** A file of a message that is being written. */
 export interface DraftItem {
@@ -42,6 +54,26 @@ export function getDraft(): ChatDraft {
 
 function updateDraft(change: (draft: ChatDraft) => ChatDraft) {
   store.set(chatDraftAtom, change)
+  const { input, items } = getDraft()
+  writeStoredDraft(
+    isIncognitoSession(getChatState().activeSessionId)
+      ? { input: "", files: [] }
+      : { input, files: items.map((item) => item.filename) },
+  )
+}
+
+/**
+ * Brings back the text after the page was loaded again. Returns what could not be
+ * brought back, once, so that the user can be told.
+ */
+export function restoreDraft(): { files: string[]; wasChoosing: boolean } {
+  const wasChoosing = wasChoosingFile()
+  setChoosingFile(false)
+  const { input, items } = getDraft()
+  if (input !== "" || items.length > 0) return { files: [], wasChoosing }
+  const stored = readStoredDraft()
+  updateDraft(() => ({ input: stored.input, items: [] }))
+  return { files: stored.files, wasChoosing }
 }
 
 export function setDraftInput(input: string) {
@@ -49,14 +81,15 @@ export function setDraftInput(input: string) {
 }
 
 export function clearDraft() {
-  store.set(chatDraftAtom, EMPTY_DRAFT)
+  updateDraft(() => EMPTY_DRAFT)
+}
+
+export function updateDraftItems(change: (items: DraftItem[]) => DraftItem[]) {
+  updateDraft((draft) => ({ ...draft, items: change(draft.items) }))
 }
 
 export function removeDraftItem(id: string) {
-  updateDraft((draft) => ({
-    ...draft,
-    items: draft.items.filter((item) => item.id !== id),
-  }))
+  updateDraftItems((items) => items.filter((item) => item.id !== id))
 }
 
 /** Reports whether there is something to send and every file of it is ready. */
@@ -133,8 +166,7 @@ export async function addFiles(
 
 const draftItems: DraftItemList = {
   get: () => getDraft().items,
-  update: (change) =>
-    updateDraft((draft) => ({ ...draft, items: change(draft.items) })),
+  update: updateDraftItems,
 }
 
 export function addFilesToDraft(

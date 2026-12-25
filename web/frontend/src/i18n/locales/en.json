@@ -160,6 +160,8 @@
     "checkingConnection": "Checking the connection…",
     "unconfirmed": "The connection was lost. This message may not have arrived.",
     "sendAgain": "Send again",
+    "filesLostOnReload": "Your browser closed the page and loaded it again. These files have to be added again: {{name}}",
+    "photoLostOnReload": "Your browser closed the page while you were choosing a file, so it was not added. Please choose it again. If this happens with the camera, take the photo first and then pick it from the gallery.",
     "editNotSent": "Not connected, so nothing was changed. Please try again in a moment.",
     "unsupportedFile": "\"{{name}}\" is not a supported file. Attach an image, PDF, text/code file or audio file.",
     "fileTooLarge": "\"{{name}}\" exceeds the {{size}} limit.",

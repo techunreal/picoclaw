@@ -57,6 +57,8 @@ import {
   isDraftReady,
   readyAttachments,
   removeDraftItem,
+  restoreDraft,
+  setChoosingFile,
   setDraftInput,
 } from "@/features/chat/draft"
 import { stripLeakedText } from "@/features/chat/leaked-text"
@@ -134,6 +136,28 @@ export function ChatPage() {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const dragDepthRef = useRef(0)
   const draft = useAtomValue(chatDraftAtom)
+  useEffect(() => {
+    const lost = restoreDraft()
+    const keep = { duration: Infinity, closeButton: true }
+    if (lost.files.length > 0) {
+      toast.warning(
+        t("chat.filesLostOnReload", { name: lost.files.join(", ") }),
+        keep,
+      )
+    }
+    if (lost.wasChoosing) toast.warning(t("chat.photoLostOnReload"), keep)
+  }, [t])
+  // The page is still there after the camera or the file window was closed.
+  useEffect(() => {
+    const listeners = new AbortController()
+    const onReturn = () => {
+      if (document.visibilityState === "visible") setChoosingFile(false)
+    }
+    const options = { signal: listeners.signal }
+    document.addEventListener("visibilitychange", onReturn, options)
+    window.addEventListener("focus", onReturn, options)
+    return () => listeners.abort()
+  }, [])
   const [editMessageId, setEditMessageId] = useState<string | null>(null)
   const [isDragActive, setIsDragActive] = useState(false)
   const chatDisplay = useAtomValue(chatDisplayAtom)
@@ -694,7 +718,10 @@ export function ChatPage() {
         input={draft.input}
         items={draft.items}
         onInputChange={setDraftInput}
-        onAddFiles={() => fileInputRef.current?.click()}
+        onAddFiles={() => {
+          setChoosingFile(true)
+          fileInputRef.current?.click()
+        }}
         onPaste={handleComposerPaste}
         onDragEnter={handleComposerDragEnter}
         onDragLeave={handleComposerDragLeave}
