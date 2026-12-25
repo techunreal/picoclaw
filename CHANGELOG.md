@@ -6,6 +6,47 @@ All notable changes to this fork of PicoClaw. Versions use the
 Earlier versions up to `0.1.27` are recorded as git tags. This file starts
 with the first batch that was built locally before tagging.
 
+## [0.1.68] - 2026-12-25
+
+### Added
+- **A button that goes to the end of the chat.** It shows above the message box once the page
+  is at least 100 pixels above the end, moves there smoothly and follows the answer again.
+  With reduced motion it moves at once. It works with the keyboard and has a name in
+  every language.
+
+### Changed
+- **New voices need 64-bit Python 3.11 to 3.14,** because onnxruntime supports no others.
+  Another version is refused before anything is downloaded. Installed voices are not
+  affected.
+- A new voice gets a Python environment of its own version in `tts/venvs`. Installed voices
+  keep theirs, also those in `tts/venv`, and installing another voice no longer changes
+  their packages. A voice installed with 0.1.68 has to be installed again after going back
+  to an older version.
+
+### Fixed
+- **The chat stays at its end.** The page took its own late scroll events for the user's when
+  more text or the row of message buttons came in between, and then stopped following.
+  It also did not move when an image finished loading. Now only the user stops it, with
+  the wheel, touch, the keyboard or the scroll bar, and sending a message always goes to
+  the end.
+- **The local voice ends with PicoClaw.** `python.exe` stayed behind with the loaded model. On
+  Windows it now ends with the last PicoClaw process that uses it, also after a crash or a
+  forced end. The launcher and the gateway share the voices: neither stops one that the
+  other uses, at its own end, after ten idle minutes or when the voice seems to hang.
+  On other systems a voice can stay behind after a forced end.
+- A voice that starts no longer holds up the status page and the other voices.
+- A voice that does not get ready in time is stopped, and its process ID is cleared.
+- A voice that an older version left running is checked and then replaced.
+- The list of installed voices could lose entries when the launcher and the gateway wrote it
+  at the same moment. It is now changed under a lock and in one step.
+- **Read-aloud falls back to the browser voice** in "auto" mode when the audio cannot be
+  played. The browser voice was started and stopped at once, so nothing was heard.
+
+### Security
+- **Everything that a new voice downloads is pinned.** Python packages come from a lock file
+  with hashes, models and phonemizers from fixed commits with SHA-256 checksums. The
+  phonemizers are built offline with a pinned setuptools.
+
 ## [0.1.67.1] - 2026-12-25
 
 ### Added
