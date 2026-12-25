@@ -14,6 +14,7 @@ import { Link } from "@tanstack/react-router"
 import { useSetAtom } from "jotai"
 import * as React from "react"
 import { useTranslation } from "react-i18next"
+import { toast } from "sonner"
 
 import { postLauncherDashboardLogout } from "@/api/launcher-auth"
 import {
@@ -72,7 +73,13 @@ export function AppHeader() {
   const [showLogoutDialog, setShowLogoutDialog] = React.useState(false)
 
   const handleLogout = async () => {
-    await postLauncherDashboardLogout()
+    try {
+      await postLauncherDashboardLogout()
+    } catch {
+      // Not reached, so this browser is still signed in.
+      toast.error(t("header.logout.failed"))
+      return
+    }
     globalThis.location.assign("/launcher-login")
   }
 

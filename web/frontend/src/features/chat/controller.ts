@@ -34,7 +34,11 @@ import {
   getChatState,
   updateChatStore,
 } from "@/store/chat"
-import { type GatewayState, gatewayAtom } from "@/store/gateway"
+import {
+  type GatewayState,
+  gatewayAtom,
+  refreshGatewayState,
+} from "@/store/gateway"
 
 const store = getDefaultStore()
 
@@ -562,7 +566,11 @@ function connectSession(sessionId: string, agentId: string) {
   }
 
   socket.onclose = () => {
-    if (!connection.closedByUs) void explainRefusal()
+    if (!connection.closedByUs) {
+      void explainRefusal()
+      // Goes to the login page when this browser was signed out.
+      void refreshGatewayState({ force: true })
+    }
     if (connection.socket !== socket) return
     detachSocket(connection)
     if (connection.closedByUs) return

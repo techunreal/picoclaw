@@ -42,6 +42,7 @@ import {
   parseJSONObjectField,
   parseMultilineList,
 } from "@/components/config/form-model"
+import { SignedInBrowsersCard } from "@/components/config/signed-in-browsers-card"
 import { PageHeader } from "@/components/page-header"
 import {
   AlertDialog,
@@ -857,6 +858,8 @@ export function ConfigPage() {
                 onFieldChange={updateLauncherField}
                 disabled={saving || isLauncherLoading}
               />
+
+              <SignedInBrowsersCard />
 
               <FirewallCard />
 

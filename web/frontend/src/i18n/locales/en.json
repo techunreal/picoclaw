@@ -195,7 +195,8 @@
     "logout": {
       "tooltip": "Sign out",
       "confirm": "Sign out",
-      "description": "Are you sure you want to sign out of the dashboard?"
+      "failed": "PicoClaw could not be reached, so you are still signed in.",
+      "description": "Only this browser is signed out. Config > Signed-in browsers can sign out the others."
     },
     "gateway": {
       "stopDialog": {
@@ -1674,6 +1675,28 @@
       "launcher_restart_network_off": "Access from other devices is now off. PicoClaw can only be opened on the computer where it runs, at {{url}}.",
       "launcher_restart_blocked": "PicoClaw is running again, but this device is not in one of the allowed networks. Open it on the computer where it runs, at {{url}}.",
       "launcher_restart_timeout": "PicoClaw has not answered for two minutes. On the computer where it runs, check that it is open ({{url}}). If the port has changed, the firewall may block the new one.",
+      "browsers": {
+        "title": "Signed-in browsers",
+        "hint": "Every browser that is signed in to PicoClaw. A browser stays signed in until you sign it out, change the password or do not use it for 400 days.",
+        "this_browser": "This browser",
+        "this_computer": "This computer",
+        "name": "Name of the browser",
+        "rename": "Rename {{name}}",
+        "last_used": "Last used {{time}}",
+        "signed_in": "Signed in {{time}}",
+        "sign_out_one": "Sign out {{name}}",
+        "sign_out_others": "Sign out all others",
+        "sign_out_all": "Sign out all",
+        "older_title": "Browsers signed in before the update",
+        "older_hint": "There may be browsers that were not opened since the update to 0.1.70. Each one appears in this list when it is opened, at the latest on {{date}}. \"Sign out all others\" signs them out too.",
+        "auto_on": "On its own computer, PicoClaw signs in its browser without the password.",
+        "auto_off": "PicoClaw asks for the password on its own computer too, until you sign in there again.",
+        "confirm_one": "Sign out {{name}}?",
+        "confirm_others": "Sign out all other browsers?",
+        "confirm_all": "Sign out all browsers, also this one?",
+        "confirm_hint": "The password is needed to sign in again. An open chat is cut off at once; an answer that is being written is still finished and saved.",
+        "confirm_computer": "The computer that runs PicoClaw will also ask for the password when PicoClaw is opened."
+      },
       "firewall_title": "Windows Firewall",
       "firewall_allowed": "Inbound access is allowed for TCP {{port}} (local network only).",
       "firewall_missing": "Inbound access is not allowed yet. Phones on your network cannot connect until the rule exists.",

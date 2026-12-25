@@ -16,6 +16,8 @@ function isLauncherAuthPath(): boolean {
   }
 }
 
+let leaving = false
+
 /**
  * Same-origin fetch that sends cookies; redirects to launcher login on 401 JSON responses.
  * Skips redirect while already on an auth page (login or setup) to avoid reload loops.
@@ -35,7 +37,10 @@ export async function launcherFetch(
       typeof globalThis.location !== "undefined" &&
       !isLauncherAuthPath()
     ) {
-      globalThis.location.assign("/launcher-login")
+      if (!leaving) globalThis.location.assign("/launcher-login")
+      leaving = true
+      // The page goes away. An answer would only make every caller show an error.
+      return new Promise(() => {})
     }
   }
   if (res.status === 403 && res.headers.has("x-picoclaw-refused")) {
