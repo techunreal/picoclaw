@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -55,11 +56,10 @@ func TestVoiceEndsWhenEveryUserIsKilled(t *testing.T) {
 	waitExit(t, pids[0], pids[1])
 }
 
-func TestVoiceOfAnOldVersionIsReplaced(t *testing.T) {
-	m := NewManager(newRoot(t, "voice"))
-	t.Cleanup(m.StopAll)
+// startOldVoice starts the voice as the versions before 0.1.68 did, outside a job.
+func startOldVoice(t *testing.T, m *Manager) {
+	t.Helper()
 	installed, _ := m.InstalledByID("voice")
-	// The old versions did not put it into a job.
 	cmd := exec.Command(pythonIn(m.venvDir()), m.serverPath(),
 		"--model-dir", installed.Dir, "--port", strconv.Itoa(installed.Port), "--token", installed.Token)
 	if err := cmd.Start(); err != nil {
@@ -70,7 +70,38 @@ func TestVoiceOfAnOldVersionIsReplaced(t *testing.T) {
 	if err := m.saveRegistry(installed); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "the old voice", func() bool { return m.healthy(installed) })
+	waitFor(t, "the old voice", func() bool {
+		return len(startedPIDs(t, m, "voice")) == 1 &&
+			(fileExists(filepath.Join(installed.Dir, "wait")) || m.healthy(installed))
+	})
+}
+
+func TestSlowVoiceOfAnOldVersionIsReplacedToo(t *testing.T) {
+	m := NewManager(newRoot(t, "voice"))
+	t.Cleanup(m.StopAll)
+	m.silentAfter = time.Hour // it must not wait for an answer of the old voice
+	setFile(t, m, "voice", "wait", true)
+	startOldVoice(t, m)
+
+	used := make(chan struct{})
+	go func() {
+		defer close(used)
+		use(t, m, "voice")()
+	}()
+	old := startedPIDs(t, m, "voice")[0]
+	waitExit(t, old[0], old[1])
+	setFile(t, m, "voice", "wait", false)
+	<-used
+	m.StopAll()
+	for _, pids := range startedPIDs(t, m, "voice") {
+		waitExit(t, pids[0], pids[1])
+	}
+}
+
+func TestVoiceOfAnOldVersionIsReplaced(t *testing.T) {
+	m := NewManager(newRoot(t, "voice"))
+	t.Cleanup(m.StopAll)
+	startOldVoice(t, m)
 
 	use(t, m, "voice")()
 	starts := startedPIDs(t, m, "voice")
@@ -84,18 +115,7 @@ func TestVoiceOfAnOldVersionIsReplaced(t *testing.T) {
 
 func TestUnusedVoiceOfAnOldVersionIsStopped(t *testing.T) {
 	m := NewManager(newRoot(t, "voice"))
-	installed, _ := m.InstalledByID("voice")
-	cmd := exec.Command(pythonIn(m.venvDir()), m.serverPath(),
-		"--model-dir", installed.Dir, "--port", strconv.Itoa(installed.Port), "--token", installed.Token)
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	go func() { _ = cmd.Wait() }()
-	installed.PID = cmd.Process.Pid
-	if err := m.saveRegistry(installed); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "the old voice", func() bool { return m.healthy(installed) })
+	startOldVoice(t, m)
 	m.reapIdle()
 	waitExit(t, startedPIDs(t, m, "voice")[0][0], startedPIDs(t, m, "voice")[0][1])
 

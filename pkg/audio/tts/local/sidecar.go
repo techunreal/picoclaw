@@ -166,20 +166,21 @@ func (m *Manager) ensureRunning(ctx context.Context, id string) error {
 		return err
 	}
 
-	if m.healthy(installed) {
-		if group.contains(installed.PID) {
-			return nil
-		}
-		if !m.isSidecarProcess(installed.PID, installed) {
+	recorded := m.isSidecarProcess(installed.PID, installed)
+	switch {
+	case recorded && !group.contains(installed.PID):
+		// Nothing would end it together with PicoClaw.
+		logger.InfoCF("tts", "Restarting a voice that an older version left running",
+			map[string]any{"model": id, "pid": installed.PID})
+	case m.healthy(installed):
+		if !recorded {
 			// It knows the secret token, so it is a voice of ours, but there is no
 			// process that could be stopped safely.
 			logger.WarnCF("tts", "The running voice is not the recorded process; using it as it is",
 				map[string]any{"model": id, "pid": installed.PID})
-			return nil
 		}
-		logger.InfoCF("tts", "Restarting a voice that an older version left running",
-			map[string]any{"model": id, "pid": installed.PID})
-	} else if group.running() || m.isSidecarProcess(installed.PID, installed) {
+		return nil
+	case recorded || group.running():
 		ready, err := m.waitForAnswer(ctx, installed)
 		if ready || err != nil {
 			return err
