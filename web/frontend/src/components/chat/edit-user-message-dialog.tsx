@@ -113,7 +113,7 @@ export function EditUserMessageDialog({
                 </span>
                 <button
                   type="button"
-                  className="text-muted-foreground hover:text-foreground"
+                  className="text-muted-foreground hover:text-foreground touch:after:absolute touch:after:-inset-3 relative"
                   onClick={() =>
                     itemList.update((current) =>
                       current.filter((item) => item.id !== id),

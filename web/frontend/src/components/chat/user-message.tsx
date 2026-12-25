@@ -115,7 +115,7 @@ export function UserMessage({
             variant="ghost"
             size="icon"
             className={cn(
-              "bg-background/75 hover:bg-background absolute top-2 right-2 h-7 w-7 opacity-0 shadow-xs transition-opacity group-hover:opacity-100",
+              "bg-background/75 hover:bg-background touch:hidden absolute top-2 right-2 h-7 w-7 opacity-0 shadow-xs transition-opacity group-hover:opacity-100",
               isCommand
                 ? "text-zinc-700 dark:text-zinc-200"
                 : "text-violet-700 dark:text-violet-100",
@@ -144,6 +144,7 @@ export function UserMessage({
             type="button"
             variant="outline"
             size="xs"
+            className="touch:h-10 touch:px-3"
             onClick={onSendAgain}
           >
             {t("chat.sendAgain")}
@@ -151,14 +152,37 @@ export function UserMessage({
         </div>
       )}
 
-      {(formattedTimestamp || canEdit) && (
-        <div className="flex items-center gap-1 px-1">
+      {(formattedTimestamp || canEdit || hasText) && (
+        <div
+          className={cn(
+            "items-center gap-1 px-1",
+            formattedTimestamp || canEdit ? "flex" : "touch:flex hidden",
+          )}
+        >
+          {/* The other one is over the text, where only a mouse can use it. */}
+          {hasText && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="text-muted-foreground touch:inline-flex touch:size-10 hidden"
+              onClick={() => void copy(displayContent)}
+              aria-label={copyMessageLabel}
+              title={copyMessageLabel}
+            >
+              {isCopied ? (
+                <IconCheck className="h-4 w-4 text-green-500" />
+              ) : (
+                <IconCopy className="h-4 w-4" />
+              )}
+            </Button>
+          )}
           {canEdit && onEdit && (
             <Button
               type="button"
               variant="ghost"
               size="icon"
-              className="text-muted-foreground hover:text-foreground h-6 w-6 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+              className="text-muted-foreground hover:text-foreground touch:size-10 touch:opacity-100 h-6 w-6 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
               onClick={onEdit}
               aria-label={editMessageLabel}
               title={editMessageLabel}

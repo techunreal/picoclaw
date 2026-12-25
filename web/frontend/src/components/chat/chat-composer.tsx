@@ -207,7 +207,7 @@ export function ChatComposer({
                     type="button"
                     onClick={() => onRemoveItem(id)}
                     disabled={isSending}
-                    className="bg-background/85 text-foreground absolute top-1 right-1 inline-flex h-6 w-6 items-center justify-center rounded-full border shadow-sm transition hover:bg-white"
+                    className="bg-background/85 text-foreground touch:after:absolute touch:after:-inset-2 absolute top-1 right-1 inline-flex h-6 w-6 items-center justify-center rounded-full border shadow-sm transition hover:bg-white"
                     aria-label={t("chat.removeAttachment")}
                     title={t("chat.removeAttachment")}
                   >
@@ -242,7 +242,7 @@ export function ChatComposer({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="text-muted-foreground hover:text-foreground h-8 w-8 rounded-full"
+                className="text-muted-foreground hover:text-foreground touch:size-10 h-8 w-8 rounded-full"
                 onClick={onAddFiles}
                 disabled={isSending}
                 aria-label={t("chat.attachFiles")}
@@ -264,7 +264,7 @@ export function ChatComposer({
                   type="button"
                   size="icon"
                   variant="secondary"
-                  className="size-8 rounded-full"
+                  className="touch:size-10 size-8 rounded-full"
                   onClick={onStop}
                   aria-label={t("chat.stopGenerating", "Stop generating")}
                   title={t("chat.stopGenerating", "Stop generating")}
@@ -276,7 +276,7 @@ export function ChatComposer({
                   <Button
                     type="button"
                     size="icon"
-                    className="size-8 rounded-full bg-violet-500 text-white transition-transform hover:bg-violet-600 active:scale-95"
+                    className="touch:size-10 size-8 rounded-full bg-violet-500 text-white transition-transform hover:bg-violet-600 active:scale-95"
                     onClick={onSend}
                     disabled={!canSend}
                     aria-label={t("chat.sendMessage")}

@@ -111,7 +111,7 @@ export function MessageCodeBlock({
         className,
       )}
     >
-      <div className="flex items-center justify-between gap-2 border-b border-[#d0d7de] bg-black/[0.03] px-3 py-2 dark:border-[#30363d] dark:bg-white/[0.03]">
+      <div className="touch:py-0.5 touch:pr-1 flex items-center justify-between gap-2 border-b border-[#d0d7de] bg-black/[0.03] px-3 py-2 dark:border-[#30363d] dark:bg-white/[0.03]">
         <span
           className="text-[11px] font-medium text-zinc-600 dark:text-zinc-400"
           style={{ fontFamily: CODE_LABEL_FONT_FAMILY }}
@@ -123,7 +123,7 @@ export function MessageCodeBlock({
             type="button"
             variant="ghost"
             size="xs"
-            className="h-7 text-zinc-600 hover:bg-zinc-300/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+            className="touch:h-10 touch:min-w-10 h-7 text-zinc-600 hover:bg-zinc-300/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
             onClick={() => void copy(code)}
             aria-label={copyLabel}
             title={copyLabel}
@@ -135,7 +135,7 @@ export function MessageCodeBlock({
             type="button"
             variant="ghost"
             size="xs"
-            className="h-7 px-2 text-[11px] text-zinc-600 hover:bg-zinc-300/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+            className="touch:h-10 h-7 px-2 text-[11px] text-zinc-600 hover:bg-zinc-300/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
             onClick={() => setWrapLongLines((current) => !current)}
             aria-pressed={wrapLongLines}
             aria-label={wrapLabel}
@@ -147,7 +147,7 @@ export function MessageCodeBlock({
             type="button"
             variant="ghost"
             size="xs"
-            className="h-7 text-zinc-600 hover:bg-zinc-300/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+            className="touch:h-10 touch:min-w-10 h-7 text-zinc-600 hover:bg-zinc-300/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
             onClick={() => setIsExpanded((expanded) => !expanded)}
             aria-expanded={isExpanded}
             aria-label={expandLabel}

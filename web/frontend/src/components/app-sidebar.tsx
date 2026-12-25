@@ -528,7 +528,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                           type="button"
                           aria-label={t("agents.showHidden")}
                           title={t("agents.showHidden")}
-                          className="text-muted-foreground hover:text-foreground rounded-md p-1 opacity-0 transition-opacity group-hover/chats:opacity-100 focus-visible:opacity-100"
+                          className="text-muted-foreground hover:text-foreground touch:-mr-2 touch:flex touch:size-10 touch:items-center touch:justify-center touch:opacity-100 rounded-md p-1 opacity-0 transition-opacity group-hover/chats:opacity-100 focus-visible:opacity-100"
                         >
                           <IconDots className="size-4" />
                         </button>
@@ -578,7 +578,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                                   [agent.id]: !expanded,
                                 }))
                               }
-                              className="text-muted-foreground hover:bg-muted/60 h-8 px-2.5 pr-7 text-[13px]"
+                              className="text-muted-foreground hover:bg-muted/60 touch:h-10 touch:pr-11 h-8 px-2.5 pr-7 text-[13px]"
                             >
                               {expanded ? (
                                 <IconChevronDown className="size-3.5 shrink-0 opacity-60" />
@@ -603,7 +603,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                                   aria-label={t("agents.agentMenu")}
                                   title={t("agents.agentMenu")}
                                   onClick={(event) => event.stopPropagation()}
-                                  className="text-muted-foreground hover:bg-muted/70 hover:text-foreground absolute top-1.5 right-1 rounded-md p-0.5 opacity-0 transition-opacity group-hover/agent:opacity-100 focus-visible:opacity-100"
+                                  className="text-muted-foreground hover:bg-muted/70 hover:text-foreground touch:top-0 touch:right-0 touch:flex touch:size-10 touch:items-center touch:justify-center touch:opacity-100 absolute top-1.5 right-1 rounded-md p-0.5 opacity-0 transition-opacity group-hover/agent:opacity-100 focus-visible:opacity-100"
                                 >
                                   <IconDots className="size-4" />
                                 </button>
@@ -678,7 +678,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                                       type="button"
                                       onClick={() => openSession(session.id)}
                                       title={title}
-                                      className={`block w-full truncate rounded-md px-2.5 py-1.5 pr-7 text-left text-[12px] transition-colors ${
+                                      className={`touch:h-10 touch:pr-11 block w-full truncate rounded-md px-2.5 py-1.5 pr-7 text-left text-[12px] transition-colors ${
                                         active
                                           ? "bg-accent/70 text-foreground font-medium"
                                           : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
@@ -698,7 +698,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                                           type="button"
                                           aria-label={t("chat.sessionMenu")}
                                           title={t("chat.sessionMenu")}
-                                          className="text-muted-foreground hover:bg-muted/70 hover:text-foreground absolute top-1 right-1 rounded-md p-0.5 opacity-0 transition-opacity group-hover/session:opacity-100 focus-visible:opacity-100"
+                                          className="text-muted-foreground hover:bg-muted/70 hover:text-foreground touch:top-0 touch:right-0 touch:flex touch:size-10 touch:items-center touch:justify-center touch:opacity-100 absolute top-1 right-1 rounded-md p-0.5 opacity-0 transition-opacity group-hover/session:opacity-100 focus-visible:opacity-100"
                                         >
                                           <IconDots className="size-3.5" />
                                         </button>

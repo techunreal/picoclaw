@@ -276,6 +276,7 @@ export function AssistantMessage({
                   ? "prose-p:my-1.5 prose-p:whitespace-pre-wrap px-3 pt-0 pb-3 text-[13px] leading-relaxed opacity-70"
                   : "prose-p:my-2 prose-p:whitespace-pre-wrap p-4 text-[15px] leading-relaxed",
                 !isCollapsedBlock && canRegenerate && !stopped && "pb-12",
+                !isCollapsedBlock && "touch:pb-0",
               )}
             >
               <ReactMarkdown
@@ -295,7 +296,7 @@ export function AssistantMessage({
               className={cn(
                 "text-muted-foreground flex items-center gap-1.5 px-4 text-xs",
                 !hasText && "pt-3",
-                canRegenerate ? "pb-12" : "pb-3",
+                canRegenerate ? "touch:pb-1 pb-12" : "pb-3",
               )}
             >
               <IconPlayerStop className="size-3.5" />
@@ -303,60 +304,63 @@ export function AssistantMessage({
             </div>
           )}
 
-          {!isCollapsedBlock && hasText && speechSupported && (
-            <Button
-              variant="ghost"
-              size="icon"
-              className={cn(
-                "bg-background/50 hover:bg-background/80 absolute top-2 right-10 h-7 w-7 transition-opacity",
-                isSpeaking || isPreparing
-                  ? "opacity-100"
-                  : "opacity-0 group-hover:opacity-100",
-              )}
-              onClick={() => toggleSpeech(content)}
-              aria-label={speakLabel}
-              aria-busy={isPreparing}
-              title={speakLabel}
-            >
-              {isSpeaking || isPreparing ? (
-                <IconPlayerStop className="text-muted-foreground h-4 w-4" />
-              ) : (
-                <IconVolume className="text-muted-foreground h-4 w-4" />
-              )}
-            </Button>
-          )}
+          {/* Over the corners with a mouse, in a row below the text without one. */}
+          <div className="touch:flex touch:px-2 touch:pb-1 touch:empty:hidden">
+            {!isCollapsedBlock && hasText && speechSupported && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className={cn(
+                  "bg-background/50 hover:bg-background/80 touch:static touch:size-10 touch:bg-transparent absolute top-2 right-10 h-7 w-7 transition-opacity",
+                  isSpeaking || isPreparing
+                    ? "opacity-100"
+                    : "touch:opacity-100 opacity-0 group-hover:opacity-100",
+                )}
+                onClick={() => toggleSpeech(content)}
+                aria-label={speakLabel}
+                aria-busy={isPreparing}
+                title={speakLabel}
+              >
+                {isSpeaking || isPreparing ? (
+                  <IconPlayerStop className="text-muted-foreground h-4 w-4" />
+                ) : (
+                  <IconVolume className="text-muted-foreground h-4 w-4" />
+                )}
+              </Button>
+            )}
 
-          {!isCollapsedBlock && hasText && (
-            <Button
-              variant="ghost"
-              size="icon"
-              className={cn(
-                "bg-background/50 hover:bg-background/80 absolute top-2 right-2 h-7 w-7 opacity-0 transition-opacity group-hover:opacity-100",
-              )}
-              onClick={() => void copy(content)}
-              aria-label={copyMessageLabel}
-              title={copyMessageLabel}
-            >
-              {isCopied ? (
-                <IconCheck className="h-4 w-4 text-green-500" />
-              ) : (
-                <IconCopy className="text-muted-foreground h-4 w-4" />
-              )}
-            </Button>
-          )}
+            {!isCollapsedBlock && hasText && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className={cn(
+                  "bg-background/50 hover:bg-background/80 touch:static touch:size-10 touch:bg-transparent touch:opacity-100 absolute top-2 right-2 h-7 w-7 opacity-0 transition-opacity group-hover:opacity-100",
+                )}
+                onClick={() => void copy(content)}
+                aria-label={copyMessageLabel}
+                title={copyMessageLabel}
+              >
+                {isCopied ? (
+                  <IconCheck className="h-4 w-4 text-green-500" />
+                ) : (
+                  <IconCopy className="text-muted-foreground h-4 w-4" />
+                )}
+              </Button>
+            )}
 
-          {!isCollapsedBlock && canRegenerate && onRegenerate && (
-            <Button
-              variant="ghost"
-              size="icon"
-              className="text-muted-foreground hover:text-foreground absolute bottom-2 left-2 h-7 w-7 opacity-60 transition-opacity hover:opacity-100 focus-visible:opacity-100"
-              onClick={onRegenerate}
-              aria-label={regenerateLabel}
-              title={regenerateLabel}
-            >
-              <IconRefresh className="h-4 w-4" />
-            </Button>
-          )}
+            {!isCollapsedBlock && canRegenerate && onRegenerate && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="text-muted-foreground hover:text-foreground touch:static touch:size-10 touch:opacity-100 absolute bottom-2 left-2 h-7 w-7 opacity-60 transition-opacity hover:opacity-100 focus-visible:opacity-100"
+                onClick={onRegenerate}
+                aria-label={regenerateLabel}
+                title={regenerateLabel}
+              >
+                <IconRefresh className="h-4 w-4" />
+              </Button>
+            )}
+          </div>
         </div>
       )}
 

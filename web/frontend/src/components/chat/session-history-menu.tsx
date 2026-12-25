@@ -91,7 +91,7 @@ export function SessionHistoryMenu({
             sessions.map((session) => (
               <DropdownMenuItem
                 key={session.id}
-                className={`group relative my-0.5 flex flex-col items-start gap-0.5 pr-8 ${
+                className={`group touch:pr-11 relative my-0.5 flex flex-col items-start gap-0.5 pr-8 ${
                   session.id === activeSessionId ? "bg-accent" : ""
                 }`}
                 onClick={() => onSwitchSession(session.id)}
@@ -109,7 +109,7 @@ export function SessionHistoryMenu({
                   variant="ghost"
                   size="icon"
                   aria-label={t("chat.deleteSession")}
-                  className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive absolute top-1/2 right-2 h-6 w-6 -translate-y-1/2 opacity-0 transition-opacity group-hover:opacity-100"
+                  className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive touch:right-0 touch:size-10 touch:opacity-100 absolute top-1/2 right-2 h-6 w-6 -translate-y-1/2 opacity-0 transition-opacity group-hover:opacity-100"
                   onClick={(e) => {
                     e.preventDefault()
                     e.stopPropagation()

@@ -93,7 +93,7 @@ export function ContextUsageRing({
         type="button"
         data-tour="context-usage"
         onTouchStart={handleTouchStart}
-        className="relative flex h-6 w-6 cursor-pointer items-center justify-center transition-opacity hover:opacity-70"
+        className="touch:size-10 relative flex h-6 w-6 cursor-pointer items-center justify-center transition-opacity hover:opacity-70"
       >
         <svg className="h-6 w-6 -rotate-90" viewBox="0 0 20 20">
           <circle
