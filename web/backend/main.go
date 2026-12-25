@@ -644,7 +644,7 @@ func main() {
 
 	openResult, err := takeLauncherPort(takeover, hostInput, effectivePublic, portNum)
 	if errors.Is(err, relaunch.ErrAborted) {
-		logger.InfoC("web", "Restart was cancelled, the running launcher stays")
+		logger.InfoC("web", "Restart was given up, the running launcher stays")
 		return
 	}
 	if err != nil {

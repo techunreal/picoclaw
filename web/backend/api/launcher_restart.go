@@ -60,7 +60,8 @@ func startLauncherSuccessor(port int, console bool) (launcherSuccessor, relaunch
 	if err != nil {
 		return nil, relaunch.Plan{}, err
 	}
-	logger.InfoC("web", fmt.Sprintf("Restart: new launcher is ready (PID: %d, started: %s)",
+	// The log level is "warn" by default, and this has to be in the log.
+	logger.WarnC("web", fmt.Sprintf("Restart: new launcher is ready (PID: %d, started: %s)",
 		successor.PID, successor.Method))
 	return successor, successor.Plan, nil
 }
