@@ -6,6 +6,52 @@ All notable changes to this fork of PicoClaw. Versions use the
 Earlier versions up to `0.1.27` are recorded as git tags. This file starts
 with the first batch that was built locally before tagging.
 
+## [0.1.70] - 2026-12-26
+
+### Added
+- **Every browser has its own sign-in.** Until now all of them shared one key, and signing
+  out anywhere signed out everybody. The button in the header now signs out only this
+  browser.
+- **Config > Signed-in browsers** lists them with the kind of browser and device, the address,
+  the sign-in and the last use. You can give a browser a name and sign out one, all others
+  or all. The chat connection and the running requests of a browser end at once, and its page
+  goes to the login. An answer that is being written is still finished and saved.
+- **Photos over 7 MB are made smaller** instead of refused. The direction of the photo is
+  kept, a transparent picture stays transparent, and the page says that it added a smaller
+  copy. A HEIC photo becomes a JPEG where the browser can open it.
+- Text can be written and files can be added while the chat is not connected. Only sending
+  waits, and the page says why.
+- The text comes back when a phone closes the page while its camera is open. Files do not,
+  but the page names them. An incognito chat stores nothing.
+
+### Changed
+- A sign-in lasts until it is ended, the password is changed or it was not used for 400 days.
+  Before, it ended after 31 days.
+- **After you sign out on the computer that runs PicoClaw, opening PicoClaw asks for the
+  password there,** also after a restart, until you sign in there again. Signing out all
+  others or changing the password on another device counts as signing out on the computer.
+- Buttons that appear under the mouse are always visible on touch screens, and large enough.
+  Those of a message are below its text.
+- **Update from 0.1.69:** nobody is signed out. Each browser gets its own sign-in when it is
+  opened; the old shared key can be exchanged for at most 31 days. Going back to 0.1.69 needs
+  the password once, and 0.1.69 signs in its own browser again without it.
+
+### Fixed
+- **A photo chosen on a phone no longer disappears.** It was dropped without a word when the
+  chat was still reconnecting after the camera or the gallery was closed. Every file that is
+  not added is now named with the reason.
+- The chat reconnects at once when the page comes back to the front or the network returns.
+- **A message is no longer lost on a connection that only looks open,** as after a phone slept.
+  The connection is checked before the message is sent. When it breaks before PicoClaw has
+  confirmed the message, the page says so and offers to send it again; it never does that on
+  its own.
+- "Restart launcher" no longer opens another browser tab.
+
+### Security
+- The disk has only hashes of the sign-in keys (`launcher-sessions.json`), no longer the key
+  itself. The file is not part of backups and is never restored from one.
+- Backups leave out the files with credentials also when the workspace is PicoClaw's own folder.
+
 ## [0.1.69] - 2026-12-25
 
 ### Added
