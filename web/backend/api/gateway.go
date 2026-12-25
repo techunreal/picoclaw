@@ -42,6 +42,7 @@ var gateway = struct {
 	logs                *LogBuffer
 	pidData             *ppid.PidFileData // pid file data read from picoclaw.pid.json
 	picoToken           string            // cached raw pico token for upstream gateway proxy injection
+	probes              sync.WaitGroup    // goroutines that wait for a started gateway to get ready
 }{
 	runtimeStatus: "stopped",
 	logs:          NewLogBuffer(200),
@@ -1023,6 +1024,8 @@ func stopGatewayProcessForRestart(cmd *exec.Cmd) error {
 	return fmt.Errorf("existing gateway did not exit before restart")
 }
 
+// startGatewayLocked starts the gateway or attaches to a running one. The caller must hold
+// gateway.mu.
 func (h *Handler) startGatewayLocked(initialStatus string, existingPid int) (int, error) {
 	cfg, err := config.LoadConfig(h.configPath)
 	if err != nil {
@@ -1131,7 +1134,9 @@ func (h *Handler) startGatewayLocked(initialStatus string, existingPid int) (int
 	}()
 
 	// Start a goroutine to probe pidFile and health, update runtime state once ready.
+	gateway.probes.Add(1)
 	go func() {
+		defer gateway.probes.Done()
 		healthConfirmed := false
 		for i := 0; i < 30; i++ { // try for up to 15 seconds
 			time.Sleep(500 * time.Millisecond)

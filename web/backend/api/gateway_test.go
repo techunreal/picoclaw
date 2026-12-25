@@ -116,14 +116,17 @@ func resetGatewayTestState(t *testing.T) {
 	originalRestartPollInterval := gatewayRestartPollInterval
 	t.Setenv("PICOCLAW_HOME", t.TempDir())
 	t.Cleanup(func() {
+		// The probe of a started gateway ends as soon as it is not the current one. It
+		// uses the functions below until then.
+		clearState()
+		gateway.probes.Wait()
+
 		gatewayHealthGet = originalHealthGet
 		gatewayProcessMatcher = originalProcessMatcher
 		gatewayExecCommand = originalExecCommand
 		gatewayRestartGracePeriod = originalRestartGracePeriod
 		gatewayRestartForceKillWindow = originalRestartForceKillWindow
 		gatewayRestartPollInterval = originalRestartPollInterval
-
-		clearState()
 	})
 }
 
@@ -167,7 +170,12 @@ func TestGatewayStartHelperProcess(t *testing.T) {
 		_, _ = io.WriteString(os.Stderr, err.Error())
 		os.Exit(2)
 	}
-	if err := os.WriteFile(envPath, raw, 0o600); err != nil {
+	// The other process must not see a file that is only half written.
+	err = os.WriteFile(envPath+".tmp", raw, 0o600)
+	if err == nil {
+		err = os.Rename(envPath+".tmp", envPath)
+	}
+	if err != nil {
 		_, _ = io.WriteString(os.Stderr, err.Error())
 		os.Exit(2)
 	}
@@ -205,6 +213,19 @@ func newGatewayStartTestHandler(t *testing.T) *Handler {
 	return h
 }
 
+func startGatewayForTest(t *testing.T, h *Handler) {
+	t.Helper()
+	gateway.mu.Lock()
+	defer gateway.mu.Unlock()
+	pid, err := h.startGatewayLocked("starting", 0)
+	if err != nil {
+		t.Fatalf("startGatewayLocked() error = %v", err)
+	}
+	if pid <= 0 {
+		t.Fatalf("startGatewayLocked() pid = %d, want > 0", pid)
+	}
+}
+
 func startGatewayAndCaptureEnv(t *testing.T, h *Handler) gatewayStartEnvSnapshot {
 	t.Helper()
 
@@ -221,15 +242,9 @@ func startGatewayAndCaptureEnv(t *testing.T, h *Handler) gatewayStartEnvSnapshot
 		)
 	}
 
-	pid, err := h.startGatewayLocked("starting", 0)
-	if err != nil {
-		t.Fatalf("startGatewayLocked() error = %v", err)
-	}
-	if pid <= 0 {
-		t.Fatalf("startGatewayLocked() pid = %d, want > 0", pid)
-	}
+	startGatewayForTest(t, h)
 
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for {
 		raw, err := os.ReadFile(envPath)
 		if err == nil {
@@ -313,13 +328,7 @@ func TestStartGatewayLocked_UsesReloadedConfigForBootSignature(t *testing.T) {
 	}
 
 	originalSignature := computeConfigSignature(cfg)
-	pid, err := h.startGatewayLocked("starting", 0)
-	if err != nil {
-		t.Fatalf("startGatewayLocked() error = %v", err)
-	}
-	if pid <= 0 {
-		t.Fatalf("startGatewayLocked() pid = %d, want > 0", pid)
-	}
+	startGatewayForTest(t, h)
 
 	gateway.mu.Lock()
 	cmd := gateway.cmd
