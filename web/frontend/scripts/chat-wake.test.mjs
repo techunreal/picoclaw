@@ -251,6 +251,24 @@ test("an edit that may not have arrived keeps its text", async () => {
   assert.deepEqual(shown(), ["yes", "first", "no?"])
 })
 
+// The gateway would change the message before it, which is the last one it knows.
+test("a message that may not have arrived is not edited or answered again", async () => {
+  await loseUnconfirmed("hello", stored)
+  const before = sent().length
+  assert.equal(controller.editLastUserMessage("other"), false)
+  assert.equal(controller.regenerateLastAnswer(), false)
+  assert.equal(sent().length, before)
+  const markup = renderToStaticMarkup(
+    createElement(UserMessage, {
+      content: "hello",
+      unconfirmed: true,
+      canEdit: true,
+      onEdit: () => {},
+    }),
+  )
+  assert.doesNotMatch(markup, /Edit last message/)
+})
+
 test("the note says what happened and offers to send again", () => {
   const markup = renderToStaticMarkup(
     createElement(UserMessage, {

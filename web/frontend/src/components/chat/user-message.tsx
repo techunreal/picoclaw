@@ -177,7 +177,7 @@ export function UserMessage({
               )}
             </Button>
           )}
-          {canEdit && onEdit && (
+          {canEdit && !unconfirmed && onEdit && (
             <Button
               type="button"
               variant="ghost"

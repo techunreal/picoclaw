@@ -912,7 +912,10 @@ export function regenerateLastAnswer() {
       break
     }
   }
-  if (lastUserIndex < 0) return false
+  // The gateway may not know an unconfirmed message and would change the one before it.
+  if (lastUserIndex < 0 || current.messages[lastUserIndex].unconfirmed) {
+    return false
+  }
   const lastUser = current.messages[lastUserIndex]
   const previousMessages = current.messages
 
@@ -980,7 +983,10 @@ export function editLastUserMessage(
       break
     }
   }
-  if (lastUserIndex < 0) return false
+  // The gateway may not know an unconfirmed message and would change the one before it.
+  if (lastUserIndex < 0 || current.messages[lastUserIndex].unconfirmed) {
+    return false
+  }
 
   const trimmed = content.trim()
   if (trimmed === "" && attachments.length === 0) return false
