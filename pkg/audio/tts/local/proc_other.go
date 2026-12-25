@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"syscall"
 )
 
 func isWindows() bool { return false }
@@ -30,7 +31,7 @@ func killProcessTree(pid int) {
 	if pid <= 0 {
 		return
 	}
-	if proc, err := os.FindProcess(pid); err == nil {
-		_ = proc.Kill()
-	}
+	// The voice leads a group with its children; one of an older version does not.
+	_ = syscall.Kill(-pid, syscall.SIGKILL)
+	_ = syscall.Kill(pid, syscall.SIGKILL)
 }
