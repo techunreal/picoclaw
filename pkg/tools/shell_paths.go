@@ -261,6 +261,50 @@ func isHomePath(word string) bool {
 // drivePath finds the start of a path such as C:\folder.
 var drivePath = regexp.MustCompile(`[A-Za-z]:\\`)
 
+// networkPath finds the start of a path such as \\server\share, \\?\UNC\server or
+// \\.\pipe. Programs accept more than one backslash between the parts, but \\n\\t and
+// \\bword are text: names of servers have more than one letter there.
+var networkPath = regexp.MustCompile(`(?:^|^-\w|[^\w\\/.])(\\{2,}(?:[\w.?-]+[\\/]|[\w.?-]{2,}[\\/]{2,})[^\\/\s"'])`)
+
+var localDevicePath = regexp.MustCompile(`^\\{2,}[?.][\\/]+[A-Za-z]:\\`)
+
+// checkNetworkPaths compares only the text. Looking the path up would already
+// contact the server, and Windows would sign in to it.
+func (p *commandPaths) checkNetworkPaths(entry string) string {
+	for _, at := range networkPath.FindAllStringSubmatchIndex(entry, -1) {
+		path := entry[at[2]:]
+		if localDevicePath.MatchString(path) {
+			continue // \\?\C:\folder is checked like C:\folder
+		}
+		if end := strings.IndexAny(path, `"'`); end >= 0 {
+			path = path[:end]
+		}
+		path = filepath.Clean(`\\` + strings.TrimLeft(path, `\`))
+		if !p.inside(path) {
+			return guardOutside
+		}
+		// The workspace itself is on that server.
+		if problem := p.checkPath(path); problem != "" {
+			return problem
+		}
+	}
+	return ""
+}
+
+// checkOtherDrive finds D: and D:folder, which mean the current folder of another
+// drive. Text such as k:v has the same form, so the file has to exist.
+func (p *commandPaths) checkOtherDrive(entry, dir string) string {
+	if len(entry) < 2 || entry[1] != ':' || filepath.VolumeName(entry) != entry[:2] ||
+		len(entry) > 2 && os.IsPathSeparator(entry[2]) || strings.EqualFold(entry[:2], filepath.VolumeName(dir)) {
+		return ""
+	}
+	first, _, _ := strings.Cut(strings.ReplaceAll(entry, "/", `\`), `\`)
+	if _, err := os.Lstat(first); err != nil {
+		return ""
+	}
+	return guardOutside
+}
+
 // checkWord checks the paths that a word can hold: the word itself, the value of
 // --option=value, -Ivalue or -Path:value, and the entries of a,b. Absolute paths
 // that start with "/" are checked by guardCommand.
@@ -271,6 +315,12 @@ func (p *commandPaths) checkWord(word, dir string, isCommand bool) string {
 	// A comma can also be part of a name, so the whole word counts as well.
 	for _, entry := range append([]string{word}, strings.Split(word, ",")...) {
 		if runtime.GOOS == "windows" {
+			if problem := p.checkNetworkPaths(entry); problem != "" {
+				return problem
+			}
+			if problem := p.checkOtherDrive(entry, dir); problem != "" {
+				return problem
+			}
 			drives := drivePath.FindAllStringIndex(entry, -1)
 			for _, at := range drives {
 				if problem := p.checkDrivePath(entry[at[0]:]); problem != "" {
