@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/web/backend/dashboardauth"
 	"github.com/sipeed/picoclaw/web/backend/launcherconfig"
 )
 
@@ -31,6 +33,15 @@ const (
 func TestMain(m *testing.M) {
 	if folder := os.Getenv(envTestLauncher); folder != "" {
 		_ = os.WriteFile(filepath.Join(folder, fmt.Sprintf("launcher-%d.pid", os.Getpid())), nil, 0o600)
+		openURL = func(url string) error {
+			file, err := os.OpenFile(filepath.Join(folder, "opened.txt"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+			if err != nil {
+				return err
+			}
+			defer file.Close()
+			_, err = fmt.Fprintln(file, url)
+			return err
+		}
 		go func() {
 			for {
 				if _, err := os.Stat(filepath.Join(folder, "stop")); err == nil {
@@ -52,6 +63,8 @@ type testLauncher struct {
 	first  *exec.Cmd
 }
 
+const testLauncherPassword = "only-for-this-test"
+
 func freePort(t *testing.T) int {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -66,6 +79,15 @@ func freePort(t *testing.T) int {
 //
 // Without -port the port comes from the saved launcher settings.
 func startTestLauncher(t *testing.T, port int, args ...string) *testLauncher {
+	t.Helper()
+	l := newTestLauncher(t, port)
+	l.start(port, append([]string{"-no-browser"}, args...)...)
+	l.setPassword(port)
+	l.signIn(port)
+	return l
+}
+
+func newTestLauncher(t *testing.T, port int) *testLauncher {
 	t.Helper()
 	jar, err := cookiejar.New(nil)
 	if err != nil {
@@ -83,7 +105,21 @@ func startTestLauncher(t *testing.T, port int, args ...string) *testLauncher {
 		t.Fatal(err)
 	}
 	l.savePort(port)
-	l.first = exec.Command(os.Args[0], append([]string{"-console", "-no-browser"}, args...)...)
+	t.Cleanup(func() {
+		l.stop()
+		if t.Failed() {
+			text, _ := os.ReadFile(filepath.Join(folder, "output.txt"))
+			t.Logf("launcher: %s", text)
+		}
+	})
+	return l
+}
+
+func (l *testLauncher) start(port int, args ...string) {
+	t, folder := l.t, filepath.Dir(l.home)
+	t.Helper()
+	_ = os.Remove(filepath.Join(folder, "stop"))
+	l.first = exec.Command(os.Args[0], append([]string{"-console"}, args...)...)
 	l.first.Dir = folder
 	for _, entry := range os.Environ() {
 		if !strings.HasPrefix(strings.ToUpper(entry), "PICOCLAW_") {
@@ -93,7 +129,7 @@ func startTestLauncher(t *testing.T, port int, args ...string) *testLauncher {
 	l.first.Env = append(l.first.Env, envTestLauncher+"="+folder, config.EnvHome+"="+l.home)
 	// A file and no pipe: the next launcher can inherit it, and Wait would then wait
 	// for that one too.
-	output, err := os.Create(filepath.Join(folder, "output.txt"))
+	output, err := os.OpenFile(filepath.Join(folder, "output.txt"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,24 +139,33 @@ func startTestLauncher(t *testing.T, port int, args ...string) *testLauncher {
 	if err = l.first.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		_ = os.WriteFile(filepath.Join(folder, "stop"), nil, 0o600)
-		_ = l.first.Wait()
-		pids, _ := filepath.Glob(filepath.Join(folder, "launcher-*.pid"))
-		for _, name := range pids {
-			pid, _ := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(filepath.Base(name), "launcher-"), ".pid"))
-			waitUntilGone(t, pid)
-		}
-		if t.Failed() {
-			text, _ := os.ReadFile(filepath.Join(folder, "output.txt"))
-			t.Logf("launcher: %s", text)
-		}
-	})
 	l.waitForPage(port)
-	const password = "only-for-this-test"
-	l.post(port, "/api/auth/setup", fmt.Sprintf(`{"password":%q,"confirm":%q}`, password, password), http.StatusOK)
-	l.post(port, "/api/auth/login", fmt.Sprintf(`{"password":%q}`, password), http.StatusOK)
-	return l
+}
+
+// stop ends every launcher that used the folder.
+func (l *testLauncher) stop() {
+	folder := filepath.Dir(l.home)
+	_ = os.WriteFile(filepath.Join(folder, "stop"), nil, 0o600)
+	if l.first != nil {
+		_ = l.first.Wait()
+	}
+	pids, _ := filepath.Glob(filepath.Join(folder, "launcher-*.pid"))
+	for _, name := range pids {
+		pid, _ := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(filepath.Base(name), "launcher-"), ".pid"))
+		waitUntilGone(l.t, pid)
+		_ = os.Remove(name)
+	}
+}
+
+func (l *testLauncher) setPassword(port int) {
+	l.t.Helper()
+	l.post(port, "/api/auth/setup",
+		fmt.Sprintf(`{"password":%q,"confirm":%q}`, testLauncherPassword, testLauncherPassword), http.StatusOK)
+}
+
+func (l *testLauncher) signIn(port int) {
+	l.t.Helper()
+	l.post(port, "/api/auth/login", fmt.Sprintf(`{"password":%q}`, testLauncherPassword), http.StatusOK)
 }
 
 func waitUntilGone(t *testing.T, pid int) {
@@ -229,7 +274,7 @@ func TestRestartKeepsPortAndFolder(t *testing.T) {
 		!strings.Contains(answer, fmt.Sprintf(`"port":%d`, port)) {
 		t.Errorf("answer = %s", answer)
 	}
-	// The cookie is only valid with the session key in the same folder.
+	// The cookie is only valid with the list of sign-ins in the same folder.
 	after := l.waitForStatus(port, func(s restartStatus) bool { return s.Instance != "" && s.Instance != before.Instance })
 	if after.code != http.StatusOK || after.Restarting || after.Error != "" {
 		t.Errorf("after = %+v", after)
@@ -280,20 +325,42 @@ func TestOldLauncherComesBack(t *testing.T) {
 	port := freePort(t)
 	l := startTestLauncher(t, port, "-port", strconv.Itoa(port))
 	before, _ := l.status(port)
-	key := filepath.Join(l.home, "launcher-session.key")
-	if err := os.Remove(key); err != nil {
+	// An old launcher token has to become the password, and the table for it is broken.
+	settings := launcherconfig.PathForAppConfig(filepath.Join(l.home, "config.json"))
+	good, err := os.ReadFile(settings)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Mkdir(key, 0o755); err != nil {
+	bad := strings.Replace(string(good), "{", `{"launcher_token": "old-token",`, 1)
+	if err = os.WriteFile(settings, []byte(bad), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(l.home, dashboardauth.DBFilename))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, statement := range []string{
+		"ALTER TABLE dashboard_credentials RENAME TO kept", "CREATE TABLE dashboard_credentials (broken TEXT)",
+	} {
+		if _, err = db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
 	}
 	l.post(port, "/api/system/launcher/restart", "", http.StatusOK)
 	after := l.waitForStatus(port, func(s restartStatus) bool { return s.Error != "" })
-	if after.Instance != before.Instance || after.Restarting || !strings.Contains(after.Error, "Dashboard auth setup failed") {
+	if after.Instance != before.Instance || after.Restarting || !strings.Contains(after.Error, "Failed to migrate legacy launcher token") {
 		t.Errorf("after = %+v", after)
 	}
 	// The button works again once the reason is gone.
-	if err := os.Remove(key); err != nil {
+	for _, statement := range []string{
+		"DROP TABLE dashboard_credentials", "ALTER TABLE kept RENAME TO dashboard_credentials",
+	} {
+		if _, err = db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = os.WriteFile(settings, good, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	l.post(port, "/api/system/launcher/restart", "", http.StatusOK)

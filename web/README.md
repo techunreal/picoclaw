@@ -128,8 +128,10 @@ The dashboard is protected by password login.
 - First run uses `/launcher-setup` to create the dashboard password.
 - Manual login uses `/launcher-login`.
 - Successful login sets an HttpOnly session cookie.
-- Existing sessions are invalidated when the launcher process restarts; otherwise the browser cookie expires after 31 days.
-- When the launcher auto-opens a local browser after startup, it uses a one-shot loopback-only bootstrap endpoint to set the session cookie automatically.
+- Every browser has its own session. It lasts until it is signed out, the password is changed or it was not used for 400 days. The page `/config` lists the signed-in browsers.
+- Signing out also ends the chat connection and the running requests of that browser.
+- `launcher-sessions.json` has only hashes of the session keys. When it is damaged, every browser has to sign in again.
+- When the launcher auto-opens a local browser after startup, it uses a one-shot loopback-only bootstrap endpoint to set the session cookie automatically. Signing out on this computer switches this off until somebody signs in there with the password.
 - On supported platforms, the password is stored as a bcrypt hash in `launcher-auth.db`.
 - On platforms where the SQLite password store is unavailable, the launcher stores the bcrypt hash in `launcher-config.json`.
 - Legacy `launcher_token` values are migrated once into password login and are removed from saved launcher config.

@@ -2,13 +2,14 @@ package api
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 
+	"github.com/sipeed/picoclaw/web/backend/browsersession"
 	"github.com/sipeed/picoclaw/web/backend/middleware"
 )
 
@@ -22,11 +23,8 @@ type PasswordStore interface {
 
 // LauncherAuthRouteOpts configures dashboard auth handlers.
 type LauncherAuthRouteOpts struct {
-	SessionCookie string
-	// SessionSecret, when set, is the persistent/rotatable session token source.
-	// It takes precedence over SessionCookie.
-	SessionSecret *middleware.LauncherDashboardSessionSecret
-	SecureCookie  func(*http.Request) bool
+	// SignIns knows the browsers that are signed in.
+	SignIns *middleware.SignIns
 	// PasswordStore enables password login. It must be non-nil for auth to work.
 	PasswordStore PasswordStore
 	// StoreError holds the error returned when opening the password store. When
@@ -49,64 +47,26 @@ type launcherAuthStatusResponse struct {
 	Initialized   bool `json:"initialized"`
 }
 
-// RegisterLauncherAuthRoutes registers /api/auth/login|logout|status|setup.
+// RegisterLauncherAuthRoutes registers /api/auth/login|logout|status|setup|sessions.
 func RegisterLauncherAuthRoutes(mux *http.ServeMux, opts LauncherAuthRouteOpts) {
-	secure := opts.SecureCookie
-	if secure == nil {
-		secure = middleware.DefaultLauncherDashboardSecureCookie
-	}
 	h := &launcherAuthHandlers{
-		sessionCookie: opts.SessionCookie,
-		sessionSecret: opts.SessionSecret,
-		secureCookie:  secure,
-		store:         opts.PasswordStore,
-		storeErr:      opts.StoreError,
-		loginLimit:    newLoginRateLimiter(),
+		signIns:    opts.SignIns,
+		store:      opts.PasswordStore,
+		storeErr:   opts.StoreError,
+		loginLimit: newLoginRateLimiter(),
 	}
 	mux.HandleFunc("POST /api/auth/login", h.handleLogin)
 	mux.HandleFunc("POST /api/auth/logout", h.handleLogout)
 	mux.HandleFunc("GET /api/auth/status", h.handleStatus)
 	mux.HandleFunc("POST /api/auth/setup", h.handleSetup)
+	h.registerBrowserSessions(mux)
 }
 
 type launcherAuthHandlers struct {
-	sessionCookie string
-	sessionSecret *middleware.LauncherDashboardSessionSecret
-	secureCookie  func(*http.Request) bool
-	store         PasswordStore
-	storeErr      error // set when the store failed to open; drives recovery messages
-	loginLimit    *loginRateLimiter
-}
-
-// currentSessionCookie returns the token that should be present in the cookie.
-func (h *launcherAuthHandlers) currentSessionCookie() string {
-	if h.sessionSecret != nil {
-		return h.sessionSecret.Token()
-	}
-	return h.sessionCookie
-}
-
-// isAuthenticated reports whether the request carries the current session token.
-func (h *launcherAuthHandlers) isAuthenticated(r *http.Request) bool {
-	expected := h.currentSessionCookie()
-	if expected == "" {
-		return false
-	}
-	cookie, err := r.Cookie(middleware.LauncherDashboardCookieName)
-	if err != nil {
-		return false
-	}
-	return subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(expected)) == 1
-}
-
-// rotateSession invalidates every issued session cookie, including the
-// caller's, and returns the new token. When no persistent secret is
-// configured it is a no-op and the static cookie value is returned.
-func (h *launcherAuthHandlers) rotateSession() (string, error) {
-	if h.sessionSecret == nil {
-		return h.sessionCookie, nil
-	}
-	return h.sessionSecret.Rotate()
+	signIns    *middleware.SignIns
+	store      PasswordStore
+	storeErr   error // set when the store failed to open; drives recovery messages
+	loginLimit *loginRateLimiter
 }
 
 // isStoreInitialized safely queries the store.
@@ -178,7 +138,7 @@ func (h *launcherAuthHandlers) handleLogin(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	middleware.SetLauncherDashboardSessionCookie(w, r, h.currentSessionCookie(), h.secureCookie)
+	h.signIns.SignIn(w, r)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(`{"status":"ok"}`))
 }
@@ -208,20 +168,16 @@ func (h *launcherAuthHandlers) handleLogout(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	// Rotate the persistent session secret so signing out also invalidates
-	// sessions on other devices. Only a caller that actually holds the current
-	// session may invalidate everyone; anonymous logout just clears the cookie.
-	var rotateErr error
-	if h.isAuthenticated(r) {
-		if _, err := h.rotateSession(); err != nil {
-			rotateErr = err
-		}
+	// Only this browser is signed out. Its chat connection and running requests end too.
+	var signOutErr error
+	if session, ok := h.signIns.Authenticate(w, r); ok {
+		signOutErr = h.signIns.Store.SignOut(session.ID, browsersession.NewCaller(session))
 	}
-
-	middleware.ClearLauncherDashboardSessionCookie(w, r, h.secureCookie)
-	if rotateErr != nil {
+	w.Header().Del("Set-Cookie") // a renewed cookie would sign it in again
+	h.signIns.ForgetSession(w, r)
+	if signOutErr != nil && !errors.Is(signOutErr, browsersession.ErrNotFound) {
 		w.WriteHeader(http.StatusInternalServerError)
-		writeErrorf(w, "signed out locally, but could not invalidate other sessions: %v", rotateErr)
+		writeErrorf(w, "%s%v", notSavedText, signOutErr)
 		return
 	}
 	w.WriteHeader(http.StatusOK)
@@ -230,7 +186,7 @@ func (h *launcherAuthHandlers) handleLogout(w http.ResponseWriter, r *http.Reque
 
 func (h *launcherAuthHandlers) handleStatus(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	authed := h.isAuthenticated(r)
+	_, authed := h.signIns.Authenticate(w, r)
 	initialized, initErr := h.isStoreInitialized(r.Context())
 	if initErr != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
@@ -283,7 +239,8 @@ func (h *launcherAuthHandlers) handleSetup(w http.ResponseWriter, r *http.Reques
 	}
 
 	// If already initialized, require an active session (change-password flow).
-	if initialized && !h.isAuthenticated(r) {
+	session, authenticated := h.signIns.Authenticate(w, r)
+	if initialized && !authenticated {
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte(`{"error":"must be authenticated to change password"}`))
 		return
@@ -319,15 +276,15 @@ func (h *launcherAuthHandlers) handleSetup(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	// Changing the password invalidates every existing session, then keeps the
-	// caller signed in with the new token.
-	newToken, err := h.rotateSession()
-	if err != nil {
+	// Whoever knew the old password must not stay signed in.
+	if !authenticated {
+		session = h.signIns.SignIn(w, r)
+	}
+	if err := h.signIns.Store.SignOutOthers(browsersession.NewCaller(session)); err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
-		writeErrorf(w, "password changed, but failed to rotate the session secret: %v", err)
+		writeErrorf(w, "password changed, but signing out the other browsers could not be saved: %v", err)
 		return
 	}
-	middleware.SetLauncherDashboardSessionCookie(w, r, newToken, h.secureCookie)
 
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(`{"status":"ok"}`))

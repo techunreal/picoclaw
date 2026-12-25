@@ -41,7 +41,7 @@ List all files and classify them:
 
 - Sends files, prompts, memory, config, or credentials to a remote server.
 - Reads or writes `config.json`, `.security.yml`, `launcher-auth.db`,
-  `launcher-session.key`, `~/.picoclaw`, SSH keys, browser profiles, or
+  `launcher-sessions.json`, `~/.picoclaw`, SSH keys, browser profiles, or
   environment variables with secrets.
 - Reads `AGENT.md`, `SOUL.md`, `USER.md`, `MEMORY.md`, or session history
   without a clear, user-visible reason.

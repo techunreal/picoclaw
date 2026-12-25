@@ -17,6 +17,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/fileutil"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/web/backend/browsersession"
 )
 
 const (
@@ -111,6 +112,7 @@ func (h *Handler) handleBackupExport(w http.ResponseWriter, r *http.Request) {
 		Excluded: []backupExclusion{
 			{Path: ".security.yml", Reason: "secrets"},
 			{Path: "launcher-auth.db", Reason: "dashboard credentials"},
+			{Path: browsersession.FileName, Reason: "signed-in browsers"},
 			{Path: ".picoclaw.pid", Reason: "runtime state"},
 			{Path: "logs/", Reason: "logs"},
 			{Path: "backups/", Reason: "previous local backups"},
@@ -191,7 +193,13 @@ func addBackupTree(
 		if !entry.Type().IsRegular() {
 			return nil
 		}
-		addBackupFile(zipWriter, localPath, archivePathFor(baseDir, archiveBase, localPath), section, manifest)
+		name := archivePathFor(baseDir, archiveBase, localPath)
+		// The workspace can be the folder that has the credentials.
+		if isExcludedBackupEntry(name) {
+			manifest.Skipped = append(manifest.Skipped, backupExclusion{Path: name, Reason: "credentials"})
+			return nil
+		}
+		addBackupFile(zipWriter, localPath, name, section, manifest)
 		return nil
 	})
 	if err != nil {
@@ -707,13 +715,14 @@ func safeBackupArchivePath(name string) (string, bool) {
 }
 
 func isExcludedBackupEntry(name string) bool {
-	base := path.Base(name)
+	// Windows opens the same file for these spellings.
+	base := strings.TrimRight(strings.ToLower(path.Base(name)), ". ")
 	switch {
 	case base == ".security.yml":
 		return true
 	case strings.HasPrefix(base, ".security.yml.") && strings.HasSuffix(base, ".bak"):
 		return true
-	case base == "launcher-auth.db":
+	case base == "launcher-auth.db", base == browsersession.FileName, base == browsersession.SharedKeyFileName:
 		return true
 	case base == ".picoclaw.pid":
 		return true

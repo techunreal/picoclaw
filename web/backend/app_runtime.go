@@ -100,6 +100,9 @@ func shutdownApp() {
 	}
 
 	pages.close(shutdownTimeout)
+	if browserSessions != nil {
+		browserSessions.Flush()
+	}
 }
 
 func openBrowser() error {
@@ -110,5 +113,8 @@ func openBrowser() error {
 	if target == "" {
 		return fmt.Errorf("server address not set")
 	}
-	return utils.OpenBrowser(target)
+	return openURL(target)
 }
+
+// openURL is replaced in tests.
+var openURL = utils.OpenBrowser

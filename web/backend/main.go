@@ -31,6 +31,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/netbind"
 	pkgutils "github.com/sipeed/picoclaw/pkg/utils"
 	"github.com/sipeed/picoclaw/web/backend/api"
+	"github.com/sipeed/picoclaw/web/backend/browsersession"
 	"github.com/sipeed/picoclaw/web/backend/dashboardauth"
 	"github.com/sipeed/picoclaw/web/backend/launcherconfig"
 	"github.com/sipeed/picoclaw/web/backend/middleware"
@@ -53,6 +54,7 @@ var (
 	// browserLaunchURL is opened by openBrowser() (auto-open + tray "open console").
 	browserLaunchURL string
 	apiHandler       *api.Handler
+	browserSessions  *browsersession.Store
 
 	noBrowser *bool
 )
@@ -652,13 +654,11 @@ func main() {
 	}
 	listeners := openResult.Listeners
 
-	sessionSecret, dashErr := middleware.LoadOrCreateLauncherDashboardSessionSecret(
-		filepath.Join(picoHome, "launcher-session.key"),
-	)
-	if dashErr != nil {
-		fatalf("Dashboard auth setup failed: %v", dashErr)
+	browserSessions = browsersession.Open(picoHome)
+	signIns := &middleware.SignIns{
+		Store:             browserSessions,
+		TrustedProxyCIDRs: launcherCfg.TrustedProxyCIDRs,
 	}
-	dashboardSessionCookie := sessionSecret.Token()
 
 	// Open the bcrypt password store (creates the DB file on first run).
 	authStore, authStoreErr := dashboardauth.New(picoHome)
@@ -711,11 +711,12 @@ func main() {
 			logger.ErrorC("web", fmt.Sprintf("Warning: could not check dashboard password state: %v", initErr))
 		} else if !initialized {
 			needsInitialSetup = true
-		} else if shouldEnableLocalAutoLogin(*noBrowser, openResult.ProbeHost) {
+		} else if shouldEnableLocalAutoLogin(*noBrowser, openResult.ProbeHost) && browserSessions.AutoSignIn() {
 			localAutoLogin, err = middleware.NewLauncherDashboardLocalAutoLogin(5 * time.Minute)
 			if err != nil {
 				fatalf("Failed to create local auto-login grant: %v", err)
 			}
+			browserSessions.OnAutoSignInOff(localAutoLogin.Revoke)
 		}
 	}
 
@@ -723,8 +724,7 @@ func main() {
 	mux := http.NewServeMux()
 
 	api.RegisterLauncherAuthRoutes(mux, api.LauncherAuthRouteOpts{
-		SessionCookie: dashboardSessionCookie,
-		SessionSecret: sessionSecret,
+		SignIns:       signIns,
 		PasswordStore: passwordStore,
 		StoreError:    authStoreErr,
 	})
@@ -743,7 +743,10 @@ func main() {
 	apiHandler.SetServerBindHost(hostInput, hostOverrideActive)
 	apiHandler.SetLauncherControl(api.LauncherControl{
 		Console: enableConsole && hasConsoleWindow(),
-		Release: func() { pages.close(2 * time.Second) },
+		Release: func() {
+			pages.close(2 * time.Second)
+			browserSessions.Flush() // the new launcher reads it
+		},
 		Reopen: func() error {
 			result, openErr := openLauncherListeners(hostInput, effectivePublic, effectivePort)
 			if openErr != nil {
@@ -768,8 +771,7 @@ func main() {
 	}
 
 	dashAuth := middleware.LauncherDashboardAuth(middleware.LauncherDashboardAuthConfig{
-		ExpectedCookie: dashboardSessionCookie,
-		SessionSecret:  sessionSecret,
+		SignIns:        signIns,
 		LocalAutoLogin: localAutoLogin,
 	}, accessControlledMux)
 

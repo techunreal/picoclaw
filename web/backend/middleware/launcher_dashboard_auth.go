@@ -13,15 +13,8 @@ import (
 	"time"
 )
 
-// LauncherDashboardCookieName is the HttpOnly cookie set after a successful password login.
-const LauncherDashboardCookieName = "picoclaw_launcher_auth"
-
-// launcherDashboardSessionMaxAgeSec is the dashboard session cookie lifetime (31 days).
-const launcherDashboardSessionMaxAgeSec = 31 * 24 * 3600
-
 const (
-	launcherSessionCookieBytes = 32
-	launcherGrantNonceBytes    = 32
+	launcherGrantNonceBytes = 32
 	// LauncherDashboardLocalAutoLoginPath is the one-shot local browser
 	// bootstrap endpoint used by the launcher-managed auto-open flow.
 	LauncherDashboardLocalAutoLoginPath = "/launcher-auto-login"
@@ -29,11 +22,6 @@ const (
 	// password is initialized.
 	LauncherDashboardSetupPath = "/launcher-setup"
 )
-
-// NewLauncherDashboardSessionCookie creates the per-process session cookie value.
-func NewLauncherDashboardSessionCookie() (string, error) {
-	return randomURLToken(launcherSessionCookieBytes)
-}
 
 func randomURLToken(n int) (string, error) {
 	buf := make([]byte, n)
@@ -45,26 +33,15 @@ func randomURLToken(n int) (string, error) {
 
 // LauncherDashboardAuthConfig holds runtime material for dashboard access checks.
 type LauncherDashboardAuthConfig struct {
-	ExpectedCookie string
-	// SessionSecret, when set, overrides ExpectedCookie with a persistent
-	// secret that survives restarts and can be rotated.
-	SessionSecret *LauncherDashboardSessionSecret
+	// SignIns knows the browsers that may use the dashboard.
+	SignIns *SignIns
 	// LocalAutoLogin enables one-shot startup auto-login.
 	LocalAutoLogin *LauncherDashboardLocalAutoLogin
-	// SecureCookie sets the session cookie's Secure flag. If nil, DefaultLauncherDashboardSecureCookie is used.
-	SecureCookie func(*http.Request) bool
-}
-
-func (cfg LauncherDashboardAuthConfig) sessionToken() string {
-	if cfg.SessionSecret != nil {
-		return cfg.SessionSecret.Token()
-	}
-	return cfg.ExpectedCookie
 }
 
 // LauncherDashboardLocalAutoLogin is an in-memory, one-shot startup grant.
 // It is not a reusable credential; it only lets the launcher-opened browser
-// receive the current process session cookie.
+// sign in without the password.
 type LauncherDashboardLocalAutoLogin struct {
 	grant *launcherDashboardOneTimeGrant
 }
@@ -101,44 +78,6 @@ func DefaultLauncherDashboardSecureCookie(r *http.Request) bool {
 	return strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 }
 
-// SetLauncherDashboardSessionCookie writes the HttpOnly session cookie after successful dashboard password login.
-func SetLauncherDashboardSessionCookie(
-	w http.ResponseWriter,
-	r *http.Request,
-	sessionValue string,
-	secure func(*http.Request) bool,
-) {
-	if secure == nil {
-		secure = DefaultLauncherDashboardSecureCookie
-	}
-	http.SetCookie(w, &http.Cookie{
-		Name:     LauncherDashboardCookieName,
-		Value:    sessionValue,
-		Path:     "/",
-		MaxAge:   launcherDashboardSessionMaxAgeSec,
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-		Secure:   secure(r),
-	})
-}
-
-// ClearLauncherDashboardSessionCookie clears the dashboard session (e.g. logout).
-func ClearLauncherDashboardSessionCookie(w http.ResponseWriter, r *http.Request, secure func(*http.Request) bool) {
-	if secure == nil {
-		secure = DefaultLauncherDashboardSecureCookie
-	}
-	http.SetCookie(w, &http.Cookie{
-		Name:     LauncherDashboardCookieName,
-		Value:    "",
-		Path:     "/",
-		MaxAge:   -1,
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-		Secure:   secure(r),
-		Expires:  time.Unix(0, 0),
-	})
-}
-
 // LauncherDashboardAuth requires a valid session cookie before calling next.
 // Public paths are login/setup pages and /api/auth/* handlers.
 func LauncherDashboardAuth(cfg LauncherDashboardAuthConfig, next http.Handler) http.Handler {
@@ -152,11 +91,14 @@ func LauncherDashboardAuth(cfg LauncherDashboardAuthConfig, next http.Handler) h
 			next.ServeHTTP(w, r)
 			return
 		}
-		if validLauncherDashboardAuth(r, cfg) {
-			next.ServeHTTP(w, r)
+		session, ok := cfg.SignIns.Authenticate(w, r)
+		if !ok {
+			rejectLauncherDashboardAuth(w, r, p)
 			return
 		}
-		rejectLauncherDashboardAuth(w, r, p)
+		r, done := cfg.SignIns.Store.Track(w, r, session)
+		defer done()
+		next.ServeHTTP(w, r)
 	})
 }
 
@@ -164,7 +106,7 @@ func LauncherDashboardAuth(cfg LauncherDashboardAuthConfig, next http.Handler) h
 // prefixes like /assets/../ cannot bypass auth (CVE-class traversal).
 
 func handleLauncherLocalAutoLogin(w http.ResponseWriter, r *http.Request, cfg LauncherDashboardAuthConfig) {
-	if validLauncherDashboardAuth(r, cfg) {
+	if _, ok := cfg.SignIns.Authenticate(w, r); ok {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
@@ -178,9 +120,10 @@ func handleLauncherLocalAutoLogin(w http.ResponseWriter, r *http.Request, cfg La
 		return
 	}
 	if cfg.LocalAutoLogin != nil && cfg.LocalAutoLogin.consume(r.URL.Query().Get("nonce")) {
-		SetLauncherDashboardSessionCookie(w, r, cfg.sessionToken(), cfg.SecureCookie)
-		http.Redirect(w, r, "/", http.StatusSeeOther)
-		return
+		if cfg.SignIns.SignInAutomatically(w, r) {
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
 	}
 	rejectLauncherDashboardAuth(w, r, LauncherDashboardLocalAutoLoginPath)
 }
@@ -190,6 +133,16 @@ func (a *LauncherDashboardLocalAutoLogin) consume(nonce string) bool {
 		return false
 	}
 	return a.grant.use(nonce, nil) == nil
+}
+
+// Revoke makes the link useless, also when nobody has opened it yet.
+func (a *LauncherDashboardLocalAutoLogin) Revoke() {
+	if a == nil || a.grant == nil {
+		return
+	}
+	a.grant.mu.Lock()
+	defer a.grant.mu.Unlock()
+	a.grant.consumed = true
 }
 
 func newLauncherDashboardOneTimeGrant(ttl time.Duration) (*launcherDashboardOneTimeGrant, error) {
@@ -295,19 +248,6 @@ func isPublicLauncherDashboardStatic(method, p string) bool {
 	default:
 		return false
 	}
-}
-
-func validLauncherDashboardAuth(r *http.Request, cfg LauncherDashboardAuthConfig) bool {
-	expected := cfg.sessionToken()
-	if expected == "" {
-		return false
-	}
-	if c, err := r.Cookie(LauncherDashboardCookieName); err == nil {
-		if subtle.ConstantTimeCompare([]byte(c.Value), []byte(expected)) == 1 {
-			return true
-		}
-	}
-	return false
 }
 
 func rejectLauncherDashboardAuth(w http.ResponseWriter, r *http.Request, canonicalPath string) {

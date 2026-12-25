@@ -150,11 +150,11 @@ Example clean web policy:
 - **Config file**: Same directory as `config.json` (or the file pointed to by `PICOCLAW_CONFIG`). The launcher-specific file is `launcher-config.json`.
 - **Password storage**: On supported platforms, the password is stored as a bcrypt hash in `launcher-auth.db`. On platforms where the SQLite password store is unavailable, the bcrypt hash is stored in `launcher-config.json`.
 - **Legacy migration**: Older `launcher_token` values are migrated once into password login and removed from saved launcher config.
-- **Local auto-login**: When the launcher auto-opens a local browser after startup, it uses a one-shot loopback-only bootstrap endpoint to set the session cookie automatically.
+- **Local auto-login**: When the launcher auto-opens a local browser after startup, it uses a one-shot loopback-only bootstrap endpoint to set the session cookie automatically. After signing out on this computer the launcher asks for the password, until somebody signs in there with it.
 - **Unsupported auth paths**: URL token login (`?token=...`), `PICOCLAW_LAUNCHER_TOKEN`, and `Authorization: Bearer` dashboard auth are no longer supported.
 - **Sign-out**: Use **`POST /api/auth/logout`** with **`Content-Type: application/json`** (body may be `{}`). Do not rely on a GET URL for logout (CSRF-safe pattern).
 - **Brute-force**: **`POST /api/auth/login`** is **rate-limited per client IP per minute** (HTTP 429 when exceeded).
-- **Session lifetime**: The HttpOnly session cookie lasts about **31 days** by default, but sessions are invalidated when the launcher process restarts.
+- **Session lifetime**: Every browser has its own session, which lasts until it is signed out, the password is changed or it was not used for **400 days**. Restarts keep it. **Config > Signed-in browsers** lists the sessions, gives them names and signs them out. `launcher-sessions.json` next to `launcher-auth.db` has only hashes of the session keys and is not part of backups.
 
 ### Skill Sources
 

@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/web/backend/browsersession"
 )
 
 type backupTestEnv struct {
@@ -249,6 +250,70 @@ func TestBackupInspectAndRestore(t *testing.T) {
 	backups, _ := filepath.Glob(env.configPath + ".bak-restore-*")
 	if len(backups) != 1 {
 		t.Fatalf("config safety backups = %v, want 1", backups)
+	}
+}
+
+// The workspace can be the folder that also has the sign-ins.
+func TestBackupLeavesTheSignInsAlone(t *testing.T) {
+	env := setupBackupTestEnv(t)
+	names := []string{browsersession.FileName, browsersession.SharedKeyFileName}
+	for _, name := range names {
+		writeTestFile(t, filepath.Join(env.workspace, name), "mine")
+	}
+	mux := newBackupTestMux(t, env.configPath)
+	archive := exportBackup(t, mux)
+	reader, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := &bytes.Buffer{}
+	writer := zip.NewWriter(changed)
+	for _, entry := range reader.File {
+		for _, name := range names {
+			if strings.HasSuffix(entry.Name, name) {
+				t.Errorf("%s is in the backup", entry.Name)
+			}
+		}
+		if err := writer.Copy(entry); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range append(names, strings.ToUpper(browsersession.FileName), browsersession.FileName+".") {
+		entry, err := writer.Create("workspace/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = entry.Write([]byte("from the backup"))
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := uploadBackup(t, mux, changed.Bytes())
+	var inspection backupInspection
+	if err := json.Unmarshal(rec.Body.Bytes(), &inspection); err != nil || inspection.ID == "" {
+		t.Fatalf("inspect: %d %s", rec.Code, rec.Body.String())
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/backup/restore",
+		strings.NewReader(`{"id":"`+inspection.ID+`","overwrite":true}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("restore: %d %s", rec.Code, rec.Body.String())
+	}
+	files, err := os.ReadDir(env.workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		if !strings.HasPrefix(strings.ToLower(file.Name()), "launcher-") {
+			continue
+		}
+		data, _ := os.ReadFile(filepath.Join(env.workspace, file.Name()))
+		if string(data) != "mine" {
+			t.Errorf("%s was restored", file.Name())
+		}
 	}
 }
 

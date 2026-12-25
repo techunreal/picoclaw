@@ -11,7 +11,7 @@ func TestLauncherAuthSetupRejectsCrossSiteFirstRun(t *testing.T) {
 	store := &fakePasswordStore{}
 	mux := http.NewServeMux()
 	RegisterLauncherAuthRoutes(mux, LauncherAuthRouteOpts{
-		SessionCookie: "session-cookie-value",
+		SignIns:       newTestSignIns(t),
 		PasswordStore: store,
 	})
 
@@ -39,7 +39,7 @@ func TestLauncherAuthSetupAllowsSameOriginFirstRun(t *testing.T) {
 	store := &fakePasswordStore{}
 	mux := http.NewServeMux()
 	RegisterLauncherAuthRoutes(mux, LauncherAuthRouteOpts{
-		SessionCookie: "session-cookie-value",
+		SignIns:       newTestSignIns(t),
 		PasswordStore: store,
 	})
 

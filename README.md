@@ -363,8 +363,8 @@ Microsoft Office, Adobe Acrobat, or a system Python install.
 - Workspace isolation with path restrictions; per-agent workspaces.
 - Browser domain allowlist and Ask/Allow/Deny policy for unknown sites.
 - Secret filtering in logs; `.security.yml` for credentials.
-- Dashboard session secret persisted in `%USERPROFILE%\.picoclaw\launcher-session.key`,
-  rotated on password change and sign-out.
+- Every browser has its own sign-in; Config lists them and can sign out one, the others
+  or all. `launcher-sessions.json` only has hashes. A password change signs out the others.
 - Broken/BOM `config.json` no longer crashes gateway status; the API returns a
   readable `config_error`.
 - Deterministic test suite; no 10-minute shell-test hangs.
@@ -393,7 +393,7 @@ Everything lives under `%USERPROFILE%\.picoclaw` unless `PICOCLAW_HOME` is set:
   config.json
   .security.yml
   launcher-auth.db
-  launcher-session.key
+  launcher-sessions.json  signed-in browsers (hashes only)
   workspace/              main agent (Pico): AGENT.md, SOUL.md, memory/, skills/, tools/
   workspace/sessions/     main agent sessions (seahorse.db when enabled)
   agents/<id>/            per-agent workspace: AGENT.md, SOUL.md, memory/, sessions/, tools/

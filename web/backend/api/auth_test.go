@@ -11,8 +11,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sipeed/picoclaw/web/backend/browsersession"
 	"github.com/sipeed/picoclaw/web/backend/middleware"
 )
+
+func newTestSignIns(t *testing.T) *middleware.SignIns {
+	t.Helper()
+	return &middleware.SignIns{Store: browsersession.Open(t.TempDir())}
+}
 
 type fakePasswordStore struct {
 	initialized bool
@@ -45,14 +51,14 @@ func (s *fakePasswordStore) VerifyPassword(_ context.Context, plain string) (boo
 
 func TestLauncherAuthLoginAndStatus(t *testing.T) {
 	const password = "dashboard-test-password"
-	const sess = "session-cookie-value"
 	store := &fakePasswordStore{initialized: true, password: password}
 	mux := http.NewServeMux()
 	RegisterLauncherAuthRoutes(mux, LauncherAuthRouteOpts{
-		SessionCookie: sess,
+		SignIns:       newTestSignIns(t),
 		PasswordStore: store,
 	})
 
+	var sess string
 	t.Run("status_unauthenticated", func(t *testing.T) {
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/auth/status", nil))
@@ -81,9 +87,11 @@ func TestLauncherAuthLoginAndStatus(t *testing.T) {
 			t.Fatalf("login code = %d body=%s", rec.Code, rec.Body.String())
 		}
 		cookies := rec.Result().Cookies()
-		if len(cookies) != 1 || cookies[0].Name != middleware.LauncherDashboardCookieName {
+		if len(cookies) != 2 || cookies[0].Name != middleware.LauncherDashboardCookieName ||
+			cookies[1].Name != middleware.LauncherBrowserCookieName {
 			t.Fatalf("cookies = %#v", cookies)
 		}
+		sess = cookies[0].Value
 	})
 
 	t.Run("status_authenticated", func(t *testing.T) {
@@ -104,11 +112,10 @@ func TestLauncherAuthLoginAndStatus(t *testing.T) {
 }
 
 func TestLauncherAuthUninitializedStoreRequiresSetup(t *testing.T) {
-	const sess = "session-cookie-value"
 	store := &fakePasswordStore{}
 	mux := http.NewServeMux()
 	RegisterLauncherAuthRoutes(mux, LauncherAuthRouteOpts{
-		SessionCookie: sess,
+		SignIns:       newTestSignIns(t),
 		PasswordStore: store,
 	})
 
@@ -162,11 +169,12 @@ func TestLauncherAuthUninitializedStoreRequiresSetup(t *testing.T) {
 }
 
 func TestLauncherAuthSetupRequiresSessionWhenInitialized(t *testing.T) {
-	const sess = "session-cookie-value"
 	store := &fakePasswordStore{initialized: true, password: "old-password"}
+	signIns := newTestSignIns(t)
+	_, keys := signIns.Store.SignIn(browsersession.Keys{}, browsersession.Client{})
 	mux := http.NewServeMux()
 	RegisterLauncherAuthRoutes(mux, LauncherAuthRouteOpts{
-		SessionCookie: sess,
+		SignIns:       signIns,
 		PasswordStore: store,
 	})
 
@@ -182,7 +190,7 @@ func TestLauncherAuthSetupRequiresSessionWhenInitialized(t *testing.T) {
 	body = strings.NewReader(`{"password":"new-password","confirm":"new-password"}`)
 	req = httptest.NewRequest(http.MethodPost, "/api/auth/setup", body)
 	req.Header.Set("Content-Type", "application/json")
-	req.AddCookie(&http.Cookie{Name: middleware.LauncherDashboardCookieName, Value: sess})
+	req.AddCookie(&http.Cookie{Name: middleware.LauncherDashboardCookieName, Value: keys.Session})
 	rec = httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -197,7 +205,7 @@ func TestLauncherAuthInitialSetupAllowsDirectSetup(t *testing.T) {
 	store := &fakePasswordStore{}
 	mux := http.NewServeMux()
 	RegisterLauncherAuthRoutes(mux, LauncherAuthRouteOpts{
-		SessionCookie: "session-cookie-value",
+		SignIns:       newTestSignIns(t),
 		PasswordStore: store,
 	})
 
@@ -217,8 +225,8 @@ func TestLauncherAuthInitialSetupAllowsDirectSetup(t *testing.T) {
 func TestLauncherAuthStoreUnavailableFailsClosed(t *testing.T) {
 	mux := http.NewServeMux()
 	RegisterLauncherAuthRoutes(mux, LauncherAuthRouteOpts{
-		SessionCookie: "session-cookie-value",
-		StoreError:    errors.New("open auth store"),
+		SignIns:    newTestSignIns(t),
+		StoreError: errors.New("open auth store"),
 	})
 
 	for _, tc := range []struct {
@@ -248,7 +256,7 @@ func TestLauncherAuthStoreUnavailableFailsClosed(t *testing.T) {
 func TestLauncherAuthLogoutRequiresPostAndJSON(t *testing.T) {
 	mux := http.NewServeMux()
 	RegisterLauncherAuthRoutes(mux, LauncherAuthRouteOpts{
-		SessionCookie: "session-cookie-value",
+		SignIns: newTestSignIns(t),
 	})
 
 	rec := httptest.NewRecorder()
@@ -278,7 +286,7 @@ func TestLauncherAuthLoginRateLimit(t *testing.T) {
 	store := &fakePasswordStore{initialized: true, password: "correct-password"}
 	mux := http.NewServeMux()
 	RegisterLauncherAuthRoutes(mux, LauncherAuthRouteOpts{
-		SessionCookie: "session-cookie-value",
+		SignIns:       newTestSignIns(t),
 		PasswordStore: store,
 	})
 
@@ -337,7 +345,7 @@ func TestReferrerPolicyMiddleware(t *testing.T) {
 func TestLauncherAuthLogoutEmptyBody(t *testing.T) {
 	mux := http.NewServeMux()
 	RegisterLauncherAuthRoutes(mux, LauncherAuthRouteOpts{
-		SessionCookie: "session-cookie-value",
+		SignIns: newTestSignIns(t),
 	})
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/auth/logout", nil)
@@ -352,7 +360,7 @@ func TestLauncherAuthLogoutEmptyBody(t *testing.T) {
 func TestLauncherAuthLogoutRejectsTrailingJSON(t *testing.T) {
 	mux := http.NewServeMux()
 	RegisterLauncherAuthRoutes(mux, LauncherAuthRouteOpts{
-		SessionCookie: "session-cookie-value",
+		SignIns: newTestSignIns(t),
 	})
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/auth/logout", strings.NewReader(`{}{}`))
