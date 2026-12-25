@@ -17,7 +17,7 @@ import (
 func runTray() {
 	logger.Infof("System tray is unavailable in %s builds without cgo; running without tray", runtime.GOOS)
 
-	if !*noBrowser {
+	if openPageAtStart {
 		go func() {
 			time.Sleep(browserDelay)
 			if err := openBrowser(); err != nil {

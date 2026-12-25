@@ -57,6 +57,9 @@ var (
 	browserSessions  *browsersession.Store
 
 	noBrowser *bool
+	// openPageAtStart is false after a restart: the page that asked for it is still open
+	// and finds the new launcher by itself.
+	openPageAtStart bool
 )
 
 func shouldEnableLauncherFileLogging(enableConsole, debug bool) bool {
@@ -502,6 +505,7 @@ func main() {
 
 	// Set when a running launcher started this one to replace it.
 	takeover := relaunch.FromEnvironment()
+	openPageAtStart = !*noBrowser && takeover == nil
 	fatalf := func(format string, args ...any) {
 		takeover.Failed(fmt.Sprintf(format, args...))
 		logger.Fatalf(format, args...)
@@ -835,9 +839,7 @@ func main() {
 
 	// Start system tray or run in console mode
 	if enableConsole {
-		if !*noBrowser {
-			// Auto-open browser after systray is ready (if not disabled)
-			// Check no-browser flag via environment or pass as parameter if needed
+		if openPageAtStart {
 			if err := openBrowser(); err != nil {
 				logger.Errorf("Warning: Failed to auto-open browser: %v", err)
 			}

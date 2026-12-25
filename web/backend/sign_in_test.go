@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sipeed/picoclaw/web/backend/browsersession"
 	"github.com/sipeed/picoclaw/web/backend/middleware"
@@ -29,6 +30,20 @@ func (l *testLauncher) forgetCookies() {
 func (l *testLauncher) opened() []string {
 	text, _ := os.ReadFile(filepath.Join(filepath.Dir(l.home), "opened.txt"))
 	return strings.Fields(string(text))
+}
+
+// waitForOpened returns the address that was opened last. The page is there before.
+func (l *testLauncher) waitForOpened(count int) string {
+	l.t.Helper()
+	for deadline := time.Now().Add(restartPatience); ; time.Sleep(20 * time.Millisecond) {
+		opened := l.opened()
+		if len(opened) == count {
+			return opened[count-1]
+		}
+		if len(opened) > count || time.Now().After(deadline) {
+			l.t.Fatalf("opened %v, want %d pages", opened, count)
+		}
+	}
 }
 
 // follow opens an address like the browser and returns where it ends.
@@ -55,11 +70,7 @@ func TestAfterSigningOutEverywhereTheLauncherAsksForThePassword(t *testing.T) {
 		t.Helper()
 		before := len(l.opened())
 		l.start(port)
-		opened := l.opened()
-		if len(opened) != before+1 {
-			t.Fatalf("opened %v", opened)
-		}
-		return opened[before]
+		return l.waitForOpened(before + 1)
 	}
 	if address := open(); !strings.HasSuffix(address, "/launcher-setup") {
 		t.Fatalf("the first start opens %s", address)

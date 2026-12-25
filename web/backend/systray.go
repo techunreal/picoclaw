@@ -79,9 +79,7 @@ func onReady() {
 		}
 	}()
 
-	if !*noBrowser {
-		// Auto-open browser after systray is ready (if not disabled)
-		// Check no-browser flag via environment or pass as parameter if needed
+	if openPageAtStart {
 		if err := openBrowser(); err != nil {
 			logger.Errorf("Warning: Failed to auto-open browser: %v", err)
 		}

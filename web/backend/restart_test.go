@@ -287,6 +287,30 @@ func TestRestartKeepsPortAndFolder(t *testing.T) {
 	}
 }
 
+// The page that asked for the restart is still open and goes on by itself. The second
+// restart gives the launcher of the first one time to open a page.
+func TestRestartOpensNoOtherPage(t *testing.T) {
+	port := freePort(t)
+	l := newTestLauncher(t, port)
+	l.start(port)
+	l.setPassword(port)
+	for range 2 {
+		l.signIn(port)
+		before, err := l.status(port)
+		if err != nil {
+			t.Fatal(err)
+		}
+		l.post(port, "/api/system/launcher/restart", "", http.StatusOK)
+		l.waitForStatus(port, func(s restartStatus) bool { return s.Instance != "" && s.Instance != before.Instance })
+	}
+	if opened := l.opened(); len(opened) != 1 {
+		t.Errorf("one start and two restarts opened %d pages: %v", len(opened), opened)
+	}
+	l.stop()
+	l.start(port)
+	l.waitForOpened(2)
+}
+
 func TestRestartMovesToTheSavedPort(t *testing.T) {
 	port, next := freePort(t), freePort(t)
 	l := startTestLauncher(t, port)
