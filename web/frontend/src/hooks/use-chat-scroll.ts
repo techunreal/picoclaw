@@ -17,7 +17,7 @@ const SCROLL_KEYS: Record<string, "up" | "down" | undefined> = {
   End: "down",
 }
 
-/** Keeps the chat at its end until the user scrolls up. */
+/** Keeps the chat at its end until the user scrolls up or opens a box. */
 export function useChatScroll(sessionId: string) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -87,7 +87,27 @@ export function useChatScroll(sessionId: string) {
       passive,
     )
 
-    // Messages, late images, opened blocks and the message box all change one
+    // Thinking, tool and code boxes. This runs before React changes the page.
+    content.addEventListener(
+      "click",
+      (event) => {
+        const button = (event.target as Element).closest("[aria-expanded]")
+        const box =
+          button?.closest("[data-picoclaw-code-block]") ?? button?.parentElement
+        if (!box) return
+        const before = box.getBoundingClientRect()
+        follower.userToggle(() => {
+          const now = box.getBoundingClientRect()
+          return {
+            growth: now.height - before.height,
+            shift: now.top - before.top,
+          }
+        })
+      },
+      { signal, capture: true },
+    )
+
+    // Messages, late images, opened boxes and the message box all change one
     // of these sizes.
     const sizes = new ResizeObserver(() => follower.handleResize())
     sizes.observe(content)

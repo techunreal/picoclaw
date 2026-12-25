@@ -297,3 +297,136 @@ test("passing an old end much later does not start following", () => {
   page.frame()
   assert.equal(page.follower.isFollowing(), false)
 })
+
+// The user opens or closes a box; the page draws it before the next frame. The
+// browser may keep the text below the box in place and move its header instead.
+function toggleBox(page, growth, headerMoves = false) {
+  page.follower.holdStart(false) // a click with the mouse
+  page.follower.holdEnd()
+  const top = page.scrollTop
+  page.follower.userToggle(() => ({ growth, shift: top - page.scrollTop }))
+  page.grow(growth)
+  if (headerMoves) page.scrollTop += growth
+}
+
+test("a box that the user opens keeps the page where it is", () => {
+  const page = longChat()
+  const top = page.scrollTop
+  toggleBox(page, 300)
+  page.frame()
+  assert.equal(page.scrollTop, top)
+  assert.equal(page.follower.isFollowing(), false)
+  assert.equal(page.follower.isButtonVisible(), true)
+  mock.timers.tick(5000)
+  page.frame()
+  assert.equal(page.scrollTop, top)
+})
+
+test("also while an answer arrives, in the same frame and later", () => {
+  const page = longChat()
+  const top = page.scrollTop
+  page.grow(24)
+  page.follower.handleResize()
+  toggleBox(page, 300)
+  page.grow(24)
+  page.frame()
+  for (let i = 0; i < 5; i += 1) {
+    page.grow(24)
+    page.frame()
+  }
+  assert.equal(page.scrollTop, top + 24)
+  assert.equal(page.follower.isButtonVisible(), true)
+})
+
+test("the button also shows after a small box", () => {
+  const page = longChat()
+  toggleBox(page, 40)
+  page.frame()
+  assert.equal(page.follower.isFollowing(), false)
+  assert.equal(page.follower.isButtonVisible(), true)
+  page.follower.follow()
+  assert.equal(page.distance, 0)
+  page.wheelUp(40) // for the user's own scrolling the 100 pixels still count
+  assert.equal(page.follower.isButtonVisible(), false)
+})
+
+test("closing a box does not stop following", () => {
+  const page = longChat()
+  toggleBox(page, -300)
+  page.grow(24) // the answer goes on before the scroll event comes
+  page.frame()
+  assert.equal(page.follower.isFollowing(), true)
+  assert.equal(page.distance, 0)
+})
+
+test("closing the box again continues at the end", () => {
+  const page = longChat()
+  toggleBox(page, 300)
+  page.frame()
+  toggleBox(page, -300)
+  page.frame()
+  assert.equal(page.follower.isFollowing(), true)
+  assert.equal(page.follower.isButtonVisible(), false)
+  page.grow(100)
+  page.frame()
+  assert.equal(page.distance, 0)
+})
+
+test("a box above the end does not change where a reader is", () => {
+  const page = longChat()
+  page.wheelUp(700)
+  const top = page.scrollTop
+  toggleBox(page, 300)
+  page.frame()
+  toggleBox(page, -300)
+  page.frame()
+  assert.equal(page.scrollTop, top)
+  assert.equal(page.follower.isFollowing(), false)
+})
+
+test("a box that adds nothing keeps following", () => {
+  const page = longChat()
+  page.follower.userToggle(() => ({ growth: 0, shift: 0 }))
+  page.grow(24)
+  page.frame()
+  assert.equal(page.distance, 0)
+})
+
+test("a box opened during the smooth movement ends it", () => {
+  const page = longChat()
+  page.wheelUp(900)
+  page.follower.follow(true)
+  mock.timers.tick(100)
+  page.frame()
+  const top = page.scrollTop
+  toggleBox(page, 300)
+  for (let i = 0; i < 30; i += 1) {
+    page.frame()
+    mock.timers.tick(16)
+  }
+  assert.equal(page.scrollTop, top)
+})
+
+test("the header stays even if the browser keeps the text below in place", () => {
+  const page = longChat()
+  const top = page.scrollTop
+  toggleBox(page, 45, true)
+  page.frame()
+  page.frame()
+  assert.equal(page.scrollTop, top)
+  assert.equal(page.follower.isFollowing(), false)
+  assert.equal(page.follower.isButtonVisible(), true)
+  toggleBox(page, -45)
+  page.frame()
+  assert.equal(page.follower.isFollowing(), true)
+
+  page.wheelUp(700)
+  const reading = page.scrollTop
+  toggleBox(page, 300, true)
+  page.frame()
+  page.frame()
+  assert.equal(page.scrollTop, reading)
+  toggleBox(page, -300, true)
+  page.frame()
+  assert.equal(page.scrollTop, reading)
+})

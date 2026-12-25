@@ -3,6 +3,13 @@ export type ScrollElement = Pick<
   "scrollTop" | "scrollHeight" | "clientHeight"
 >
 
+type BoxChange = {
+  /** How much taller the box is than before. */
+  growth: number
+  /** How far its header moved down on the screen. */
+  shift: number
+}
+
 // This close to the end counts as the end when the user scrolls down to it.
 const END_DISTANCE = 10
 // The button to the end shows from this distance on.
@@ -18,7 +25,8 @@ const HOLD_MS = 1000
 /**
  * Decides whether the chat stays at its end while the content changes.
  *
- * Only the user can stop it, by scrolling up. The scroll events of the page's
+ * Only the user can stop it, by scrolling up or by opening a box, which then
+ * stays where it was clicked. The scroll events of the page's
  * own movements arrive late: more content may have come by then, so the
  * distance to the end alone does not tell who moved the page.
  */
@@ -31,6 +39,8 @@ export class ScrollFollower {
   private distance = 0
   private glide: { start: number; from: number } | null = null
   private wayDown = { until: 0, end: 0 }
+  private toggled: (() => BoxChange) | null = null
+  private stoppedByBox = false
   private holding = false
   private gestureUntil = 0
   private pausedUntil = 0
@@ -56,9 +66,13 @@ export class ScrollFollower {
     return this.following
   }
 
-  /** The user is well above the end, and the page does not go there itself. */
+  /**
+   * The user is well above the end, or anywhere above it because of a box, and
+   * the page does not go there itself.
+   */
   isButtonVisible() {
-    return !this.following && this.distance >= BUTTON_DISTANCE
+    const needed = this.stoppedByBox ? END_DISTANCE : BUTTON_DISTANCE
+    return !this.following && this.distance >= needed
   }
 
   /** The user did something that may scroll the page. */
@@ -88,9 +102,20 @@ export class ScrollFollower {
     this.gestureUntil = Date.now() + GESTURE_MS
   }
 
+  /** The user opened or closed a box. Measured once the box has its new size. */
+  userToggle(measure: () => BoxChange) {
+    this.toggled = measure
+    this.glide = null
+    // The key or click was for the box, not for scrolling.
+    this.holding = false
+    this.gestureUntil = 0
+    this.wayDown.until = 0
+  }
+
   handleScroll() {
     const element = this.element
     if (!element) return
+    this.finishToggle()
     const distance =
       element.scrollHeight - element.scrollTop - element.clientHeight
     const movedUp = element.scrollTop < this.lastTop - 0.5
@@ -119,6 +144,7 @@ export class ScrollFollower {
 
   /** The content or the visible area has another size now. */
   handleResize() {
+    this.finishToggle()
     if (this.following && !this.glide && Date.now() >= this.pausedUntil) {
       this.moveToEnd()
     }
@@ -129,6 +155,7 @@ export class ScrollFollower {
   /** Goes to the end and stays there, wherever the page is. */
   follow(smooth = false) {
     this.gestureUntil = 0
+    this.toggled = null
     this.setFollowing(true)
     if (smooth && this.element) {
       this.glide = { start: Date.now(), from: this.element.scrollTop }
@@ -140,6 +167,24 @@ export class ScrollFollower {
     this.onChange()
   }
 
+  private finishToggle() {
+    const { element, toggled } = this
+    if (!element || !toggled) return
+    this.toggled = null
+    const { growth, shift } = toggled()
+    if (this.following) {
+      if (growth <= END_DISTANCE) return
+      this.setFollowing(false)
+      this.stoppedByBox = true
+    }
+    // The browser may have kept the text below the box in place instead.
+    element.scrollTop += shift
+    this.remember()
+    if (this.stoppedByBox && this.distance <= END_DISTANCE) {
+      this.setFollowing(true)
+    }
+  }
+
   private pause(duration: number) {
     if (!this.following) return
     this.pausedUntil = Date.now() + duration
@@ -149,6 +194,7 @@ export class ScrollFollower {
 
   private setFollowing(following: boolean) {
     this.following = following
+    this.stoppedByBox = false
     this.pausedUntil = 0
     this.glide = null
     clearTimeout(this.timer)
