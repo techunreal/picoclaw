@@ -44,6 +44,7 @@ type Installed struct {
 	Venv              string        `json:"venv,omitempty"`
 	Port              int           `json:"port"`
 	PID               int           `json:"pid,omitempty"`
+	Job               string        `json:"job,omitempty"` // names the process group
 	Token             string        `json:"token,omitempty"`
 	Voices            []VoiceOption `json:"voices"`
 	DefaultVoice      string        `json:"default_voice"`

@@ -13,6 +13,9 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// anyProgram is for processes that the test itself has started.
+func anyProgram(string) bool { return true }
+
 func processAlive(pid int) bool {
 	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
 	if err != nil {
@@ -38,7 +41,7 @@ func TestVoiceEndsWhenEveryUserIsKilled(t *testing.T) {
 		if !processAlive(pid) {
 			t.Error("the other program ended too")
 		}
-		killProcessTree(pid)
+		killProcessTree(pid, anyProgram)
 		waitExit(t, pid)
 	})
 	m := NewManager(root)
@@ -137,7 +140,7 @@ func TestKillProcessTreeNeedsNoOtherProgram(t *testing.T) {
 	startOldVoice(t, m)
 	pids := startedPIDs(t, m, "voice")[0]
 	t.Setenv("PATH", t.TempDir()) // no taskkill
-	killProcessTree(pids[0])
+	killProcessTree(pids[0], anyProgram)
 	waitExit(t, pids[0], pids[1])
 }
 
@@ -164,7 +167,7 @@ func TestInstallationThatIsKilledCanBeRepeated(t *testing.T) {
 	if _, err := fmt.Sscan(string(data), &pip[0], &pip[1]); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { killProcessTree(pip[0]); killProcessTree(pip[1]) })
+	t.Cleanup(func() { killProcessTree(pip[0], anyProgram); killProcessTree(pip[1], anyProgram) })
 	if !processAlive(pip[0]) || !processAlive(pip[1]) || !fileExists(filepath.Join(env, "half-installed")) {
 		t.Fatal("the installation is not in the middle of pip")
 	}
@@ -199,4 +202,71 @@ func TestInstallationThatIsKilledCanBeRepeated(t *testing.T) {
 	if starts := len(startedPIDs(t, m, "other")); starts != 1 {
 		t.Errorf("the voice that was already installed was started %d times", starts)
 	}
+}
+
+// The IDs of finished processes go to other programs, at any moment.
+func TestOnlyRealChildrenAreEnded(t *testing.T) {
+	pid, _ := startHelper(t)
+	child, err := openForKill(uint32(pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(child)
+	started, err := startTime(windows.CurrentProcess())
+	if err != nil {
+		t.Fatal(err)
+	}
+	childStarted, err := startTime(child)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := uint32(os.Getpid())
+	if !isChild(child, parent, started) {
+		t.Error("a child was not recognized")
+	}
+	if isChild(child, parent+4, started) {
+		t.Error("the child of another process was accepted")
+	}
+	if isChild(child, parent, childStarted+1) {
+		t.Error("a process that is older than its parent was accepted")
+	}
+	if killProcessTree(pid, func(string) bool { return false }) || !processAlive(pid) {
+		t.Error("a process was ended although the check refused it")
+	}
+}
+
+// Windows does not let a job that was used below one job hold processes from
+// another one, not even when it is empty again. PicoClaw can run in such jobs,
+// for example when a terminal started it.
+func TestProcessesInDifferentJobsShareAVoice(t *testing.T) {
+	root := newRoot(t, "voice")
+	m := NewManager(root)
+	t.Cleanup(m.StopAll)
+	startInJob := func(name string) *owner {
+		job, err := newProcessGroup(t.TempDir(), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { job.close(nil) })
+		return startOwnerWith(t, root, job.start)
+	}
+
+	first := startInJob("first") // starts the voice and goes on
+	m.Stop("voice")
+	second := startInJob("second") // starts it again
+	pids := startedPIDs(t, m, "voice")
+	if len(pids) != 2 {
+		t.Fatalf("the voice was started %d times, want 2", len(pids))
+	}
+	use(t, m, "voice")()
+	first.quit(t)
+	second.quit(t)
+	if !processAlive(pids[1][0]) || !processAlive(pids[1][1]) {
+		t.Error("the voice ended while this process still uses it")
+	}
+	if starts := startedPIDs(t, m, "voice"); len(starts) != 2 {
+		t.Errorf("the voice was started %d times, want 2", len(starts))
+	}
+	m.StopAll()
+	waitExit(t, pids[1][0], pids[1][1])
 }

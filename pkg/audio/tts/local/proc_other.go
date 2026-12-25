@@ -27,11 +27,17 @@ func processCommandLine(pid int) (string, error) {
 	return string(out), err
 }
 
-func killProcessTree(pid int) {
+// killProcessTree ends a process and everything it started, but only if isOurs
+// accepts its command line.
+func killProcessTree(pid int, isOurs func(commandLine string) bool) bool {
 	if pid <= 0 {
-		return
+		return false
+	}
+	if line, err := processCommandLine(pid); err != nil || !isOurs(line) {
+		return false
 	}
 	// The voice leads a group with its children; one of an older version does not.
 	_ = syscall.Kill(-pid, syscall.SIGKILL)
 	_ = syscall.Kill(pid, syscall.SIGKILL)
+	return true
 }

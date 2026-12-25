@@ -140,7 +140,7 @@ func (m *Manager) ensurePythonEnv(ctx context.Context, python PythonInfo, recipe
 		return "", err
 	}
 	defer lock.unlock()
-	group, err := m.group(task)
+	group, err := m.newGroup(task)
 	if err != nil {
 		return "", err
 	}

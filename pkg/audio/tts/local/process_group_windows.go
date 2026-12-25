@@ -1,6 +1,7 @@
 package local
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -16,25 +17,44 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-var procIsProcessInJob = windows.NewLazySystemDLL("kernel32.dll").NewProc("IsProcessInJob")
+var (
+	kernel32           = windows.NewLazySystemDLL("kernel32.dll")
+	procIsProcessInJob = kernel32.NewProc("IsProcessInJob")
+	procOpenJobObjectW = kernel32.NewProc("OpenJobObjectW")
+)
+
+const (
+	jobObjectQuery     = 0x0004
+	jobObjectTerminate = 0x0008
+)
 
 // processGroup is a named job object that every PicoClaw process using a voice
 // keeps open. Windows ends the processes in it when the last of them closes it
 // or ends, however that happens.
+//
+// Every start of a voice gets a new job. One that was used before cannot always
+// be used again: Windows ties it to the job that PicoClaw itself runs in, and
+// refuses processes from another one with "Access is denied".
 type processGroup struct {
+	id  string
 	mu  sync.Mutex
 	job windows.Handle
 }
 
-func openProcessGroup(root, name string) (*processGroup, error) {
-	jobName, err := windows.UTF16PtrFromString(jobObjectName(root, name))
+func newProcessGroup(root, name string) (*processGroup, error) {
+	random := make([]byte, 8)
+	if _, err := rand.Read(random); err != nil {
+		return nil, err
+	}
+	id := hex.EncodeToString(random)
+	jobName, err := windows.UTF16PtrFromString(jobObjectName(root, name, id))
 	if err != nil {
 		return nil, err
 	}
 	// Without security attributes no child process inherits the handle.
 	job, err := windows.CreateJobObject(nil, jobName)
 	if err != nil {
-		return nil, fmt.Errorf("could not open the job object: %w", err)
+		return nil, fmt.Errorf("could not create the job object: %w", err)
 	}
 	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
 	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
@@ -43,12 +63,33 @@ func openProcessGroup(root, name string) (*processGroup, error) {
 		_ = windows.CloseHandle(job)
 		return nil, fmt.Errorf("could not set up the job object: %w", err)
 	}
-	return &processGroup{job: job}, nil
+	return &processGroup{id: id, job: job}, nil
+}
+
+// joinProcessGroup opens the group of a running voice. It returns nil if there is
+// none, because the voice ended or an older version started it.
+func joinProcessGroup(root, name, id string) (*processGroup, error) {
+	if id == "" {
+		return nil, nil
+	}
+	jobName, err := windows.UTF16PtrFromString(jobObjectName(root, name, id))
+	if err != nil {
+		return nil, err
+	}
+	const access = jobObjectQuery | jobObjectTerminate
+	job, _, err := procOpenJobObjectW.Call(access, 0, uintptr(unsafe.Pointer(jobName))) // not inherited
+	if job == 0 {
+		if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("could not open the job object: %w", err)
+	}
+	return &processGroup{id: id, job: windows.Handle(job)}, nil
 }
 
 // jobObjectName is the same for every process that uses the same data folder,
 // and different for every other folder.
-func jobObjectName(root, name string) string {
+func jobObjectName(root, name, id string) string {
 	if abs, err := filepath.Abs(root); err == nil {
 		root = abs
 	}
@@ -56,7 +97,7 @@ func jobObjectName(root, name string) string {
 		root = resolved
 	}
 	sum := sha256.Sum256([]byte(strings.ToLower(root) + "\x00" + name))
-	return `Local\picoclaw-tts-` + hex.EncodeToString(sum[:16])
+	return `Local\picoclaw-tts-` + hex.EncodeToString(sum[:16]) + "-" + id
 }
 
 // start runs cmd as a member of the group. The process does not run before it is
@@ -90,10 +131,13 @@ func (g *processGroup) start(cmd *exec.Cmd) error {
 func (g *processGroup) add(pid uint32) error {
 	process, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, pid)
 	if err != nil {
-		return err
+		return fmt.Errorf("open: %w", err)
 	}
 	defer windows.CloseHandle(process)
-	return windows.AssignProcessToJobObject(g.job, process)
+	if err := windows.AssignProcessToJobObject(g.job, process); err != nil {
+		return fmt.Errorf("assign: %w", err)
+	}
+	return nil
 }
 
 // resumeProcess lets a process run that was created suspended.
@@ -111,17 +155,22 @@ func resumeProcess(pid uint32) error {
 		}
 		thread, err := windows.OpenThread(windows.THREAD_SUSPEND_RESUME, false, entry.ThreadID)
 		if err != nil {
-			return err
+			return fmt.Errorf("open thread: %w", err)
 		}
 		defer windows.CloseHandle(thread)
-		_, err = windows.ResumeThread(thread)
-		return err
+		if _, err = windows.ResumeThread(thread); err != nil {
+			return fmt.Errorf("resume: %w", err)
+		}
+		return nil
 	}
 	return err
 }
 
 // contains reports whether the process belongs to the group.
 func (g *processGroup) contains(pid int) bool {
+	if g == nil {
+		return false
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.job == 0 || pid <= 0 {
@@ -139,6 +188,9 @@ func (g *processGroup) contains(pid int) bool {
 
 // running reports whether any process of the group is left.
 func (g *processGroup) running() bool {
+	if g == nil {
+		return false
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.job == 0 {
@@ -156,6 +208,9 @@ func (g *processGroup) running() bool {
 
 // terminate ends every process of the group.
 func (g *processGroup) terminate() {
+	if g == nil {
+		return
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.job != 0 {

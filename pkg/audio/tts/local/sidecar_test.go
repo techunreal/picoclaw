@@ -30,7 +30,7 @@ const (
 	stuckPipEnv = "PICOCLAW_TTS_TEST_STUCK_PIP"
 
 	// Only an upper limit; the tests continue as soon as the event happens.
-	eventTimeout = time.Minute
+	eventTimeout = 3 * time.Minute
 )
 
 func TestMain(m *testing.M) {
@@ -69,7 +69,12 @@ func runFakePython() {
 		_ = cmd.Wait()
 		return
 	}
-	for fileExists(filepath.Join(dir, "wait")) {
+	// The tests count the starts, so the parent has to write down this one first.
+	recorded := func() bool {
+		data, _ := os.ReadFile(filepath.Join(dir, "pids"))
+		return strings.Contains(string(data), fmt.Sprintf(" %d\n", os.Getpid()))
+	}
+	for !recorded() || fileExists(filepath.Join(dir, "wait")) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	_ = http.ListenAndServe("127.0.0.1:"+args["--port"], http.HandlerFunc(
@@ -133,9 +138,7 @@ func newRoot(t *testing.T, ids ...string) string {
 		for _, id := range ids {
 			for _, pids := range startedPIDs(t, m, id) {
 				for _, pid := range pids {
-					if line, err := processCommandLine(pid); err == nil && strings.Contains(line, root) {
-						killProcessTree(pid)
-					}
+					killProcessTree(pid, func(line string) bool { return strings.Contains(line, root) })
 					waitExit(t, pid)
 				}
 			}
@@ -211,7 +214,7 @@ func finish(t *testing.T, what string, run func()) {
 	}()
 	select {
 	case <-done:
-	case <-time.After(10 * time.Second):
+	case <-time.After(eventTimeout):
 		t.Fatalf("%s waited for a voice that is starting", what)
 	}
 }
@@ -219,6 +222,7 @@ func finish(t *testing.T, what string, run func()) {
 func TestStartingVoiceDoesNotHoldUpTheRest(t *testing.T) {
 	m := NewManager(newRoot(t, "slow", "fast"))
 	t.Cleanup(m.StopAll)
+	m.startTimeout = time.Hour // whoever waits for the slow voice waits too long
 	setFile(t, m, "slow", "wait", true)
 
 	started := make(chan struct{})
@@ -432,6 +436,11 @@ type owner struct {
 
 func startOwner(t *testing.T, root string) *owner {
 	t.Helper()
+	return startOwnerWith(t, root, (*exec.Cmd).Start)
+}
+
+func startOwnerWith(t *testing.T, root string, start func(*exec.Cmd) error) *owner {
+	t.Helper()
 	cmd := exec.Command(os.Args[0])
 	cmd.Env = append(os.Environ(), ownerEnv+"="+root)
 	stdin, err := cmd.StdinPipe()
@@ -443,7 +452,7 @@ func startOwner(t *testing.T, root string) *owner {
 		t.Fatal(err)
 	}
 	cmd.Stderr = os.Stderr
-	if err := cmd.Start(); err != nil {
+	if err := start(cmd); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })

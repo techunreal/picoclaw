@@ -51,18 +51,17 @@ func (m *Manager) runPath(id, kind string) string {
 // Acquire makes sure that the voice runs and keeps it running until release is
 // called.
 func (m *Manager) Acquire(ctx context.Context, id string) (release func(), err error) {
-	installed, ok := m.InstalledByID(id)
-	if !ok {
+	if _, ok := m.InstalledByID(id); !ok {
 		return nil, fmt.Errorf("local TTS model %q is not installed", id)
 	}
 	m.markUsed(id)
-	if m.uses(id) {
-		if busy, err := tryLock(m.runPath(id, "busy"), true); err == nil {
-			if m.healthy(installed) {
-				return m.releaseFunc(id, busy), nil
-			}
-			busy.unlock()
+	if busy, err := tryLock(m.runPath(id, "busy"), true); err == nil {
+		// Read again: nobody restarts the voice from now on.
+		installed, _ := m.InstalledByID(id)
+		if m.keeps(installed) && m.healthy(installed) {
+			return m.releaseFunc(id, busy), nil
 		}
+		busy.unlock()
 	}
 
 	starting, err := waitLock(ctx, m.runPath(id, "start"), false)
@@ -102,28 +101,68 @@ func (m *Manager) idle(id string) bool {
 	return err == nil && time.Since(info.ModTime()) >= m.idleAfter
 }
 
-// uses reports whether this process keeps the voice running.
+// uses reports whether this process holds any group of the voice.
 func (m *Manager) uses(id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.groups[id] != nil
 }
 
-func (m *Manager) group(id string) (*processGroup, error) {
+// keeps reports whether this process keeps the voice running that is recorded
+// now, and not only one that ran before.
+func (m *Manager) keeps(installed Installed) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.closed {
-		return nil, errShuttingDown
-	}
-	if group := m.groups[id]; group != nil {
-		return group, nil
-	}
-	group, err := openProcessGroup(m.root, id)
+	group := m.groups[installed.RecipeID]
+	return group != nil && group.id == installed.Job
+}
+
+// newGroup returns the group for a new start of the voice.
+func (m *Manager) newGroup(id string) (*processGroup, error) {
+	group, err := newProcessGroup(m.root, id)
 	if err != nil {
 		return nil, err
 	}
-	m.groups[id] = group
-	return group, nil
+	return group, m.hold(id, group)
+}
+
+// join returns the group of the recorded voice and keeps it running from now on.
+// The group is nil if the voice does not run or runs outside a group.
+func (m *Manager) join(installed Installed) (*processGroup, error) {
+	id := installed.RecipeID
+	m.mu.Lock()
+	group, closed := m.groups[id], m.closed
+	m.mu.Unlock()
+	if closed {
+		return nil, errShuttingDown
+	}
+	if group != nil && group.id == installed.Job {
+		return group, nil
+	}
+	group, err := joinProcessGroup(m.root, id, installed.Job)
+	if err != nil || group == nil {
+		return nil, err
+	}
+	return group, m.hold(id, group)
+}
+
+// hold replaces the group that this process keeps for the voice.
+func (m *Manager) hold(id string, group *processGroup) error {
+	m.mu.Lock()
+	previous := m.groups[id]
+	closed := m.closed
+	if !closed {
+		m.groups[id] = group
+	}
+	m.mu.Unlock()
+	if closed {
+		group.close(func() {})
+		return errShuttingDown
+	}
+	if previous != nil {
+		previous.close(func() {})
+	}
+	return nil
 }
 
 // leave stops keeping the voice running. It ends when nobody else uses it.
@@ -163,7 +202,7 @@ func (m *Manager) ensureRunning(ctx context.Context, id string) error {
 	if !ok {
 		return fmt.Errorf("local TTS model %q is not installed", id)
 	}
-	group, err := m.group(id)
+	group, err := m.join(installed)
 	if err != nil {
 		return err
 	}
@@ -193,7 +232,7 @@ func (m *Manager) ensureRunning(ctx context.Context, id string) error {
 	if err := writeServerScript(m.serverPath()); err != nil {
 		return err
 	}
-	return m.start(&installed, group)
+	return m.start(&installed)
 }
 
 // waitForAnswer gives a silent voice time. It returns false once the voice may be
@@ -224,7 +263,7 @@ func (m *Manager) waitForAnswer(ctx context.Context, installed Installed) (bool,
 }
 
 // start needs the start lock. When it fails nothing is left running.
-func (m *Manager) start(installed *Installed, group *processGroup) error {
+func (m *Manager) start(installed *Installed) error {
 	if _, err := os.Stat(m.serverPath()); err != nil {
 		return fmt.Errorf("local TTS server script is missing: %w", err)
 	}
@@ -264,8 +303,14 @@ func (m *Manager) start(installed *Installed, group *processGroup) error {
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	hideWindow(cmd)
+	group, err := m.newGroup(installed.RecipeID)
+	if err != nil {
+		_ = logFile.Close()
+		return err
+	}
 	if err := group.start(cmd); err != nil {
 		_ = logFile.Close()
+		m.leave(installed.RecipeID)
 		return err
 	}
 	exited := make(chan struct{})
@@ -275,8 +320,8 @@ func (m *Manager) start(installed *Installed, group *processGroup) error {
 		close(exited)
 	}()
 
-	installed.PID = cmd.Process.Pid
-	err = m.recordPID(installed.RecipeID, installed.PID)
+	installed.PID, installed.Job = cmd.Process.Pid, group.id
+	err = m.recordProcess(*installed)
 	if err == nil {
 		err = m.waitUntilReady(*installed, exited)
 	}
@@ -284,7 +329,8 @@ func (m *Manager) start(installed *Installed, group *processGroup) error {
 		m.stopProcesses(*installed, group)
 		// It is still a child of this process, so its ID cannot belong to another.
 		_ = cmd.Process.Kill()
-		installed.PID = 0
+		m.leave(installed.RecipeID)
+		installed.PID, installed.Job = 0, ""
 		return err
 	}
 	return nil
@@ -316,11 +362,11 @@ func (m *Manager) startInstalled(ctx context.Context, installed *Installed) erro
 		return err
 	}
 	defer starting.unlock()
-	group, err := m.group(id)
-	if err != nil {
-		return err
-	}
 	if previous, ok := m.InstalledByID(id); ok {
+		group, err := m.join(previous)
+		if err != nil {
+			return err
+		}
 		// Let running requests finish, but do not wait forever for them.
 		waitCtx, cancel := context.WithTimeout(ctx, forceTimeout)
 		busy, err := waitLock(waitCtx, m.runPath(id, "busy"), false)
@@ -334,7 +380,7 @@ func (m *Manager) startInstalled(ctx context.Context, installed *Installed) erro
 		return err
 	}
 	m.markUsed(id)
-	if err := m.start(installed, group); err != nil {
+	if err := m.start(installed); err != nil {
 		return err
 	}
 	return m.saveRegistry(*installed)
@@ -348,7 +394,7 @@ func (m *Manager) stopProcesses(installed Installed, group *processGroup) {
 	for (group.running() || m.isSidecarProcess(installed.PID, installed)) && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 	}
-	if err := m.recordPID(installed.RecipeID, 0); err != nil {
+	if err := m.recordProcess(Installed{RecipeID: installed.RecipeID}); err != nil {
 		logger.WarnCF("tts", "Could not clear the process ID of a voice",
 			map[string]any{"model": installed.RecipeID, "error": err.Error()})
 	}
@@ -368,11 +414,11 @@ func (m *Manager) stopAnd(ctx context.Context, id string, then func() error) err
 		return err
 	}
 	defer starting.unlock()
-	group, err := m.group(id)
-	if err != nil {
-		return err
-	}
 	if installed, ok := m.InstalledByID(id); ok {
+		group, err := m.join(installed)
+		if err != nil {
+			return err
+		}
 		m.stopProcesses(installed, group)
 	}
 	m.leave(id)
@@ -411,7 +457,7 @@ func (m *Manager) leftByOldVersion(id string) bool {
 	if !ok || !m.isSidecarProcess(installed.PID, installed) {
 		return false
 	}
-	group, err := m.group(id)
+	group, err := m.join(installed)
 	return err == nil && !group.contains(installed.PID)
 }
 
@@ -431,7 +477,7 @@ func (m *Manager) stopUnused(id string, condition func(string) bool) {
 	keep := m.uses(id)
 	if condition(id) {
 		installed, _ := m.InstalledByID(id)
-		if group, err := m.group(id); err == nil {
+		if group, err := m.join(installed); err == nil {
 			m.stopProcesses(installed, group)
 		}
 		keep = false
@@ -484,11 +530,15 @@ func (m *Manager) healthy(installed Installed) bool {
 // The system reuses process IDs, so a recorded one may belong to any program by
 // now. Anything that cannot be verified is treated as not ours.
 func (m *Manager) isSidecarProcess(pid int, installed Installed) bool {
-	if pid <= 0 || installed.Dir == "" || installed.Token == "" {
+	if pid <= 0 {
 		return false
 	}
 	commandLine, err := processCommandLine(pid)
-	return err == nil &&
+	return err == nil && m.isSidecarCommand(commandLine, installed)
+}
+
+func (m *Manager) isSidecarCommand(commandLine string, installed Installed) bool {
+	return installed.Dir != "" && installed.Token != "" &&
 		strings.Contains(commandLine, filepath.Base(m.serverPath())) &&
 		strings.Contains(commandLine, installed.Dir) &&
 		strings.Contains(commandLine, installed.Token)
@@ -500,12 +550,12 @@ func (m *Manager) killRecordedProcess(installed Installed) {
 	if installed.PID <= 0 {
 		return
 	}
-	if !m.isSidecarProcess(installed.PID, installed) {
+	if !killProcessTree(installed.PID, func(commandLine string) bool {
+		return m.isSidecarCommand(commandLine, installed)
+	}) {
 		logger.InfoCF("tts", "Recorded sidecar process is gone or not ours; leaving it alone",
 			map[string]any{"model": installed.RecipeID, "pid": installed.PID})
-		return
 	}
-	killProcessTree(installed.PID)
 }
 
 // runInGroup runs a helper program of an installation. It also ends when
@@ -591,13 +641,13 @@ func (m *Manager) saveRegistry(installed Installed) error {
 	})
 }
 
-// recordPID keeps the rest of the entry, and does nothing for a model that is not
-// installed yet.
-func (m *Manager) recordPID(id string, pid int) error {
+// recordProcess saves the process ID and group and keeps the rest of the entry. It
+// does nothing for a model that is not installed yet.
+func (m *Manager) recordProcess(process Installed) error {
 	return m.updateRegistry(func(registry map[string]Installed) error {
-		if installed, ok := registry[id]; ok {
-			installed.PID = pid
-			registry[id] = installed
+		if installed, ok := registry[process.RecipeID]; ok {
+			installed.PID, installed.Job = process.PID, process.Job
+			registry[process.RecipeID] = installed
 		}
 		return nil
 	})

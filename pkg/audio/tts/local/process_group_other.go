@@ -18,12 +18,17 @@ import (
 // lock. The last one that closes it normally ends the voice. After a forced end
 // of all of them the voice keeps running until PicoClaw uses it again.
 type processGroup struct {
+	id   string // always empty; Windows needs it
 	mu   sync.Mutex
 	path string
 	hold *fileLock
 }
 
-func openProcessGroup(root, name string) (*processGroup, error) {
+func joinProcessGroup(root, name, _ string) (*processGroup, error) {
+	return newProcessGroup(root, name)
+}
+
+func newProcessGroup(root, name string) (*processGroup, error) {
 	path := filepath.Join(root, "run", name+".users")
 	hold, err := waitLock(context.Background(), path, true)
 	if err != nil {
