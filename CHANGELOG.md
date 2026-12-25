@@ -6,7 +6,7 @@ All notable changes to this fork of PicoClaw. Versions use the
 Earlier versions up to `0.1.27` are recorded as git tags. This file starts
 with the first batch that was built locally before tagging.
 
-## [0.1.67.1] - 2026-12-24
+## [0.1.67.1] - 2026-12-25
 
 ### Added
 - A chat whose messages cannot be loaded has a "Try again" button.
@@ -45,6 +45,13 @@ with the first batch that was built locally before tagging.
 - Regenerate and edit replace the history and drop its summary in one step. A write error
   between the two could leave the new history with the old summary.
 - A chat in which the user wrote nothing is named after its first text, not "(empty)".
+- Two chats that needed the search database for the first time at the same moment could
+  use a part of it that was not completely set up yet.
+
+### Tests
+- Tests since 0.1.66 wait for the result itself instead of a short time, because a busy
+  computer can need longer. Two of them failed on GitHub.
+- The tests that start the gateway hold its lock, so they no longer race with each other.
 
 ### Security
 - Errors of incognito turns and tasks are not written to the log or the task file. A
