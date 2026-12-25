@@ -9,6 +9,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 
 let vite
 let ScrollFollower
+let animations = []
 
 before(async () => {
   vite = await createServer({
@@ -30,6 +31,8 @@ after(() => vite?.close())
 beforeEach(() => {
   mock.timers.reset()
   mock.timers.enable({ apis: ["setTimeout", "Date"] })
+  animations = []
+  globalThis.requestAnimationFrame = (step) => animations.push(step)
 })
 
 // Behaves like a scrolling element: the position is limited by the sizes, and
@@ -70,10 +73,11 @@ class FakeScroller {
       this.pending = false
       this.follower.handleScroll()
     }
+    for (const step of animations.splice(0)) step()
     this.follower.handleResize()
   }
   wheelUp(pixels) {
-    this.follower.userGesture()
+    this.follower.userGesture("up")
     this.scrollTop = this.top - pixels
     this.frame()
   }
@@ -141,7 +145,7 @@ test("the user stops following by scrolling up, even a little", () => {
 
 test("scrolling up while text arrives in the same frame stops following", () => {
   const page = longChat()
-  page.follower.userGesture()
+  page.follower.userGesture("up")
   page.scrollTop -= 80
   page.grow(24)
   page.frame()
@@ -170,7 +174,7 @@ test("dragging the scroll bar stops following while text arrives", () => {
 test("a gesture that does not move the page only pauses following", () => {
   // The wheel over a code block or the arrow keys in the message box.
   const page = longChat()
-  page.follower.userGesture()
+  page.follower.userGesture("up")
   page.grow(50)
   page.frame()
   mock.timers.tick(1000)
@@ -200,4 +204,96 @@ test("sending a message goes to the end from anywhere", () => {
   page.grow(100)
   page.frame()
   assert.equal(page.distance, 0)
+})
+
+test("the button shows only well above the end, and not while following", () => {
+  const page = longChat()
+  assert.equal(page.follower.isButtonVisible(), false)
+  page.wheelUp(60)
+  assert.equal(page.follower.isButtonVisible(), false)
+  page.wheelUp(60)
+  assert.equal(page.follower.isButtonVisible(), true)
+  page.scrollTop += 120
+  page.frame()
+  assert.equal(page.follower.isButtonVisible(), false)
+  page.grow(400) // following: the page is far from the end until the frame ends
+  assert.equal(page.follower.isButtonVisible(), false)
+})
+
+test("the button comes when the answer grows below a page that stays", () => {
+  const page = longChat()
+  page.wheelUp(20)
+  assert.equal(page.follower.isButtonVisible(), false)
+  page.grow(100)
+  page.frame()
+  assert.equal(page.follower.isButtonVisible(), true)
+})
+
+test("the button moves smoothly to an end that keeps moving away", () => {
+  const page = longChat()
+  page.wheelUp(900)
+  let top = page.scrollTop
+  page.follower.follow(true)
+  assert.equal(page.scrollTop, top)
+  assert.equal(page.follower.isButtonVisible(), false)
+  let steps = 0
+  for (; steps < 60 && (steps === 0 || page.distance > 0); steps += 1) {
+    mock.timers.tick(16)
+    page.grow(24) // a fast answer
+    page.frame()
+    assert.ok(page.scrollTop >= top)
+    assert.ok(page.scrollTop - top < 400, "no jump")
+    top = page.scrollTop
+  }
+  assert.ok(steps > 5 && steps < 30, `${steps} frames`)
+  page.grow(50)
+  page.frame()
+  assert.equal(page.distance, 0)
+  assert.equal(page.follower.isFollowing(), true)
+})
+
+test("the user can stop the smooth movement", () => {
+  const page = longChat()
+  page.wheelUp(900)
+  page.follower.follow(true)
+  for (let i = 0; i < 4; i += 1) {
+    mock.timers.tick(16)
+    page.frame()
+  }
+  page.wheelUp(100)
+  const top = page.scrollTop
+  for (let i = 0; i < 60; i += 1) {
+    mock.timers.tick(16)
+    page.frame()
+  }
+  assert.equal(page.scrollTop, top)
+  assert.equal(page.follower.isButtonVisible(), true)
+})
+
+test("the end that the user went to counts, though the answer grew", () => {
+  const page = longChat()
+  page.wheelUp(900)
+  page.follower.userGesture("down") // the End key
+  const end = page.max
+  for (let i = 0; i < 6; i += 1) {
+    mock.timers.tick(16)
+    page.grow(40)
+    page.scrollTop = Math.min(end, page.scrollTop + 150)
+    page.frame()
+  }
+  assert.equal(page.follower.isFollowing(), true)
+  assert.equal(page.distance, 0)
+})
+
+test("passing an old end much later does not start following", () => {
+  const page = longChat()
+  page.wheelUp(900)
+  page.follower.userGesture("down")
+  page.scrollTop += 100
+  page.frame()
+  mock.timers.tick(5000)
+  page.grow(3000)
+  page.scrollTop += 900
+  page.frame()
+  assert.equal(page.follower.isFollowing(), false)
 })

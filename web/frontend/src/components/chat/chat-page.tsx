@@ -31,6 +31,7 @@ import { ChatMemoryToggle } from "@/components/chat/chat-memory-toggle"
 import { EditUserMessageDialog } from "@/components/chat/edit-user-message-dialog"
 import { IncognitoLeaveDialog } from "@/components/chat/incognito-leave-dialog"
 import { ModelSelector } from "@/components/chat/model-selector"
+import { ScrollToEndButton } from "@/components/chat/scroll-to-end-button"
 import { TypingIndicator } from "@/components/chat/typing-indicator"
 import { UserMessage } from "@/components/chat/user-message"
 import { PageHeader } from "@/components/page-header"
@@ -171,8 +172,14 @@ export function ChatPage() {
     newChat,
     newIncognitoChat,
   } = usePicoChat(chatAgentId)
-  const { scrollRef, contentRef, hasScrolled, follow } =
-    useChatScroll(activeSessionId)
+  const {
+    scrollRef,
+    contentRef,
+    hasScrolled,
+    isButtonVisible,
+    follow,
+    scrollToEnd,
+  } = useChatScroll(activeSessionId)
   const isIncognito = isIncognitoSession(activeSessionId)
   let lastUserIndex = -1
   for (let index = messages.length - 1; index >= 0; index -= 1) {
@@ -631,7 +638,8 @@ export function ChatPage() {
 
       <div
         ref={scrollRef}
-        className="min-h-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto px-4 py-6 md:px-8 lg:px-24 xl:px-48"
+        tabIndex={-1}
+        className="min-h-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto px-4 py-6 outline-none md:px-8 lg:px-24 xl:px-48"
       >
         <div
           ref={contentRef}
@@ -723,6 +731,8 @@ export function ChatPage() {
       />
 
       <IncognitoLeaveDialog />
+
+      {isButtonVisible && <ScrollToEndButton onClick={scrollToEnd} />}
 
       <ChatComposer
         input={input}

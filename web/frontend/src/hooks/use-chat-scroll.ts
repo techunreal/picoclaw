@@ -8,7 +8,14 @@ import {
 
 import { ScrollFollower } from "@/features/chat/scroll-follow"
 
-const KEYS_THAT_SCROLL_UP = new Set(["ArrowUp", "PageUp", "Home"])
+const SCROLL_KEYS: Record<string, "up" | "down" | undefined> = {
+  ArrowUp: "up",
+  PageUp: "up",
+  Home: "up",
+  ArrowDown: "down",
+  PageDown: "down",
+  End: "down",
+}
 
 /** Keeps the chat at its end until the user scrolls up. */
 export function useChatScroll(sessionId: string) {
@@ -16,6 +23,7 @@ export function useChatScroll(sessionId: string) {
   const contentRef = useRef<HTMLDivElement>(null)
   const followerRef = useRef<ScrollFollower | null>(null)
   const [hasScrolled, setHasScrolled] = useState(false)
+  const [isButtonVisible, setIsButtonVisible] = useState(false)
 
   useLayoutEffect(() => {
     const element = scrollRef.current
@@ -24,6 +32,7 @@ export function useChatScroll(sessionId: string) {
 
     const follower = new ScrollFollower(() => {
       setHasScrolled(element.scrollTop > 0)
+      setIsButtonVisible(follower.isButtonVisible())
     })
     follower.attach(element)
     followerRef.current = follower
@@ -35,20 +44,29 @@ export function useChatScroll(sessionId: string) {
     element.addEventListener(
       "wheel",
       (event) => {
-        if (event.deltaY < 0 && !event.ctrlKey) follower.userGesture()
+        if (event.deltaY === 0 || event.ctrlKey) return
+        follower.userGesture(event.deltaY < 0 ? "up" : "down")
       },
       passive,
     )
-    element.addEventListener("touchmove", () => follower.userGesture(), passive)
+    element.addEventListener(
+      "touchmove",
+      () => {
+        follower.userGesture("up")
+        follower.userGesture("down")
+      },
+      passive,
+    )
     window.addEventListener(
       "keydown",
       (event) => {
-        if (
-          KEYS_THAT_SCROLL_UP.has(event.key) ||
-          (event.key === " " && event.shiftKey)
-        ) {
-          follower.userGesture()
-        }
+        const direction =
+          event.key === " "
+            ? event.shiftKey
+              ? "up"
+              : "down"
+            : SCROLL_KEYS[event.key]
+        if (direction) follower.userGesture(direction)
       },
       { signal, capture: true },
     )
@@ -85,8 +103,22 @@ export function useChatScroll(sessionId: string) {
 
   const follow = useCallback(() => followerRef.current?.follow(), [])
 
+  const scrollToEnd = useCallback(() => {
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)")
+    followerRef.current?.follow(!reduced.matches)
+    // The button goes away; the keyboard can still scroll the chat.
+    scrollRef.current?.focus({ preventScroll: true })
+  }, [])
+
   // Another chat starts at its end, wherever the last one was.
   useEffect(() => follow(), [sessionId, follow])
 
-  return { scrollRef, contentRef, hasScrolled, follow }
+  return {
+    scrollRef,
+    contentRef,
+    hasScrolled,
+    isButtonVisible,
+    follow,
+    scrollToEnd,
+  }
 }

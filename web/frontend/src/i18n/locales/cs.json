@@ -36,6 +36,7 @@
     "errorNetwork": "Chyba sítě. Zkuste to znovu."
   },
   "chat": {
+    "scrollToEnd": "Přejít na konec",
     "welcome": "Jak vám mohu dnes pomoci?",
     "welcomeDesc": "Zeptejte se mě na počasí, nastavení nebo jiné úkoly. Jsem tu, abych vám pomohl.",
     "placeholder": "Napište zprávu...",

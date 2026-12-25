@@ -36,6 +36,7 @@
     "errorNetwork": "网络错误，请重试。"
   },
   "chat": {
+    "scrollToEnd": "滚动到底部",
     "welcome": "今天我能为您做些什么？",
     "welcomeDesc": "您可以询问我天气、设置或其他任何任务，我随时为您效劳。",
     "placeholder": "输入新消息...",

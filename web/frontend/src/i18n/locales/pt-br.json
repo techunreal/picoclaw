@@ -36,6 +36,7 @@
     "errorNetwork": "Erro de rede. Tente novamente."
   },
   "chat": {
+    "scrollToEnd": "Ir para o final",
     "welcome": "Como posso te ajudar hoje?",
     "welcomeDesc": "Pergunte sobre clima, configurações ou qualquer outra tarefa. Estou aqui para ajudar.",
     "placeholder": "Inicie uma nova mensagem...",

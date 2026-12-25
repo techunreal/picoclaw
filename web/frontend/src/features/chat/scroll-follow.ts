@@ -5,8 +5,13 @@ export type ScrollElement = Pick<
 
 // This close to the end counts as the end when the user scrolls down to it.
 const END_DISTANCE = 10
+// The button to the end shows from this distance on.
+const BUTTON_DISTANCE = 100
 // The browser moves the page this soon after a wheel, key or touch event.
 const GESTURE_MS = 200
+// The way down to the end after such an event may take this long.
+const WAY_DOWN_MS = 1000
+const GLIDE_MS = 300
 // How long a pressed scroll bar that does not move keeps the page still.
 const HOLD_MS = 1000
 
@@ -23,6 +28,9 @@ export class ScrollFollower {
   private lastTop = 0
   private lastHeight = 0
   private lastClientHeight = 0
+  private distance = 0
+  private glide: { start: number; from: number } | null = null
+  private wayDown = { until: 0, end: 0 }
   private holding = false
   private gestureUntil = 0
   private pausedUntil = 0
@@ -39,6 +47,7 @@ export class ScrollFollower {
   }
 
   detach() {
+    this.glide = null
     clearTimeout(this.timer)
     this.element = null
   }
@@ -47,8 +56,20 @@ export class ScrollFollower {
     return this.following
   }
 
-  /** The user did something that may scroll the page up. */
-  userGesture() {
+  /** The user is well above the end, and the page does not go there itself. */
+  isButtonVisible() {
+    return !this.following && this.distance >= BUTTON_DISTANCE
+  }
+
+  /** The user did something that may scroll the page. */
+  userGesture(direction: "up" | "down") {
+    if (direction === "down") {
+      // An answer may move the end away before the page gets there.
+      const end = this.element?.scrollHeight ?? 0
+      this.wayDown = { until: Date.now() + WAY_DOWN_MS, end }
+      return
+    }
+    if (this.glide) this.setFollowing(false)
     this.gestureUntil = Date.now() + GESTURE_MS
     this.pause(GESTURE_MS)
   }
@@ -56,7 +77,9 @@ export class ScrollFollower {
   /** The user pressed the scroll bar, or put a finger or button on the page. */
   holdStart(onScrollBar: boolean) {
     this.holding = true
-    if (onScrollBar) this.pause(HOLD_MS)
+    if (!onScrollBar) return
+    if (this.glide) this.setFollowing(false)
+    this.pause(HOLD_MS)
   }
 
   holdEnd() {
@@ -76,13 +99,18 @@ export class ScrollFollower {
     const sameSize =
       element.scrollHeight === this.lastHeight &&
       element.clientHeight === this.lastClientHeight
+    const { until, end } = this.wayDown
+    const reachedEnd =
+      distance <= END_DISTANCE ||
+      (Date.now() < until &&
+        end - element.scrollTop - element.clientHeight <= END_DISTANCE)
     const byUser = this.holding || Date.now() < this.gestureUntil
 
     if (this.following) {
       if (movedUp && distance > 0.5 && (sameSize || byUser)) {
         this.setFollowing(false)
       }
-    } else if (distance <= 1 || (movedDown && distance <= END_DISTANCE)) {
+    } else if (distance <= 1 || (movedDown && reachedEnd)) {
       this.setFollowing(true)
     }
     this.remember()
@@ -91,16 +119,23 @@ export class ScrollFollower {
 
   /** The content or the visible area has another size now. */
   handleResize() {
-    if (this.following && Date.now() >= this.pausedUntil) this.moveToEnd()
+    if (this.following && !this.glide && Date.now() >= this.pausedUntil) {
+      this.moveToEnd()
+    }
     this.remember()
     this.onChange()
   }
 
   /** Goes to the end and stays there, wherever the page is. */
-  follow() {
+  follow(smooth = false) {
     this.gestureUntil = 0
     this.setFollowing(true)
-    this.moveToEnd()
+    if (smooth && this.element) {
+      this.glide = { start: Date.now(), from: this.element.scrollTop }
+      requestAnimationFrame(this.glideStep)
+    } else {
+      this.moveToEnd()
+    }
     this.remember()
     this.onChange()
   }
@@ -115,6 +150,7 @@ export class ScrollFollower {
   private setFollowing(following: boolean) {
     this.following = following
     this.pausedUntil = 0
+    this.glide = null
     clearTimeout(this.timer)
   }
 
@@ -122,10 +158,30 @@ export class ScrollFollower {
     if (this.element) this.element.scrollTop = this.element.scrollHeight
   }
 
+  // The browser's own smooth movement falls behind a fast answer: it starts
+  // again whenever the end moves.
+  private readonly glideStep = () => {
+    const { element, glide } = this
+    if (!element || !glide) return
+    const progress = Math.min(1, (Date.now() - glide.start) / GLIDE_MS)
+    if (progress < 1) {
+      const end = element.scrollHeight - element.clientHeight
+      const eased = 1 - (1 - progress) ** 3
+      element.scrollTop = glide.from + (end - glide.from) * eased
+      requestAnimationFrame(this.glideStep)
+    } else {
+      this.glide = null
+      this.moveToEnd()
+    }
+    this.remember()
+    this.onChange()
+  }
+
   private remember() {
     if (!this.element) return
     this.lastTop = this.element.scrollTop
     this.lastHeight = this.element.scrollHeight
     this.lastClientHeight = this.element.clientHeight
+    this.distance = this.lastHeight - this.lastTop - this.lastClientHeight
   }
 }

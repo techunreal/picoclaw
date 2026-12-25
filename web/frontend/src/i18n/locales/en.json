@@ -47,6 +47,7 @@
     "errorNetwork": "Network error. Please try again."
   },
   "chat": {
+    "scrollToEnd": "Scroll to the end",
     "welcome": "How can I help you today?",
     "welcomeDesc": "Ask me about weather, settings, or any other tasks. I'm here to assist you.",
     "placeholder": "Start a new message...",
