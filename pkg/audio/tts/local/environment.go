@@ -162,7 +162,7 @@ func (m *Manager) ensurePythonEnv(ctx context.Context, python PythonInfo, recipe
 			return "", fmt.Errorf("the Python environment of installed voices is incomplete: %s", env)
 		}
 		// Whatever an interrupted installation left behind.
-		if err := os.RemoveAll(env); err != nil {
+		if err := removeFolder(env); err != nil {
 			return "", err
 		}
 		cmd := exec.CommandContext(ctx, python.Executable, "-m", "venv", env)

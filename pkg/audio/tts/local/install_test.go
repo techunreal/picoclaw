@@ -4,13 +4,16 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // runFakeModule plays "python -m venv" and "python -m pip". Every call of pip is
@@ -29,6 +32,9 @@ func runFakeModule(module string, args []string) {
 		fail(err)
 		fail(os.WriteFile(python, data, 0o755))
 	case "pip":
+		if pidFile := os.Getenv(stuckPipEnv); pidFile != "" {
+			stickInPip(pidFile)
+		}
 		log := filepath.Join(filepath.Dir(filepath.Dir(os.Args[0])), "pip.log")
 		file, err := os.OpenFile(log, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 		fail(err)
@@ -39,6 +45,33 @@ func runFakeModule(module string, args []string) {
 			os.Exit(1)
 		}
 	}
+}
+
+// stickInPip leaves a half-installed package behind and does not end. Like the
+// real python.exe of a venv, this one starts the interpreter as a child.
+func stickInPip(pidFile string) {
+	if os.Getenv(childEnv) != "" {
+		time.Sleep(10 * time.Minute)
+		os.Exit(1)
+	}
+	half := filepath.Join(filepath.Dir(filepath.Dir(os.Args[0])), "half-installed")
+	if err := os.WriteFile(half, nil, 0o644); err != nil {
+		panic(err)
+	}
+	cmd := exec.Command(os.Args[0], os.Args[1:]...)
+	cmd.Env = append(os.Environ(), childEnv+"=1")
+	if err := cmd.Start(); err != nil {
+		panic(err)
+	}
+	pids := fmt.Sprintln(os.Getpid(), cmd.Process.Pid)
+	if err := os.WriteFile(pidFile+".new", []byte(pids), 0o644); err != nil {
+		panic(err)
+	}
+	if err := os.Rename(pidFile+".new", pidFile); err != nil {
+		panic(err)
+	}
+	_ = cmd.Wait()
+	os.Exit(1)
 }
 
 func testPython() PythonInfo {

@@ -38,6 +38,7 @@ const (
 	// A busy computer can delay an answer; only a longer silence is a failure.
 	defaultSilentAfter = 10 * time.Second
 	exitTimeout        = 5 * time.Second
+	removeTimeout      = 15 * time.Second
 	forceTimeout       = 2 * time.Minute
 )
 

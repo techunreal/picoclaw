@@ -1,10 +1,12 @@
 package local
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -137,4 +139,64 @@ func TestKillProcessTreeNeedsNoOtherProgram(t *testing.T) {
 	t.Setenv("PATH", t.TempDir()) // no taskkill
 	killProcessTree(pids[0])
 	waitExit(t, pids[0], pids[1])
+}
+
+func TestInstallationThatIsKilledCanBeRepeated(t *testing.T) {
+	root := newRoot(t, "other")
+	m := NewManager(root)
+	t.Cleanup(m.StopAll)
+	use(t, m, "other")()
+	env := filepath.Join(root, "venvs", environmentName("3.13"))
+
+	pidFile := filepath.Join(root, "pip-pids")
+	launcher := exec.Command(os.Args[0])
+	launcher.Env = append(os.Environ(), ownerEnv+"="+root, stuckPipEnv+"="+pidFile)
+	launcher.Stdout, launcher.Stderr = os.Stderr, os.Stderr
+	if err := launcher.Start(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "pip", func() bool { return fileExists(pidFile) })
+	var pip [2]int
+	data, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fmt.Sscan(string(data), &pip[0], &pip[1]); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { killProcessTree(pip[0]); killProcessTree(pip[1]) })
+	if !processAlive(pip[0]) || !processAlive(pip[1]) || !fileExists(filepath.Join(env, "half-installed")) {
+		t.Fatal("the installation is not in the middle of pip")
+	}
+
+	_ = launcher.Process.Kill()
+	_ = launcher.Wait()
+	waitExit(t, pip[0], pip[1])
+
+	got, err := m.ensurePythonEnv(t.Context(), testPython(), Recipe{ID: "voice"})
+	if err != nil || got != env {
+		t.Fatalf("ensurePythonEnv() = %q, %v; want %q", got, err, env)
+	}
+	if fileExists(filepath.Join(env, "half-installed")) {
+		t.Error("the new installation uses what the old one left behind")
+	}
+	if calls := pipCalls(t, env); len(calls) != 1 || !strings.Contains(calls[0], "--require-hashes") {
+		t.Errorf("pip calls = %q", calls)
+	}
+	port, err := freePort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(m.modelDir("voice"), "onnx"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	setFile(t, m, "voice", "onnx/model.onnx", true)
+	voice := &Installed{RecipeID: "voice", Dir: m.modelDir("voice"), Venv: env, Port: port, Token: "token-voice"}
+	if err := m.startInstalled(t.Context(), voice); err != nil {
+		t.Fatal(err)
+	}
+	use(t, m, "voice")()
+	if starts := len(startedPIDs(t, m, "other")); starts != 1 {
+		t.Errorf("the voice that was already installed was started %d times", starts)
+	}
 }

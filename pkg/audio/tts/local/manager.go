@@ -642,7 +642,7 @@ func (m *Manager) Uninstall(ctx context.Context, id string) error {
 		return fmt.Errorf("local TTS model %q is not installed", id)
 	}
 	return m.stopAnd(ctx, id, func() error {
-		if err := os.RemoveAll(m.modelDir(id)); err != nil {
+		if err := removeFolder(m.modelDir(id)); err != nil {
 			return err
 		}
 		return m.updateRegistry(func(registry map[string]Installed) error {
@@ -650,6 +650,19 @@ func (m *Manager) Uninstall(ctx context.Context, id string) error {
 			return nil
 		})
 	})
+}
+
+// removeFolder deletes a folder. Windows keeps the files of a program locked for
+// a moment after it ended, so that is tried again for a while.
+func removeFolder(path string) error {
+	deadline := time.Now().Add(removeTimeout)
+	for {
+		err := os.RemoveAll(path)
+		if err == nil || !isWindows() || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 // Variables only for the tests.

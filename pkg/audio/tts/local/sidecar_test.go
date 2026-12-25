@@ -25,6 +25,9 @@ const (
 	ownerEnv = "PICOCLAW_TTS_TEST_OWNER"
 	// A file for the ID of a process that the owner leaves behind.
 	bystanderEnv = "PICOCLAW_TTS_TEST_BYSTANDER"
+	// The owner installs an environment, and pip does not get further than
+	// writing its two process IDs to this file.
+	stuckPipEnv = "PICOCLAW_TTS_TEST_STUCK_PIP"
 
 	// Only an upper limit; the tests continue as soon as the event happens.
 	eventTimeout = time.Minute
@@ -454,6 +457,11 @@ func startOwner(t *testing.T, root string) *owner {
 // runOwner uses the voice once and then waits: a closed stdin is a normal exit.
 func runOwner(root string) {
 	m := NewManager(root)
+	if os.Getenv(stuckPipEnv) != "" {
+		_, err := m.ensurePythonEnv(context.Background(), testPython(), Recipe{ID: "voice"})
+		fmt.Println("the installation ended:", err)
+		os.Exit(1)
+	}
 	release, err := m.Acquire(context.Background(), "voice")
 	if err != nil {
 		fmt.Println(err)
@@ -506,4 +514,62 @@ func TestVoiceEndsWithTheLastProcessThatUsesIt(t *testing.T) {
 			waitExit(t, pids[0][0], pids[0][1])
 		})
 	}
+}
+
+func TestDeletingAVoiceThatIsInUse(t *testing.T) {
+	root := newRoot(t, "voice", "neighbor", "separate")
+	m := NewManager(root)
+	t.Cleanup(m.StopAll)
+	// One of the voices that stay shares the environment, one has its own.
+	separateEnv := filepath.Join(root, "venvs", "separate")
+	if err := os.CopyFS(separateEnv, os.DirFS(m.venvDir())); err != nil {
+		t.Fatal(err)
+	}
+	separate, _ := m.InstalledByID("separate")
+	separate.Venv = separateEnv
+	if err := os.Chmod(pythonIn(separateEnv), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.saveRegistry(separate); err != nil {
+		t.Fatal(err)
+	}
+
+	gateway := startOwner(t, root) // keeps the voice running as well
+	release := use(t, m, "voice")  // a request that is not finished
+	defer release()
+	use(t, m, "neighbor")()
+	use(t, m, "separate")()
+	deleted := startedPIDs(t, m, "voice")[0]
+	stay := map[string][2]int{}
+	for _, id := range []string{"neighbor", "separate"} {
+		stay[id] = startedPIDs(t, m, id)[0]
+	}
+
+	if err := m.Uninstall(t.Context(), "voice"); err != nil {
+		t.Fatal(err)
+	}
+	waitExit(t, deleted[0], deleted[1])
+	if fileExists(m.modelDir("voice")) {
+		t.Error("the files of the voice are still there")
+	}
+	if _, ok := m.InstalledByID("voice"); ok {
+		t.Error("the voice is still in the registry")
+	}
+	if _, err := m.Acquire(t.Context(), "voice"); err == nil {
+		t.Error("a deleted voice can be used")
+	}
+	for id, pids := range stay {
+		installed, ok := m.InstalledByID(id)
+		if !ok || installed.PID != pids[0] || !processAlive(pids[0]) || !processAlive(pids[1]) {
+			t.Errorf("%s does not run any more: %+v, %v", id, installed, ok)
+		}
+		if !fileExists(pythonIn(installed.Venv)) || !fileExists(filepath.Join(installed.Dir, "onnx", "model.onnx")) {
+			t.Errorf("files of %s are missing", id)
+		}
+		use(t, m, id)()
+		if starts := len(startedPIDs(t, m, id)); starts != 1 {
+			t.Errorf("%s was started %d times", id, starts)
+		}
+	}
+	gateway.quit(t)
 }
