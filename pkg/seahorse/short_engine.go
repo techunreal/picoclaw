@@ -56,12 +56,8 @@ const numSessionShards = 256
 type Engine struct {
 	store             *Store
 	compaction        *CompactionEngine
-	compactionMu      sync.Mutex
 	assembler         *Assembler
-	assemblerMu       sync.Mutex
 	retrieval         *RetrievalEngine
-	config            Config
-	complete          CompleteFn
 	ignorePatterns    []*regexp.Regexp
 	statelessPatterns []*regexp.Regexp
 	sessionShards     [numSessionShards]struct {
@@ -118,25 +114,32 @@ func NewEngine(config Config, completeFn CompleteFn) (*Engine, error) {
 	// often did not run.
 	tidyWAL(db, "open")
 
-	store := &Store{db: db}
+	return newEngine(&Store{db: db}, config, completeFn), nil
+}
 
+// newEngine creates all parts at once. Chats use them at the same time, so nothing may be
+// set later.
+func newEngine(store *Store, config Config, completeFn CompleteFn) *Engine {
 	// Prepend hardcoded ignore patterns (spec lines 1326-1328)
 	ignorePatterns := make([]string, 0, 1+len(config.IgnoreSessionPatterns))
 	ignorePatterns = append(ignorePatterns, "heartbeat")
 	ignorePatterns = append(ignorePatterns, config.IgnoreSessionPatterns...)
 
-	retrieval := &RetrievalEngine{store: store, config: config}
-
+	shutdownCtx, shutdownCancel := context.WithCancel(context.Background())
 	return &Engine{
-		store:             store,
-		compaction:        nil,
-		assembler:         nil,
-		retrieval:         retrieval,
-		config:            config,
-		complete:          completeFn,
+		store: store,
+		compaction: &CompactionEngine{
+			store:          store,
+			config:         config,
+			complete:       completeFn,
+			shutdownCtx:    shutdownCtx,
+			shutdownCancel: shutdownCancel,
+		},
+		assembler:         &Assembler{store: store, config: config},
+		retrieval:         &RetrievalEngine{store: store, config: config},
 		ignorePatterns:    compileSessionPatterns(ignorePatterns),
 		statelessPatterns: compileSessionPatterns(config.StatelessSessionPatterns),
-	}, nil
+	}
 }
 
 // compileSessionPattern converts a glob pattern to a compiled regex.
@@ -290,9 +293,7 @@ func (e *Engine) Ingest(ctx context.Context, sessionKey string, messages []Messa
 // Close releases resources.
 func (e *Engine) Close() error {
 	// Signal compaction goroutines to stop
-	if e.compaction != nil {
-		e.compaction.Close()
-	}
+	e.compaction.Close()
 	if e.store != nil && e.store.db != nil {
 		tidyWAL(e.store.db, "close")
 		return e.store.db.Close()
@@ -316,7 +317,6 @@ func (e *Engine) Assemble(ctx context.Context, sessionKey string, input Assemble
 		return nil, fmt.Errorf("get conversation: %w", err)
 	}
 
-	e.initAssemblerOnce()
 	return e.assembler.Assemble(ctx, conv.ConversationID, input)
 }
 
@@ -331,7 +331,6 @@ func (e *Engine) Compact(ctx context.Context, sessionKey string, input CompactIn
 		return nil, fmt.Errorf("get conversation: %w", err)
 	}
 
-	e.initCompactionOnce()
 	return e.compaction.Compact(ctx, conv.ConversationID, input)
 }
 
@@ -347,37 +346,7 @@ func (e *Engine) CompactUntilUnder(ctx context.Context, sessionKey string, budge
 		return nil, fmt.Errorf("get conversation: %w", err)
 	}
 
-	e.initCompactionOnce()
 	return e.compaction.CompactUntilUnder(ctx, conv.ConversationID, budget)
-}
-
-// initCompactionOnce lazily initializes the compaction engine.
-func (e *Engine) initCompactionOnce() {
-	if e.compaction == nil {
-		e.compactionMu.Lock()
-		defer e.compactionMu.Unlock()
-		if e.compaction == nil {
-			shutdownCtx, shutdownCancel := context.WithCancel(context.Background())
-			e.compaction = &CompactionEngine{
-				store:          e.store,
-				config:         e.config,
-				complete:       e.complete,
-				shutdownCtx:    shutdownCtx,
-				shutdownCancel: shutdownCancel,
-			}
-		}
-	}
-}
-
-// initAssemblerOnce lazily initializes the assembler.
-func (e *Engine) initAssemblerOnce() {
-	if e.assembler == nil {
-		e.assemblerMu.Lock()
-		defer e.assemblerMu.Unlock()
-		if e.assembler == nil {
-			e.assembler = &Assembler{store: e.store, config: e.config}
-		}
-	}
 }
 
 // IngestMessages is an alias for Ingest.

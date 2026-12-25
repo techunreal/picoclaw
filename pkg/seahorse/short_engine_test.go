@@ -18,11 +18,7 @@ func newTestEngine(t *testing.T) *Engine {
 	if err := runSchema(db); err != nil {
 		t.Fatalf("migration: %v", err)
 	}
-	store := &Store{db: db}
-	return &Engine{
-		store:  store,
-		config: Config{},
-	}
+	return newEngine(&Store{db: db}, Config{}, nil)
 }
 
 func prepareBootstrapRepairConversation(
@@ -1869,14 +1865,11 @@ func TestBootstrapAnchorWithDuplicateContent_Simple(t *testing.T) {
 	}
 }
 
-// --- Assembler lazy init race detection ---
+// --- First use by several chats at once ---
 
 func TestAssemblerLazyInitRace(t *testing.T) {
-	// This test verifies that Assemble() lazy initialization of e.assembler
-	// is thread-safe. The original code has a data race:
-	//   if e.assembler == nil {
-	//       e.assembler = &Assembler{...}
-	//   }
+	// Several chats can assemble their first context at the same moment. The assembler
+	// was once created by the first of them, which was a data race.
 
 	// Run multiple iterations to increase chance of catching race
 	for i := 0; i < 30; i++ {
@@ -1908,6 +1901,35 @@ func TestAssemblerLazyInitRace(t *testing.T) {
 		}
 
 		// Start all goroutines simultaneously
+		close(start)
+		wg.Wait()
+	}
+}
+
+// The compaction engine is shared in the same way.
+func TestCompactionFirstUseRace(t *testing.T) {
+	for i := 0; i < 30; i++ {
+		e := newTestEngine(t)
+		ctx := context.Background()
+		sessionKey := fmt.Sprintf("race-test-%d", i)
+		if _, err := e.Ingest(ctx, sessionKey, []Message{{Role: "user", Content: "hello", TokenCount: 5}}); err != nil {
+			t.Fatalf("Ingest: %v", err)
+		}
+		budget := 1000
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for j := 0; j < 20; j++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				if j%2 == 0 {
+					e.Compact(ctx, sessionKey, CompactInput{Budget: &budget})
+				} else {
+					e.CompactUntilUnder(ctx, sessionKey, budget)
+				}
+			}()
+		}
 		close(start)
 		wg.Wait()
 	}
@@ -1956,9 +1978,6 @@ func TestSelectShallowestCondensationWithNonConsecutiveDepths(t *testing.T) {
 			t.Fatalf("AppendContextSummary: %v", appendErr)
 		}
 	}
-
-	// Initialize compaction engine (lazy init)
-	e.initCompactionOnce()
 
 	// Call selectShallowestCondensationCandidate
 	candidates, err := e.compaction.selectShallowestCondensationCandidate(ctx, conv.ConversationID, false)
