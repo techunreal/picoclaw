@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sipeed/picoclaw/web/backend/browsersession"
 	"github.com/sipeed/picoclaw/web/backend/middleware"
@@ -279,5 +281,58 @@ func TestSigningOutBeforeTheOldCookieWasExchanged(t *testing.T) {
 	list := tablet.list()
 	if len(list.Sessions) != 1 || list.OlderSignInsUntil == nil {
 		t.Errorf("list = %+v", list)
+	}
+}
+
+// slowPasswordStore stops between the check of a password and its answer.
+type slowPasswordStore struct {
+	fakePasswordStore
+	checked chan struct{}
+	answer  chan struct{}
+}
+
+func (s *slowPasswordStore) VerifyPassword(ctx context.Context, plain string) (bool, error) {
+	ok, err := s.fakePasswordStore.VerifyPassword(ctx, plain)
+	s.checked <- struct{}{}
+	<-s.answer
+	return ok, err
+}
+
+func TestASignInWithTheOldPasswordDoesNotOutliveTheChange(t *testing.T) {
+	server := newAuthServer(t)
+	here := server.here().signIn()
+	store := &slowPasswordStore{
+		fakePasswordStore: fakePasswordStore{initialized: true, password: testDashboardPassword},
+		checked:           make(chan struct{}), answer: make(chan struct{}),
+	}
+	mux := http.NewServeMux()
+	RegisterLauncherAuthRoutes(mux, LauncherAuthRouteOpts{SignIns: server.signIns, PasswordStore: store})
+	server.handler = middleware.LauncherDashboardAuth(middleware.LauncherDashboardAuthConfig{SignIns: server.signIns}, mux)
+
+	stranger := server.phone("192.168.1.66")
+	signedIn := make(chan int, 1)
+	go func() {
+		signedIn <- stranger.send(http.MethodPost, "/api/auth/login", `{"password":"`+testDashboardPassword+`"}`).Code
+	}()
+	<-store.checked
+	changed := make(chan int, 1)
+	go func() {
+		changed <- here.send(http.MethodPost, "/api/auth/setup", `{"password":"new-password","confirm":"new-password"}`).Code
+	}()
+	// The change either finishes now, which is the bug, or waits for the sign-in.
+	select {
+	case code := <-changed:
+		changed <- code
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(store.answer)
+	if first, second := <-signedIn, <-changed; first != http.StatusOK || second != http.StatusOK {
+		t.Fatalf("sign-in %d, change %d", first, second)
+	}
+	if stranger.signedIn() {
+		t.Error("the old password still signs in")
+	}
+	if !here.signedIn() {
+		t.Error("the browser that changed the password was signed out")
 	}
 }

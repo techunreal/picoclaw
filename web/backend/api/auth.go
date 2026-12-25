@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/sipeed/picoclaw/web/backend/browsersession"
 	"github.com/sipeed/picoclaw/web/backend/middleware"
@@ -67,6 +68,9 @@ type launcherAuthHandlers struct {
 	store      PasswordStore
 	storeErr   error // set when the store failed to open; drives recovery messages
 	loginLimit *loginRateLimiter
+	// passwordUse keeps a sign-in that has checked the old password from finishing after
+	// the change has signed out everybody else.
+	passwordUse sync.RWMutex
 }
 
 // isStoreInitialized safely queries the store.
@@ -126,6 +130,8 @@ func (h *launcherAuthHandlers) handleLogin(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	h.passwordUse.RLock()
+	defer h.passwordUse.RUnlock()
 	ok, err := h.store.VerifyPassword(r.Context(), in)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -270,6 +276,8 @@ func (h *launcherAuthHandlers) handleSetup(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	h.passwordUse.Lock()
+	defer h.passwordUse.Unlock()
 	if err := h.store.SetPassword(r.Context(), pw); err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		writeErrorf(w, "failed to save password: %v", err)
