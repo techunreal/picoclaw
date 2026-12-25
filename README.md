@@ -158,7 +158,7 @@ tools.
 - **Local TTS models on demand:** Tools → Text to Speech can install the
   Turkish `clarvia-tts-tiny` model from its Hugging Face URL/id. Model files,
   the Python venv and the local sidecar live under `~/.picoclaw/tts`; the ZIP
-  stays small. Python 3.10+ is detected and the user is asked before anything is
+  stays small. 64-bit Python 3.11–3.14 is detected and the user is asked before anything is
   created or downloaded.
 - **Voice selection:** the model's 10 voices are listed in TTS settings and
   saved per model. Read-aloud and `send_tts` use the selected voice.

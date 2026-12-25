@@ -15,7 +15,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -273,6 +272,7 @@ func (m *Manager) detectDependency(name string) Dependency {
 	return result
 }
 
+// venvDir is the environment that all voices of the versions before 0.1.68 share.
 func (m *Manager) venvDir() string    { return filepath.Join(m.root, "venv") }
 func (m *Manager) serverPath() string { return filepath.Join(m.root, "server.py") }
 func (m *Manager) logsDir() string    { return filepath.Join(m.root, "logs") }
@@ -323,59 +323,6 @@ func (m *Manager) DetectPython() PythonInfo {
 	m.pythonInfo = detectPython()
 	m.pythonAt = time.Now()
 	return m.pythonInfo
-}
-
-func detectPython() PythonInfo {
-	candidates := [][]string{
-		{"py", "-3"},
-		{"python3"},
-		{"python"},
-	}
-	var lastMessage string
-	for _, candidate := range candidates {
-		exe, err := exec.LookPath(candidate[0])
-		if err != nil {
-			continue
-		}
-		args := append([]string{}, candidate[1:]...)
-		args = append(args, "-c",
-			"import sys; print(sys.executable); print('%d.%d' % sys.version_info[:2])")
-		out, err := hiddenCommand(exe, args...).Output()
-		if err != nil {
-			lastMessage = err.Error()
-			continue
-		}
-		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-		if len(lines) < 2 {
-			continue
-		}
-		pythonExe := strings.TrimSpace(lines[0])
-		version := strings.TrimSpace(lines[1])
-		parts := strings.Split(version, ".")
-		if len(parts) < 2 {
-			continue
-		}
-		major, _ := strconv.Atoi(parts[0])
-		minor, _ := strconv.Atoi(parts[1])
-		if major < 3 || (major == 3 && minor < 10) {
-			lastMessage = fmt.Sprintf("Python %s is too old", version)
-			continue
-		}
-		pip := hiddenCommand(pythonExe, "-m", "pip", "--version").Run() == nil
-		venv := hiddenCommand(pythonExe, "-c", "import venv, ensurepip").Run() == nil
-		return PythonInfo{
-			Available:  pip && venv,
-			Executable: pythonExe,
-			Version:    version,
-			Pip:        pip,
-			Venv:       venv,
-			Message:    pythonAvailabilityMessage(pip, venv),
-		}
-	}
-	if lastMessage == "" {
-		lastMessage = "Python 3.10+ was not found."
-	}
-	return PythonInfo{Message: lastMessage}
 }
 
 func hiddenCommand(name string, args ...string) *exec.Cmd {
@@ -458,7 +405,7 @@ func (m *Manager) setStatus(phase, message string, progress int) {
 func (m *Manager) install(ctx context.Context, recipe Recipe, licenseAt time.Time, allowToolInstall bool) (*Installed, error) {
 	python := m.DetectPython()
 	if !python.Available {
-		return nil, fmt.Errorf("Python 3.10+ with pip and venv is required: %s", python.Message)
+		return nil, errors.New(python.Message)
 	}
 	if containsString(recipe.Requires, "espeak-ng") {
 		m.setStatus("dependency", "Preparing eSpeak NG", 3)
@@ -476,10 +423,10 @@ func (m *Manager) install(ctx context.Context, recipe Recipe, licenseAt time.Tim
 	modelPath := filepath.Join(m.modelDir(recipe.ID), filepath.FromSlash(recipe.ModelFile))
 	configPath := filepath.Join(m.modelDir(recipe.ID), filepath.FromSlash(recipe.ConfigFile))
 	m.setStatus("download", "Downloading model files", 5)
-	if err := downloadFileChecked(ctx, hfFileURL(recipe.HFRepo, recipe.ModelFile), modelPath, recipe.Checksums[recipe.ModelFile]); err != nil {
+	if err := downloadFileChecked(ctx, hfFileURL(recipe.HFRepo, recipe.Revision, recipe.ModelFile), modelPath, recipe.Checksums[recipe.ModelFile]); err != nil {
 		return nil, err
 	}
-	if err := downloadFileChecked(ctx, hfFileURL(recipe.HFRepo, recipe.ConfigFile), configPath, recipe.Checksums[recipe.ConfigFile]); err != nil {
+	if err := downloadFileChecked(ctx, hfFileURL(recipe.HFRepo, recipe.Revision, recipe.ConfigFile), configPath, recipe.Checksums[recipe.ConfigFile]); err != nil {
 		return nil, err
 	}
 	if err := m.downloadExtras(ctx, recipe); err != nil {
@@ -487,7 +434,8 @@ func (m *Manager) install(ctx context.Context, recipe Recipe, licenseAt time.Tim
 	}
 
 	m.setStatus("python", "Preparing Python environment", 35)
-	if err := m.ensurePythonEnv(ctx, python, recipe); err != nil {
+	env, err := m.ensurePythonEnv(ctx, python, recipe)
+	if err != nil {
 		return nil, err
 	}
 	m.setStatus("server", "Writing local TTS server", 75)
@@ -514,7 +462,7 @@ func (m *Manager) install(ctx context.Context, recipe Recipe, licenseAt time.Tim
 		Language:     recipe.Language,
 		Adapter:      recipe.Adapter,
 		Dir:          m.modelDir(recipe.ID),
-		Venv:         m.venvDir(),
+		Venv:         env,
 		Port:         port,
 		Token:        token,
 		Voices:       append([]VoiceOption(nil), recipe.Voices...),
@@ -576,86 +524,12 @@ func localModelFile(dir string) string {
 	return strings.TrimSpace(profile.ModelFile)
 }
 
-func (m *Manager) ensurePythonEnv(ctx context.Context, python PythonInfo, recipe Recipe) error {
-	group, err := m.group("_install") // not a valid voice ID
-	if err != nil {
-		return err
-	}
-	defer m.leave("_install")
-	venvPython := m.venvPython()
-	if _, err := os.Stat(venvPython); err != nil {
-		cmd := exec.CommandContext(ctx, python.Executable, "-m", "venv", m.venvDir())
-		if out, err := runInGroup(group, cmd); err != nil {
-			return fmt.Errorf("could not create Python venv: %w: %s", err, tail(string(out)))
-		}
-	}
-	pip := func(args ...string) error {
-		cmd := exec.CommandContext(ctx, venvPython, append([]string{"-m", "pip"}, args...)...)
-		out, err := runInGroup(group, cmd)
-		if err != nil {
-			return fmt.Errorf("pip %s failed: %w: %s", strings.Join(args, " "), err, tail(string(out)))
-		}
-		return nil
-	}
-	m.setStatus("python", "Installing Python packages", 45)
-	if err := pip("install", "--disable-pip-version-check", "onnxruntime", "numpy"); err != nil {
-		return err
-	}
-	if strings.TrimSpace(recipe.PhonemizerSource) == "" {
-		return nil
-	}
-	m.setStatus("python", "Installing phonemizer", 60)
-	phonemizerDir, phonemizerRoot, err := m.downloadPhonemizerPackage(ctx, recipe.PhonemizerSource)
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(phonemizerRoot)
-	return pip("install", "--disable-pip-version-check", phonemizerDir)
-}
-
 func (m *Manager) downloadExtras(ctx context.Context, recipe Recipe) error {
 	if len(recipe.ExtraPrefixes) == 0 {
 		return nil
 	}
-	return downloadRepoFiltered(ctx, recipe.HFRepo, m.modelDir(recipe.ID), recipe.ExtraPrefixes)
-}
-
-func (m *Manager) downloadPhonemizerPackage(ctx context.Context, source string) (string, string, error) {
-	kind, ref, ok := strings.Cut(strings.TrimSpace(source), ":")
-	if !ok || strings.TrimSpace(ref) == "" {
-		return "", "", fmt.Errorf("invalid phonemizer source %q", source)
-	}
-	tmpDir, err := os.MkdirTemp(m.root, "phonemizer-*")
-	if err != nil {
-		return "", "", err
-	}
-	extractDir := filepath.Join(tmpDir, "src")
-	switch kind {
-	case "hf":
-		if err := downloadRepo(ctx, ref, extractDir); err != nil {
-			os.RemoveAll(tmpDir)
-			return "", "", err
-		}
-	case "github":
-		zipPath := filepath.Join(tmpDir, "package.zip")
-		url := "https://github.com/" + ref + "/archive/refs/heads/main.zip"
-		if err := downloadFile(ctx, url, zipPath); err != nil {
-			os.RemoveAll(tmpDir)
-			return "", "", err
-		}
-		if err := unzip(zipPath, extractDir); err != nil {
-			os.RemoveAll(tmpDir)
-			return "", "", err
-		}
-	default:
-		os.RemoveAll(tmpDir)
-		return "", "", fmt.Errorf("unsupported phonemizer source %q", source)
-	}
-	if dir, ok := findPackageDir(extractDir); ok {
-		return dir, tmpDir, nil
-	}
-	os.RemoveAll(tmpDir)
-	return "", "", errors.New("phonemizer package layout was not recognized")
+	return downloadRepoFiltered(ctx, recipe.HFRepo, recipe.Revision, m.modelDir(recipe.ID),
+		recipe.ExtraPrefixes, recipe.Checksums, !recipe.ThirdParty)
 }
 
 func findPackageDir(root string) (string, bool) {
@@ -690,8 +564,8 @@ type hfTreeEntry struct {
 	Size int64  `json:"size"`
 }
 
-func listHFRepo(ctx context.Context, repo string) ([]hfTreeEntry, error) {
-	apiURL := "https://huggingface.co/api/models/" + repo + "/tree/main?recursive=true"
+func listHFRepo(ctx context.Context, repo, revision string) ([]hfTreeEntry, error) {
+	apiURL := huggingFaceURL + "/api/models/" + repo + "/tree/" + orMain(revision) + "?recursive=true"
 	req, err := http.NewRequestWithContext(ctx, "GET", apiURL, nil)
 	if err != nil {
 		return nil, err
@@ -714,12 +588,18 @@ func listHFRepo(ctx context.Context, repo string) ([]hfTreeEntry, error) {
 
 // downloadRepo copies a small Hugging Face repository through the tree API.
 // It is used for Python packages that do not publish a downloadable archive.
-func downloadRepo(ctx context.Context, repo, dst string) error {
-	return downloadRepoFiltered(ctx, repo, dst, nil)
+func downloadRepo(ctx context.Context, repo, revision, dst string) error {
+	return downloadRepoFiltered(ctx, repo, revision, dst, nil, nil, false)
 }
 
-func downloadRepoFiltered(ctx context.Context, repo, dst string, prefixes []string) error {
-	entries, err := listHFRepo(ctx, repo)
+func downloadRepoFiltered(
+	ctx context.Context,
+	repo, revision, dst string,
+	prefixes []string,
+	checksums map[string]string,
+	needChecksums bool,
+) error {
+	entries, err := listHFRepo(ctx, repo, revision)
 	if err != nil {
 		return err
 	}
@@ -744,18 +624,15 @@ func downloadRepoFiltered(ctx context.Context, repo, dst string, prefixes []stri
 			continue
 		}
 		target := filepath.Join(dst, rel)
-		if err := downloadFile(ctx, hfFileURL(repo, entry.Path), target); err != nil {
+		checksum := checksums[entry.Path]
+		if checksum == "" && needChecksums {
+			return fmt.Errorf("no checksum for %s", entry.Path)
+		}
+		if err := downloadFileChecked(ctx, hfFileURL(repo, revision, entry.Path), target, checksum); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-func (m *Manager) venvPython() string {
-	if isWindows() {
-		return filepath.Join(m.venvDir(), "Scripts", "python.exe")
-	}
-	return filepath.Join(m.venvDir(), "bin", "python")
 }
 
 // Uninstall stops the voice, also when another PicoClaw process uses it, and
@@ -775,8 +652,23 @@ func (m *Manager) Uninstall(ctx context.Context, id string) error {
 	})
 }
 
-func hfFileURL(repo, file string) string {
-	return "https://huggingface.co/" + repo + "/resolve/main/" + file + "?download=true"
+// Variables only for the tests.
+var (
+	huggingFaceURL = "https://huggingface.co"
+	githubURL      = "https://github.com"
+)
+
+func hfFileURL(repo, revision, file string) string {
+	return huggingFaceURL + "/" + repo + "/resolve/" + orMain(revision) + "/" + file + "?download=true"
+}
+
+// orMain is for models of the user, which may leave out the revision. Their files
+// still need checksums.
+func orMain(revision string) string {
+	if revision == "" {
+		return "main"
+	}
+	return revision
 }
 
 func downloadFile(ctx context.Context, url, dst string) error {

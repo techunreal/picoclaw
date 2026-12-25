@@ -232,7 +232,7 @@ func (m *Manager) start(installed *Installed, group *processGroup) error {
 	if _, err := os.Stat(filepath.Join(installed.Dir, filepath.FromSlash(modelRel))); err != nil {
 		return fmt.Errorf("model file is missing: %w", err)
 	}
-	venvPython := m.venvPython()
+	venvPython := m.pythonFor(*installed)
 	if _, err := os.Stat(venvPython); err != nil {
 		return fmt.Errorf("Python environment is missing: %w", err)
 	}

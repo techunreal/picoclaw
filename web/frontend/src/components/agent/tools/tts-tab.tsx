@@ -1000,7 +1000,7 @@ export function TTSTab() {
                     <p className="font-medium">
                       {t(
                         "pages.agent.tools.tts.python_required",
-                        "Python 3.10+ is required",
+                        "64-bit Python 3.11–3.14 is required",
                       )}
                     </p>
                     <p className="text-muted-foreground mt-1">
@@ -1041,7 +1041,7 @@ export function TTSTab() {
                         toast.error(
                           t(
                             "pages.agent.tools.tts.python_required",
-                            "Python 3.10+ is required",
+                            "64-bit Python 3.11–3.14 is required",
                           ),
                         )
                         return
@@ -1333,7 +1333,7 @@ export function TTSTab() {
                                 toast.error(
                                   t(
                                     "pages.agent.tools.tts.python_required",
-                                    "Python 3.10+ is required",
+                                    "64-bit Python 3.11–3.14 is required",
                                   ),
                                 )
                                 return

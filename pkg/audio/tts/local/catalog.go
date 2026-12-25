@@ -32,27 +32,31 @@ type FrontendSpec struct {
 
 // Recipe describes a supported local TTS model and how to install it.
 type Recipe struct {
-	ID               string            `json:"id"`
-	Name             string            `json:"name"`
-	Language         string            `json:"language"`
-	License          string            `json:"license"`
-	LicenseURL       string            `json:"license_url,omitempty"`
-	SourceURL        string            `json:"source_url,omitempty"`
-	HFRepo           string            `json:"hf_repo"`
-	ModelFile        string            `json:"model_file"`
-	ConfigFile       string            `json:"config_file"`
-	Adapter          string            `json:"adapter"`
-	ExtraPrefixes    []string          `json:"extra_prefixes,omitempty"`
-	PhonemizerSource string            `json:"phonemizer_source"`
-	SizeBytes        int64             `json:"size_bytes"`
-	SampleRate       int               `json:"sample_rate"`
-	MaxTokens        int               `json:"max_tokens,omitempty"`
-	Voices           []VoiceOption     `json:"voices"`
-	DefaultVoice     string            `json:"default_voice"`
-	ThirdParty       bool              `json:"third_party,omitempty"`
-	Checksums        map[string]string `json:"checksums,omitempty"`
-	Requires         []string          `json:"requires,omitempty"`
-	Frontend         *FrontendSpec     `json:"frontend,omitempty"`
+	ID               string   `json:"id"`
+	Name             string   `json:"name"`
+	Language         string   `json:"language"`
+	License          string   `json:"license"`
+	LicenseURL       string   `json:"license_url,omitempty"`
+	SourceURL        string   `json:"source_url,omitempty"`
+	HFRepo           string   `json:"hf_repo"`
+	ModelFile        string   `json:"model_file"`
+	ConfigFile       string   `json:"config_file"`
+	Adapter          string   `json:"adapter"`
+	ExtraPrefixes    []string `json:"extra_prefixes,omitempty"`
+	Revision         string   `json:"revision,omitempty"`
+	PhonemizerSource string   `json:"phonemizer_source"`
+	// Both are needed with a phonemizer. The hash is that of folderSHA256.
+	PhonemizerRevision string            `json:"phonemizer_revision,omitempty"`
+	PhonemizerSHA256   string            `json:"phonemizer_sha256,omitempty"`
+	SizeBytes          int64             `json:"size_bytes"`
+	SampleRate         int               `json:"sample_rate"`
+	MaxTokens          int               `json:"max_tokens,omitempty"`
+	Voices             []VoiceOption     `json:"voices"`
+	DefaultVoice       string            `json:"default_voice"`
+	ThirdParty         bool              `json:"third_party,omitempty"`
+	Checksums          map[string]string `json:"checksums,omitempty"`
+	Requires           []string          `json:"requires,omitempty"`
+	Frontend           *FrontendSpec     `json:"frontend,omitempty"`
 }
 
 // Manifest is the versioned list of local TTS recipes. Built-in models and
@@ -76,10 +80,11 @@ var (
 	builtinList []Recipe
 	builtinErr  error
 
-	idPattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,63}$`)
-	langPattern  = regexp.MustCompile(`^[a-z]{2,3}$`)
-	repoPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$`)
-	hex64Pattern = regexp.MustCompile(`^[a-fA-F0-9]{64}$`)
+	commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	idPattern     = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,63}$`)
+	langPattern   = regexp.MustCompile(`^[a-z]{2,3}$`)
+	repoPattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$`)
+	hex64Pattern  = regexp.MustCompile(`^[a-fA-F0-9]{64}$`)
 )
 
 func allowedAdapter(adapter string) bool {
@@ -206,6 +211,9 @@ func validateRecipe(recipe *Recipe) error {
 	if !repoPattern.MatchString(recipe.HFRepo) {
 		return fmt.Errorf("hf_repo must look like owner/name")
 	}
+	if recipe.Revision != "" && !commitPattern.MatchString(recipe.Revision) {
+		return fmt.Errorf("revision must be the full ID of a commit")
+	}
 	if err := validateRelativePath(recipe.ModelFile); err != nil {
 		return fmt.Errorf("model_file: %w", err)
 	}
@@ -297,6 +305,9 @@ func validateRecipe(recipe *Recipe) error {
 		if !strings.HasPrefix(recipe.PhonemizerSource, "hf:") &&
 			!strings.HasPrefix(recipe.PhonemizerSource, "github:") {
 			return fmt.Errorf("phonemizer_source must start with hf: or github:")
+		}
+		if !commitPattern.MatchString(recipe.PhonemizerRevision) || !hex64Pattern.MatchString(recipe.PhonemizerSHA256) {
+			return fmt.Errorf("phonemizer_source needs phonemizer_revision and phonemizer_sha256")
 		}
 	}
 	return nil

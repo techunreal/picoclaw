@@ -34,6 +34,8 @@ func TestMain(m *testing.M) {
 	switch {
 	case len(os.Args) > 1 && filepath.Base(os.Args[1]) == "server.py":
 		runFakePython()
+	case len(os.Args) > 2 && os.Args[1] == "-m":
+		runFakeModule(os.Args[2], os.Args[3:])
 	case os.Getenv(ownerEnv) != "":
 		runOwner(os.Getenv(ownerEnv))
 	default:
@@ -90,7 +92,7 @@ func newRoot(t *testing.T, ids ...string) string {
 	t.Helper()
 	root := filepath.Join(t.TempDir(), "tts")
 	m := NewManager(root)
-	python := m.venvPython()
+	python := pythonIn(m.venvDir())
 	for _, dir := range []string{filepath.Dir(python), m.logsDir()} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)

@@ -1451,7 +1451,7 @@
           "local_models_title": "Local models (on demand)",
           "local_models_hint": "Models are downloaded to ~/.picoclaw/tts only when you install them; the ZIP stays small. A small Python sidecar runs them on 127.0.0.1.",
           "local_load_error": "Could not load local model information.",
-          "python_required": "Python 3.10+ is required",
+          "python_required": "64-bit Python 3.11–3.14 is required",
           "python_missing": "Install Python with pip and venv support, then refresh this page.",
           "local_url_placeholder": "Hugging Face URL or model id (e.g. wite-tech/clarvia-tts-tiny)",
           "local_review": "Review install",

@@ -8,10 +8,17 @@
       "license": "Apache-2.0",
       "source_url": "https://huggingface.co/wite-tech/clarvia-tts-tiny",
       "hf_repo": "wite-tech/clarvia-tts-tiny",
+      "revision": "1854ff474cf92199c1bf85c90a1402caca95b13f",
       "model_file": "onnx/model.onnx",
       "config_file": "config.json",
       "adapter": "clarvia",
       "phonemizer_source": "hf:wite-tech/clarvia-phonemizer",
+      "phonemizer_revision": "f6a6bd513e16b0eee03465d8634e96094da4f353",
+      "phonemizer_sha256": "49aa141e03de78d46ea9be6730e249ca9739c43fe22e4ee381b9adfaf9e1f5c3",
+      "checksums": {
+        "onnx/model.onnx": "2b832f9fa46ed9782b2fe32b8c83c5389315ed3cd8c285242dcc61a7c39dd49c",
+        "config.json": "e84e28b96a5b7907dcf6601f28d45b41c21c9e58ac0ad3f36a29c17a82d3bf2e"
+      },
       "size_bytes": 23068672,
       "sample_rate": 24000,
       "voices": [
@@ -65,6 +72,7 @@
       "license": "Apache-2.0",
       "source_url": "https://huggingface.co/n4ze3m/tiny-voca",
       "hf_repo": "n4ze3m/tiny-voca",
+      "revision": "5fe06641d0afecb3c04bc9faca2cf64d9b2b1600",
       "model_file": "onnx/model.onnx",
       "config_file": "config.json",
       "adapter": "tiny-voca",
@@ -72,6 +80,21 @@
         "phonemizer/"
       ],
       "phonemizer_source": "github:n4ze3m/dizione",
+      "phonemizer_revision": "8cd889e4de7be6bd1dd2e6891344a0729fa14dd4",
+      "phonemizer_sha256": "207deb57969e8d4a998fc7714291aac98eed42883420afe4dffd1f84240cfe08",
+      "checksums": {
+        "onnx/model.onnx": "fe6d918791a15b82e37465981d7f27a070e46b46635e5a3482fc8dff87a1ae46",
+        "config.json": "27bcbf322fc428581f0e959be1c141dd7751c61f4fed5eded326e779b215f69c",
+        "phonemizer/LICENSE.cmudict": "bd4ce8e44170a5f9f481310ca85c51de3c4f851a65e679b40e603b143bd3542a",
+        "phonemizer/LICENSE.homograph-data": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "phonemizer/align.json": "864763dbd558a864950266b2c30627f1cad203e75062ee842ee63c653e823b75",
+        "phonemizer/g2p.json": "c518fd839ea0109c0b2b4f778c17506bf0d7653557b8b8c97a4c8dd9883d4432",
+        "phonemizer/g2p.npz": "eb3fd519ff00e72d850928d2fccb968adc36134bca2f3bda09de7e794c2ed01b",
+        "phonemizer/homographs.json": "9c3a96fcdf79fa27d1b3686dc6a507c37e4f754966928608ee9ddb617ba39192",
+        "phonemizer/lexicon.json": "4d67c1f94b86405a5b8766fb13b8cd92a1371204767dd709582a337e8e0ab334",
+        "phonemizer/lexicon.tsv": "3fc930345c6b3cabc533981c4b212fa309eec83913fcdbd42919338270d64b06",
+        "phonemizer/sources.json": "f4c54924d30a5bc0bc1e3d7b058adb924484b3fab8541bc8d8bcecfb028fdbad"
+      },
       "size_bytes": 29360128,
       "sample_rate": 24000,
       "voices": [
@@ -94,6 +117,7 @@
       "license_url": "https://huggingface.co/marcosmaceo/tiny-voca-es",
       "source_url": "https://huggingface.co/marcosmaceo/tiny-voca-es",
       "hf_repo": "marcosmaceo/tiny-voca-es",
+      "revision": "9898eaef9b245d7a5240156eed919ee1bd2a9b84",
       "model_file": "tiny-voca-es.onnx",
       "config_file": "tiny-voca-es.json",
       "adapter": "espeak",
@@ -381,6 +405,7 @@
       "license_url": "https://huggingface.co/DanielSuncost/tiny-voca-fr",
       "source_url": "https://huggingface.co/DanielSuncost/tiny-voca-fr",
       "hf_repo": "DanielSuncost/tiny-voca-fr",
+      "revision": "d64bedcddfbe06f6d7f74f127fef29499a58e0c0",
       "model_file": "onnx/model.onnx",
       "config_file": "onnx/model.json",
       "adapter": "espeak",

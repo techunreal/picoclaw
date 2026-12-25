@@ -60,7 +60,7 @@ func TestVoiceOfAnOldVersionIsReplaced(t *testing.T) {
 	t.Cleanup(m.StopAll)
 	installed, _ := m.InstalledByID("voice")
 	// The old versions did not put it into a job.
-	cmd := exec.Command(m.venvPython(), m.serverPath(),
+	cmd := exec.Command(pythonIn(m.venvDir()), m.serverPath(),
 		"--model-dir", installed.Dir, "--port", strconv.Itoa(installed.Port), "--token", installed.Token)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -85,7 +85,7 @@ func TestVoiceOfAnOldVersionIsReplaced(t *testing.T) {
 func TestUnusedVoiceOfAnOldVersionIsStopped(t *testing.T) {
 	m := NewManager(newRoot(t, "voice"))
 	installed, _ := m.InstalledByID("voice")
-	cmd := exec.Command(m.venvPython(), m.serverPath(),
+	cmd := exec.Command(pythonIn(m.venvDir()), m.serverPath(),
 		"--model-dir", installed.Dir, "--port", strconv.Itoa(installed.Port), "--token", installed.Token)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
