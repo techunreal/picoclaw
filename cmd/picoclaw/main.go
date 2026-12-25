@@ -29,6 +29,7 @@ import (
 	"github.com/sipeed/picoclaw/cmd/picoclaw/internal/skills"
 	"github.com/sipeed/picoclaw/cmd/picoclaw/internal/status"
 	"github.com/sipeed/picoclaw/cmd/picoclaw/internal/version"
+	"github.com/sipeed/picoclaw/pkg/audio/tts/local"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/updater"
 	"github.com/sipeed/picoclaw/pkg/utils"
@@ -199,6 +200,7 @@ func main() {
 
 	cmd := NewPicoclawCommand()
 	last, err := cmd.ExecuteC()
+	local.StopAll()
 	if err != nil {
 		syncCliUIColor(cmd)
 		fmt.Fprint(os.Stderr, cliui.FormatCLIError(err.Error(), last))

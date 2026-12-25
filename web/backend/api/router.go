@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/sipeed/picoclaw/pkg/audio/tts/local"
 	"github.com/sipeed/picoclaw/web/backend/launcherconfig"
 )
 
@@ -153,7 +154,9 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	h.registerWecomRoutes(mux)
 }
 
-// Shutdown gracefully shuts down the handler, stopping the gateway if it was started by this handler.
+// Shutdown gracefully shuts down the handler, stopping the gateway if it was started by this handler
+// and the local voices that no other PicoClaw process uses.
 func (h *Handler) Shutdown() {
 	h.StopGateway()
+	local.StopAll()
 }

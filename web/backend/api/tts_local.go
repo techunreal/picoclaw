@@ -212,7 +212,7 @@ func (h *Handler) handleLocalTTSUninstall(w http.ResponseWriter, r *http.Request
 		writeAgentsAPIError(w, http.StatusBadRequest, "invalid_model", "Model id is required.")
 		return
 	}
-	if err := local.Default().Uninstall(id); err != nil {
+	if err := local.Default().Uninstall(r.Context(), id); err != nil {
 		writeAgentsAPIError(w, http.StatusBadRequest, "uninstall_failed", err.Error())
 		return
 	}

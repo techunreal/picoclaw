@@ -21,7 +21,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/config"
-	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/fileutil"
 )
 
 // PythonInfo describes the Python interpreter available for the local TTS
@@ -75,17 +75,17 @@ type Manager struct {
 	root       string
 	status     Status
 	installing bool
-	processes  map[string]*exec.Cmd
+	groups     map[string]*processGroup // voices that this process keeps running
+	closed     bool
 	pythonInfo PythonInfo
 	pythonAt   time.Time
 	deps       map[string]Dependency
 	depsAt     time.Time
-	lastUsed   map[string]time.Time
-	active     map[string]int
-	idleAfter  time.Duration
-}
 
-const defaultIdleTimeout = 10 * time.Minute
+	idleAfter    time.Duration
+	startTimeout time.Duration
+	silentAfter  time.Duration
+}
 
 var (
 	defaultMu      sync.Mutex
@@ -102,13 +102,23 @@ func Default() *Manager {
 	return defaultManager
 }
 
+// StopAll is Manager.StopAll for the default manager, if there is one.
+func StopAll() {
+	defaultMu.Lock()
+	manager := defaultManager
+	defaultMu.Unlock()
+	if manager != nil {
+		manager.StopAll()
+	}
+}
+
 func NewManager(root string) *Manager {
 	manager := &Manager{
-		root:      root,
-		processes: make(map[string]*exec.Cmd),
-		lastUsed:  make(map[string]time.Time),
-		active:    make(map[string]int),
-		idleAfter: defaultIdleTimeout,
+		root:         root,
+		groups:       make(map[string]*processGroup),
+		idleAfter:    defaultIdleTimeout,
+		startTimeout: defaultStartTimeout,
+		silentAfter:  defaultSilentAfter,
 	}
 	manager.startIdleReaper()
 	return manager
@@ -117,67 +127,6 @@ func NewManager(root string) *Manager {
 // IdleTimeout reports how long an unused sidecar is kept alive. Zero disables
 // the idle shutdown.
 func (m *Manager) IdleTimeout() time.Duration { return m.idleAfter }
-
-// BeginRequest marks a sidecar as busy and returns a function to call when the
-// request finishes. The idle reaper never stops a sidecar with active work.
-func (m *Manager) BeginRequest(id string) func() {
-	m.mu.Lock()
-	m.active[id]++
-	m.lastUsed[id] = time.Now()
-	m.mu.Unlock()
-	return func() {
-		m.mu.Lock()
-		if m.active[id] > 0 {
-			m.active[id]--
-		}
-		m.lastUsed[id] = time.Now()
-		m.mu.Unlock()
-	}
-}
-
-func (m *Manager) startIdleReaper() {
-	m.idleOnce.Do(func() {
-		go func() {
-			ticker := time.NewTicker(time.Minute)
-			defer ticker.Stop()
-			for range ticker.C {
-				m.reapIdle()
-			}
-		}()
-	})
-}
-
-func (m *Manager) reapIdle() {
-	if m.idleAfter <= 0 {
-		return
-	}
-	candidates := m.idleCandidates(time.Now())
-	for _, id := range candidates {
-		installed, ok := m.InstalledByID(id)
-		if !ok || installed.PID <= 0 {
-			continue
-		}
-		m.Stop(id)
-		m.mu.Lock()
-		delete(m.lastUsed, id)
-		m.mu.Unlock()
-	}
-}
-
-func (m *Manager) idleCandidates(now time.Time) []string {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	candidates := make([]string, 0)
-	for id, last := range m.lastUsed {
-		if m.active[id] > 0 {
-			continue
-		}
-		if now.Sub(last) >= m.idleAfter {
-			candidates = append(candidates, id)
-		}
-	}
-	return candidates
-}
 
 // Dependency is the availability of an external tool a recipe needs.
 type Dependency struct {
@@ -579,15 +528,9 @@ func (m *Manager) install(ctx context.Context, recipe Recipe, licenseAt time.Tim
 		installed.LicenseAcceptedAt = &accepted
 	}
 	m.setStatus("start", "Starting local TTS model", 85)
-	if err := m.startLocked(installed); err != nil {
+	if err := m.startInstalled(ctx, installed); err != nil {
 		return nil, err
 	}
-	if err := m.saveRegistry(*installed); err != nil {
-		return nil, err
-	}
-	m.mu.Lock()
-	m.lastUsed[recipe.ID] = time.Now()
-	m.mu.Unlock()
 	m.setStatus("ready", "Model installed", 100)
 	return installed, nil
 }
@@ -634,18 +577,21 @@ func localModelFile(dir string) string {
 }
 
 func (m *Manager) ensurePythonEnv(ctx context.Context, python PythonInfo, recipe Recipe) error {
+	group, err := m.group("_install") // not a valid voice ID
+	if err != nil {
+		return err
+	}
+	defer m.leave("_install")
 	venvPython := m.venvPython()
 	if _, err := os.Stat(venvPython); err != nil {
 		cmd := exec.CommandContext(ctx, python.Executable, "-m", "venv", m.venvDir())
-		hideWindow(cmd)
-		if out, err := cmd.CombinedOutput(); err != nil {
+		if out, err := runInGroup(group, cmd); err != nil {
 			return fmt.Errorf("could not create Python venv: %w: %s", err, tail(string(out)))
 		}
 	}
 	pip := func(args ...string) error {
 		cmd := exec.CommandContext(ctx, venvPython, append([]string{"-m", "pip"}, args...)...)
-		hideWindow(cmd)
-		out, err := cmd.CombinedOutput()
+		out, err := runInGroup(group, cmd)
 		if err != nil {
 			return fmt.Errorf("pip %s failed: %w: %s", strings.Join(args, " "), err, tail(string(out)))
 		}
@@ -812,232 +758,21 @@ func (m *Manager) venvPython() string {
 	return filepath.Join(m.venvDir(), "bin", "python")
 }
 
-const sidecarVersion = "3"
-
-// EnsureRunning starts the sidecar for an installed model when needed.
-func (m *Manager) EnsureRunning(id string) error {
-	installed, ok := m.InstalledByID(id)
-	if !ok {
+// Uninstall stops the voice, also when another PicoClaw process uses it, and
+// deletes its files.
+func (m *Manager) Uninstall(ctx context.Context, id string) error {
+	if _, ok := m.InstalledByID(id); !ok {
 		return fmt.Errorf("local TTS model %q is not installed", id)
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.lastUsed[id] = time.Now()
-	if err := writeServerScript(m.serverPath()); err != nil {
-		return err
-	}
-	if m.healthy(installed) {
-		return nil
-	}
-	if installed.PID > 0 {
-		m.killRecordedProcess(installed)
-		installed.PID = 0
-		_ = m.saveRegistry(installed)
-		time.Sleep(300 * time.Millisecond)
-	}
-	m.killOwnProcessLocked(id, installed)
-	if err := m.startLocked(&installed); err != nil {
-		return err
-	}
-	return nil
-}
-
-func (m *Manager) startLocked(installed *Installed) error {
-	if m.healthy(*installed) {
-		return nil
-	}
-	if _, err := os.Stat(m.serverPath()); err != nil {
-		return fmt.Errorf("local TTS server script is missing: %w", err)
-	}
-	modelRel := localModelFile(installed.Dir)
-	if modelRel == "" {
-		modelRel = "onnx/model.onnx"
-	}
-	if _, err := os.Stat(filepath.Join(installed.Dir, filepath.FromSlash(modelRel))); err != nil {
-		return fmt.Errorf("model file is missing: %w", err)
-	}
-	venvPython := m.venvPython()
-	if _, err := os.Stat(venvPython); err != nil {
-		return fmt.Errorf("Python environment is missing: %w", err)
-	}
-	logFile, err := os.OpenFile(m.logPath(installed.RecipeID), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		return err
-	}
-	adapter := strings.TrimSpace(installed.Adapter)
-	if adapter == "" {
-		adapter = "clarvia"
-	}
-	cmd := exec.Command(
-		venvPython,
-		m.serverPath(),
-		"--model-dir", installed.Dir,
-		"--port", strconv.Itoa(installed.Port),
-		"--token", installed.Token,
-		"--adapter", adapter,
-	)
-	if exe, _ := m.espeakAvailable(); exe != "" {
-		cmd.Args = append(cmd.Args, "--espeak", exe)
-	}
-	cmd.Stdout = logFile
-	cmd.Stderr = logFile
-	hideWindow(cmd)
-	if err := cmd.Start(); err != nil {
-		_ = logFile.Close()
-		return err
-	}
-	go func() {
-		_ = cmd.Wait()
-		_ = logFile.Close()
-		m.mu.Lock()
-		if m.processes[installed.RecipeID] == cmd {
-			delete(m.processes, installed.RecipeID)
+	return m.stopAnd(ctx, id, func() error {
+		if err := os.RemoveAll(m.modelDir(id)); err != nil {
+			return err
 		}
-		m.mu.Unlock()
-	}()
-	m.processes[installed.RecipeID] = cmd
-	installed.PID = cmd.Process.Pid
-	if err := m.saveRegistry(*installed); err != nil {
-		_ = cmd.Process.Kill()
-		return err
-	}
-	deadline := time.Now().Add(90 * time.Second)
-	for time.Now().Before(deadline) {
-		if m.healthy(*installed) {
+		return m.updateRegistry(func(registry map[string]Installed) error {
+			delete(registry, id)
 			return nil
-		}
-		time.Sleep(500 * time.Millisecond)
-	}
-	return fmt.Errorf("local TTS server did not become ready; see %s", m.logPath(installed.RecipeID))
-}
-
-func (m *Manager) healthy(installed Installed) bool {
-	if installed.Port <= 0 {
-		return false
-	}
-	req, err := http.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:%d/health", installed.Port), nil)
-	if err != nil {
-		return false
-	}
-	if installed.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+installed.Token)
-	}
-	client := &http.Client{Timeout: 2 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return false
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return false
-	}
-	var payload struct {
-		Status  string `json:"status"`
-		Version string `json:"version"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		return false
-	}
-	return payload.Status == "ok" && payload.Version == sidecarVersion
-}
-
-// isSidecarProcess reports whether pid is the sidecar of this installed model.
-// The system reuses process IDs, so a recorded one may belong to any program by
-// now. Anything that cannot be verified is treated as not ours.
-func (m *Manager) isSidecarProcess(pid int, installed Installed) bool {
-	if pid <= 0 || installed.Dir == "" || installed.Token == "" {
-		return false
-	}
-	commandLine, err := processCommandLine(pid)
-	return err == nil &&
-		strings.Contains(commandLine, filepath.Base(m.serverPath())) &&
-		strings.Contains(commandLine, installed.Dir) &&
-		strings.Contains(commandLine, installed.Token)
-}
-
-// killRecordedProcess stops the process whose ID was saved in the registry,
-// possibly by an earlier run of the application.
-func (m *Manager) killRecordedProcess(installed Installed) {
-	if installed.PID <= 0 {
-		return
-	}
-	if !m.isSidecarProcess(installed.PID, installed) {
-		logger.InfoCF("tts", "Recorded sidecar process is gone or not ours; leaving it alone",
-			map[string]any{"model": installed.RecipeID, "pid": installed.PID})
-		return
-	}
-	killProcessTree(installed.PID)
-}
-
-// killOwnProcessLocked stops a sidecar started by this manager. Process.Kill
-// cannot hit a reused process ID, so it is the fallback when the command line
-// cannot be verified.
-func (m *Manager) killOwnProcessLocked(id string, installed Installed) {
-	cmd, ok := m.processes[id]
-	if !ok || cmd.Process == nil {
-		return
-	}
-	if m.isSidecarProcess(cmd.Process.Pid, installed) {
-		killProcessTree(cmd.Process.Pid)
-	} else {
-		_ = cmd.Process.Kill()
-	}
-	delete(m.processes, id)
-}
-
-func (m *Manager) Stop(id string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	registry := m.loadRegistry()
-	m.killOwnProcessLocked(id, registry[id])
-	if installed, ok := registry[id]; ok {
-		m.killRecordedProcess(installed)
-		installed.PID = 0
-		registry[id] = installed
-		_ = m.writeRegistry(registry)
-	}
-}
-
-func (m *Manager) Uninstall(id string) error {
-	m.Stop(id)
-	registry := m.loadRegistry()
-	if _, ok := registry[id]; !ok {
-		return fmt.Errorf("local TTS model %q is not installed", id)
-	}
-	if err := os.RemoveAll(m.modelDir(id)); err != nil {
-		return err
-	}
-	delete(registry, id)
-	return m.writeRegistry(registry)
-}
-
-func (m *Manager) loadRegistry() map[string]Installed {
-	data, err := os.ReadFile(m.registryPath())
-	if err != nil {
-		return map[string]Installed{}
-	}
-	var registry map[string]Installed
-	if err := json.Unmarshal(data, &registry); err != nil || registry == nil {
-		return map[string]Installed{}
-	}
-	return registry
-}
-
-func (m *Manager) saveRegistry(installed Installed) error {
-	registry := m.loadRegistry()
-	registry[installed.RecipeID] = installed
-	return m.writeRegistry(registry)
-}
-
-func (m *Manager) writeRegistry(registry map[string]Installed) error {
-	if err := os.MkdirAll(m.root, 0o755); err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(registry, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(m.registryPath(), data, 0o644)
+		})
+	})
 }
 
 func hfFileURL(repo, file string) string {
@@ -1161,12 +896,9 @@ func tail(text string) string {
 }
 
 func writeServerScript(path string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
+	// Usually nothing changed, and a voice that starts now may be reading it.
+	if data, err := os.ReadFile(path); err == nil && string(data) == serverScript {
+		return nil
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(serverScript), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return fileutil.WriteFileAtomic(path, []byte(serverScript), 0o644)
 }

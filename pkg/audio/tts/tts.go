@@ -50,12 +50,36 @@ func (p *localTTSProvider) SetSpeed(speed float64) {
 }
 
 func (p *localTTSProvider) Synthesize(ctx context.Context, text string) (io.ReadCloser, error) {
-	end := local.Default().BeginRequest(p.modelID)
-	defer end()
-	if err := local.Default().EnsureRunning(p.modelID); err != nil {
+	release, err := local.Default().Acquire(ctx, p.modelID)
+	if err != nil {
 		return nil, fmt.Errorf("local TTS model is not running: %w", err)
 	}
-	return p.inner.Synthesize(ctx, text)
+	stream, err := p.inner.Synthesize(ctx, text)
+	if err != nil {
+		release()
+		return nil, err
+	}
+	// A canceled request ends too, even if nobody closes its stream.
+	context.AfterFunc(ctx, release)
+	return &localTTSStream{ReadCloser: stream, release: release}, nil
+}
+
+// localTTSStream keeps the sidecar in use until the audio was read.
+type localTTSStream struct {
+	io.ReadCloser
+	release func()
+}
+
+func (s *localTTSStream) AudioFileMeta() (string, string) {
+	if meta, ok := s.ReadCloser.(ttsAudioMetaProvider); ok {
+		return meta.AudioFileMeta()
+	}
+	return "", ""
+}
+
+func (s *localTTSStream) Close() error {
+	defer s.release()
+	return s.ReadCloser.Close()
 }
 
 func providerFromModelConfig(mc *config.ModelConfig, voice string) TTSProvider {

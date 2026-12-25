@@ -1,6 +1,7 @@
 package local
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,7 +42,7 @@ func TestRecordedPIDIsKilledOnlyWhenItIsOurSidecar(t *testing.T) {
 		"stop": func(m *Manager) { m.Stop("voice") },
 		// The restart itself fails because no Python is installed here; only the
 		// cleanup of the old process matters.
-		"restart": func(m *Manager) { _ = m.EnsureRunning("voice") },
+		"restart": func(m *Manager) { _, _ = m.Acquire(context.Background(), "voice") },
 	}
 	for actionName, action := range actions {
 		for _, tc := range []struct {
@@ -59,6 +60,7 @@ func TestRecordedPIDIsKilledOnlyWhenItIsOurSidecar(t *testing.T) {
 		} {
 			t.Run(actionName+"/"+tc.name, func(t *testing.T) {
 				m := NewManager(filepath.Join(t.TempDir(), "with space"))
+				m.silentAfter = 0
 				installed := Installed{RecipeID: "voice", Dir: m.modelDir("voice"), Token: "voice-token"}
 				pid, exited := startHelper(t, tc.args(m, installed)...)
 				installed.PID = pid
