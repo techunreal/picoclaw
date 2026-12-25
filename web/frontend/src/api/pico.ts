@@ -37,4 +37,13 @@ export async function setupPico(): Promise<PicoSetupResponse> {
   return request<PicoSetupResponse>("/api/pico/setup", { method: "POST" })
 }
 
+/** Why the launcher refuses the chat connection of this page, or null. */
+export async function getChatRefusal(): Promise<string | null> {
+  const answer = await request<{ allowed: boolean; message?: string }>(
+    "/api/pico/connection-check",
+    { method: "POST" },
+  )
+  return answer.allowed ? null : (answer.message ?? null)
+}
+
 export type { PicoInfoResponse, PicoSetupResponse }

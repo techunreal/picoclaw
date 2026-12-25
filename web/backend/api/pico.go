@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httputil"
+	"slices"
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	ppid "github.com/sipeed/picoclaw/pkg/pid"
+	"github.com/sipeed/picoclaw/web/backend/middleware"
 )
 
 // registerPicoRoutes binds Pico Channel management endpoints to the ServeMux.
@@ -19,6 +21,7 @@ func (h *Handler) registerPicoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/pico/info", h.handleGetPicoInfo)
 	mux.HandleFunc("POST /api/pico/token", h.handleRegenPicoToken)
 	mux.HandleFunc("POST /api/pico/setup", h.handlePicoSetup)
+	mux.HandleFunc("POST /api/pico/connection-check", h.handlePicoConnectionCheck)
 
 	// WebSocket proxy: forward /pico/ws to gateway
 	// This allows the frontend to connect via the same port as the web UI,
@@ -150,6 +153,16 @@ func (h *Handler) writePicoInfoResponse(
 // on the upstream gateway request.
 func (h *Handler) handleWebSocketProxy() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		// The gateway sees another host than the browser, and the launcher adds the
+		// token, so the page has to be checked here. With allow_origins the gateway
+		// decides, as it does for clients that connect to it with their own token.
+		if len(h.picoAllowOrigins()) == 0 {
+			if from := middleware.ForeignOrigin(r); from != "" {
+				middleware.RefuseForeign(w, r, from, foreignChatText(from))
+				return
+			}
+		}
+
 		if !h.gatewayAvailableForProxy() {
 			logger.Warnf("Gateway not available for WebSocket proxy")
 			http.Error(w, "Gateway not available", http.StatusServiceUnavailable)
@@ -170,6 +183,42 @@ func (h *Handler) handleWebSocketProxy() http.HandlerFunc {
 
 		h.createWsProxy(origProtocol, upstreamProtocol).ServeHTTP(w, r)
 	}
+}
+
+func (h *Handler) picoAllowOrigins() []string {
+	cfg, err := config.LoadConfig(h.configPath)
+	if err != nil {
+		return nil
+	}
+	settings, _ := decodePicoSettings(cfg)
+	return settings.AllowOrigins
+}
+
+func foreignChatText(from string) string {
+	return fmt.Sprintf("The chat refuses connections from %s because PicoClaw was opened under another address. "+
+		"If this is your own address, for example behind a reverse proxy, add it to Allow Origins of the "+
+		"Pico channel and restart the gateway.", from)
+}
+
+// handlePicoConnectionCheck explains a chat that cannot connect. Browsers do not tell
+// a page why a WebSocket was refused, so the page asks here with the same Origin.
+//
+//	POST /api/pico/connection-check
+func (h *Handler) handlePicoConnectionCheck(w http.ResponseWriter, r *http.Request) {
+	origin := r.Header.Get("Origin")
+	allowed := true
+	if list := h.picoAllowOrigins(); len(list) > 0 {
+		allowed = slices.Contains(list, "*") || slices.Contains(list, origin)
+	} else if origin != "" {
+		// Not every browser sends Sec-Fetch-Site with a WebSocket.
+		allowed = middleware.IsOwnOrigin(r, origin)
+	}
+	answer := map[string]any{"allowed": allowed}
+	if !allowed {
+		answer["message"] = foreignChatText(origin)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(answer)
 }
 
 func (h *Handler) handlePicoMediaProxy() http.HandlerFunc {

@@ -301,3 +301,40 @@ func (l *testLauncher) waitForPageOfAnotherLauncher(port int) {
 	}
 	l.waitForPage(port)
 }
+
+// The whole launcher, opened like on a phone: plain HTTP and an address in the local
+// network, so there is an Origin but no Sec-Fetch header. It really listens only on
+// this computer, because Windows asks about the firewall for every new test program.
+func TestLauncherInTheLocalNetwork(t *testing.T) {
+	port := freePort(t)
+	l := startTestLauncher(t, port, "-port", strconv.Itoa(port))
+	const host = "192.168.1.20"
+	send := func(origin, path, body string) (int, string) {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodPost, fmt.Sprintf("http://127.0.0.1:%d%s", port, path), strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Host = fmt.Sprintf("%s:%d", host, port)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", origin)
+		resp, err := l.client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		text, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(text)
+	}
+	own := fmt.Sprintf("http://%s:%d", host, port)
+	if code, text := send(own, "/api/auth/login", `{"password":"only-for-this-test"}`); code != http.StatusOK {
+		t.Fatalf("login: %d %s", code, text)
+	}
+	if code, text := send(own, "/api/pico/setup", ""); code != http.StatusOK {
+		t.Errorf("own page: %d %s", code, text)
+	}
+	foreign := fmt.Sprintf("http://%s:%d", host, port+1)
+	if code, text := send(foreign, "/api/pico/setup", ""); code != http.StatusForbidden || !strings.Contains(text, foreign) {
+		t.Errorf("a page on another port: %d %s", code, text)
+	}
+}

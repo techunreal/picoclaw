@@ -9,6 +9,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/netbind"
+	"github.com/sipeed/picoclaw/web/backend/middleware"
 )
 
 func (h *Handler) effectiveLauncherPublic() bool {
@@ -135,72 +136,18 @@ func requestHTTPScheme(r *http.Request) string {
 	return "http"
 }
 
-// forwardedHostFirst returns the client-visible host from reverse-proxy / tunnel headers
-// (e.g. VS Code port forwarding, nginx). Empty if unset.
-func forwardedHostFirst(r *http.Request) string {
-	raw := strings.TrimSpace(r.Header.Get("X-Forwarded-Host"))
-	if raw == "" {
-		raw = forwardedRFC7239Host(r)
-	}
-	if raw == "" {
-		return ""
-	}
-	if i := strings.IndexByte(raw, ','); i >= 0 {
-		raw = strings.TrimSpace(raw[:i])
-	}
-	return raw
-}
-
-// forwardedRFC7239Host parses host= from the first Forwarded header element (RFC 7239).
-func forwardedRFC7239Host(r *http.Request) string {
-	return forwardedRFC7239Param(r, "host")
-}
-
 func forwardedRFC7239Proto(r *http.Request) string {
-	return forwardedRFC7239Param(r, "proto")
-}
-
-func forwardedRFC7239Param(r *http.Request, key string) string {
-	v := strings.TrimSpace(r.Header.Get("Forwarded"))
-	if v == "" {
-		return ""
-	}
-	first := strings.TrimSpace(strings.Split(v, ",")[0])
-	for _, part := range strings.Split(first, ";") {
-		part = strings.TrimSpace(part)
-		low := strings.ToLower(part)
-		if !strings.HasPrefix(low, key+"=") {
-			continue
-		}
-		val := strings.TrimSpace(part[strings.IndexByte(part, '=')+1:])
-		if len(val) >= 2 && val[0] == '"' && val[len(val)-1] == '"' {
-			val = val[1 : len(val)-1]
-		}
-		return val
-	}
-	return ""
-}
-
-// forwardedPortFirst returns the first X-Forwarded-Port value, or empty.
-func forwardedPortFirst(r *http.Request) string {
-	raw := strings.TrimSpace(r.Header.Get("X-Forwarded-Port"))
-	if raw == "" {
-		return ""
-	}
-	if i := strings.IndexByte(raw, ','); i >= 0 {
-		raw = strings.TrimSpace(raw[:i])
-	}
-	return raw
+	return middleware.ForwardedParam(r, "proto")
 }
 
 // clientVisiblePort picks the TCP port the browser uses to reach this app (after proxies).
 // Used by picoWebUIAddr → buildWsURL / buildPicoEventsURL / buildPicoSendURL so WebSocket and
 // HTTP URLs match the dashboard page origin (cookies / token flow behind tunnels and reverse proxies).
 func clientVisiblePort(r *http.Request, serverListenPort int) string {
-	if p := forwardedPortFirst(r); p != "" {
+	if p := middleware.ForwardedPort(r); p != "" {
 		return p
 	}
-	if fwdHost := forwardedHostFirst(r); fwdHost != "" {
+	if fwdHost := middleware.ForwardedHost(r); fwdHost != "" {
 		if _, port, err := net.SplitHostPort(fwdHost); err == nil && port != "" {
 			return port
 		}
@@ -208,7 +155,7 @@ func clientVisiblePort(r *http.Request, serverListenPort int) string {
 	if _, port, err := net.SplitHostPort(r.Host); err == nil && port != "" {
 		return port
 	}
-	if strings.TrimSpace(r.Host) == "" && forwardedHostFirst(r) == "" {
+	if strings.TrimSpace(r.Host) == "" && middleware.ForwardedHost(r) == "" {
 		return strconv.Itoa(serverListenPort)
 	}
 	if requestHTTPScheme(r) == "https" {
@@ -233,7 +180,7 @@ func (h *Handler) picoWebUIAddr(r *http.Request) string {
 	if wsPort == 0 {
 		wsPort = 18800
 	}
-	if fwdHost := forwardedHostFirst(r); fwdHost != "" {
+	if fwdHost := middleware.ForwardedHost(r); fwdHost != "" {
 		return joinClientVisibleHostPort(r, fwdHost, wsPort)
 	}
 	return joinClientVisibleHostPort(r, requestHostName(r), wsPort)

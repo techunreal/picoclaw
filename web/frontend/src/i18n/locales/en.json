@@ -938,7 +938,7 @@
         "randomReactionEmoji": "PicoClaw adds emoji reactions to user messages to confirm receipt. Example: \"THUMBSUP\", \"HEART\", \"SMILE\". Leave empty to use the default \"Pin\" emoji.",
         "isLark": "Use Lark international domain (open.larksuite.com) instead of Feishu domain (open.feishu.cn).",
         "allowFrom": "Allowed user or group IDs. Add items one by one, or paste multiple values at once.",
-        "allowOrigins": "Allowed origin domains. Add items one by one, or paste multiple values at once.",
+        "allowOrigins": "Addresses whose pages may open a chat. Leave it empty to allow only PicoClaw's own address. Add items one by one, or paste multiple values at once.",
         "wsUrl": "WebSocket service URL.",
         "reconnectInterval": "Reconnect interval after disconnection (seconds).",
         "bridgeUrl": "Bridge service URL.",

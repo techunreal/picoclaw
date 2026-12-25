@@ -1,6 +1,8 @@
 import { getDefaultStore } from "jotai"
 import { toast } from "sonner"
 
+import { showAddressProblem } from "@/api/http"
+import { getChatRefusal } from "@/api/pico"
 import { closeIncognitoChat } from "@/api/sessions"
 import {
   loadSessionMessages,
@@ -282,6 +284,20 @@ function sessionWebSocketUrl(sessionId: string, agentId: string): string {
   return `${wsScheme}//${window.location.host}/pico/ws?session_id=${encodeURIComponent(sessionId)}&memory=${memory}${incognitoParam}${agentParam}`
 }
 
+// Browsers do not say why a chat connection failed, so ask once per page.
+let explainedRefusal = false
+
+async function explainRefusal() {
+  if (explainedRefusal) return
+  explainedRefusal = true
+  try {
+    const message = await getChatRefusal()
+    if (message) showAddressProblem(message)
+  } catch {
+    explainedRefusal = false // the launcher itself did not answer
+  }
+}
+
 function connectSession(sessionId: string, agentId: string) {
   if (store.get(gatewayAtom).status !== "running") {
     return
@@ -327,6 +343,7 @@ function connectSession(sessionId: string, agentId: string) {
   connection.socket = socket
 
   socket.onopen = () => {
+    explainedRefusal = true // this address works
     if (connection.socket !== socket || connection.closedByUs) return
     connection.connecting = false
     connection.reconnectAttempts = 0
@@ -359,6 +376,7 @@ function connectSession(sessionId: string, agentId: string) {
   }
 
   socket.onclose = () => {
+    if (!connection.closedByUs) void explainRefusal()
     if (connection.socket !== socket) return
     connection.socket = null
     connection.connecting = false

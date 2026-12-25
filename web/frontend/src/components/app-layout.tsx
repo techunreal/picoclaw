@@ -1,11 +1,20 @@
 import type { ReactNode } from "react"
-import { Toaster } from "sonner"
+import { Toaster, toast } from "sonner"
 
+import { onAddressProblem } from "@/api/http"
 import { AppHeader } from "@/components/app-header"
 import { AppSidebar } from "@/components/app-sidebar"
 import { TourGuide } from "@/components/tour/tour-guide"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
+
+onAddressProblem((message) =>
+  toast.error(message, {
+    id: "address-problem",
+    duration: Infinity,
+    closeButton: true,
+  }),
+)
 
 export function AppLayout({ children }: { children: ReactNode }) {
   return (

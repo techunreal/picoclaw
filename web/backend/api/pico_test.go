@@ -882,7 +882,7 @@ func TestHandleWebSocketProxyRejectsStalePidDataAfterProcessExit(t *testing.T) {
 	}
 }
 
-func TestHandleWebSocketProxy_AllowsArbitraryOrigin(t *testing.T) {
+func TestHandleWebSocketProxy_ForwardsToGateway(t *testing.T) {
 	origMatcher := gatewayProcessMatcher
 	gatewayProcessMatcher = func(int) (bool, bool) { return true, true }
 	t.Cleanup(func() { gatewayProcessMatcher = origMatcher })
@@ -944,13 +944,31 @@ func TestHandleWebSocketProxy_AllowsArbitraryOrigin(t *testing.T) {
 	gateway.pidData = &ppid.PidFileData{}
 	gateway.picoToken = "ui-token"
 
-	req := httptest.NewRequest(http.MethodGet, "http://launcher.local/pico/ws?session_id=test-session", nil)
-	req.Header.Set("Origin", "http://evil.example")
-	rec := httptest.NewRecorder()
-	handler(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+	connect := func(origin string) int {
+		req := httptest.NewRequest(http.MethodGet, "http://launcher.local/pico/ws?session_id=test-session", nil)
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		rec := httptest.NewRecorder()
+		handler(rec, req)
+		return rec.Code
+	}
+	for origin, want := range map[string]int{
+		"":                      http.StatusOK,
+		"http://launcher.local": http.StatusOK,
+		"http://evil.example":   http.StatusForbidden,
+	} {
+		if got := connect(origin); got != want {
+			t.Errorf("origin %q: status = %d, want %d", origin, got, want)
+		}
+	}
+	// A filled list is the gateway's decision, as before.
+	decoded.(*config.PicoSettings).AllowOrigins = []string{"*"}
+	if err := config.SaveConfig(configPath, cfg); err != nil {
+		t.Fatalf("SaveConfig() error = %v", err)
+	}
+	if got := connect("http://evil.example"); got != http.StatusOK {
+		t.Errorf("allow_origins *: status = %d", got)
 	}
 }
 
@@ -974,4 +992,63 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (fn roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 	return fn(req)
+}
+
+// These answers come before the gateway is needed, so they are tested everywhere.
+func TestChatConnectionFromAnotherPage(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "config.json")
+	t.Setenv("PICOCLAW_HOME", filepath.Dir(configPath))
+	h := NewHandler(configPath)
+	if _, err := h.EnsurePicoChannel(); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	h.registerPicoRoutes(mux)
+
+	try := func(origin string) (chat int, check string) {
+		t.Helper()
+		headers := func(r *http.Request) *http.Request {
+			if origin != "" {
+				r.Header.Set("Origin", origin)
+			}
+			return r
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, headers(httptest.NewRequest(http.MethodGet, "http://192.168.1.20:18800/pico/ws?session_id=x", nil)))
+		explained := httptest.NewRecorder()
+		mux.ServeHTTP(explained,
+			headers(httptest.NewRequest(http.MethodPost, "http://192.168.1.20:18800/api/pico/connection-check", nil)))
+		return rec.Code, explained.Body.String()
+	}
+
+	for _, origin := range []string{"", "http://192.168.1.20:18800"} {
+		if chat, check := try(origin); chat == http.StatusForbidden || !strings.Contains(check, `"allowed":true`) {
+			t.Errorf("own page %q: %d %s", origin, chat, check)
+		}
+	}
+	for _, origin := range []string{"http://192.168.1.20:3000", "http://localhost:18800", "https://evil.example", "null"} {
+		if chat, check := try(origin); chat != http.StatusForbidden || !strings.Contains(check, `"allowed":false`) ||
+			!strings.Contains(check, "Allow Origins") {
+			t.Errorf("%q: %d %s", origin, chat, check)
+		}
+	}
+
+	cfg, err := config.LoadConfig(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := cfg.Channels["pico"].GetDecoded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded.(*config.PicoSettings).AllowOrigins = []string{"https://claw.example"}
+	if err = config.SaveConfig(configPath, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if chat, check := try("https://claw.example"); chat == http.StatusForbidden || !strings.Contains(check, `"allowed":true`) {
+		t.Errorf("listed address: %d %s", chat, check)
+	}
+	if _, check := try("https://evil.example"); !strings.Contains(check, `"allowed":false`) {
+		t.Errorf("address that is not listed: %s", check)
+	}
 }

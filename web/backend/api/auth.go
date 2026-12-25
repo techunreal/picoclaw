@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 
 	"github.com/sipeed/picoclaw/web/backend/middleware"
@@ -126,58 +125,17 @@ func (h *launcherAuthHandlers) isStoreInitialized(ctx context.Context) (bool, er
 	return h.store.IsInitialized(ctx)
 }
 
+// launcherSetupCrossSite is stricter than the check for all other requests, because
+// nobody needs a password yet: it also looks at Referer.
 func launcherSetupCrossSite(r *http.Request) bool {
-	fetchSite := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")))
-	if fetchSite == "cross-site" {
+	if middleware.ForeignOrigin(r) != "" {
 		return true
 	}
-
-	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
-		return !sameLauncherRequestOrigin(r, origin)
-	}
-
-	if referer := strings.TrimSpace(r.Header.Get("Referer")); referer != "" {
-		return !sameLauncherRequestOrigin(r, referer)
-	}
-
-	return false
-}
-
-func sameLauncherRequestOrigin(r *http.Request, raw string) bool {
-	if strings.ContainsAny(raw, " \t\r\n") {
+	if r.Header.Get("Origin") != "" || r.Header.Get("Sec-Fetch-Site") != "" {
 		return false
 	}
-
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme == "" || u.Host == "" {
-		return false
-	}
-
-	wantScheme := launcherRequestScheme(r)
-	wantHost := r.Host
-	if wantHost == "" {
-		wantHost = r.URL.Host
-	}
-	return strings.EqualFold(u.Scheme, wantScheme) && strings.EqualFold(u.Host, wantHost)
-}
-
-func launcherRequestScheme(r *http.Request) string {
-	if proto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")); proto != "" {
-		if i := strings.IndexByte(proto, ','); i >= 0 {
-			proto = proto[:i]
-		}
-		proto = strings.ToLower(strings.TrimSpace(proto))
-		if proto == "http" || proto == "https" {
-			return proto
-		}
-	}
-	if r.TLS != nil {
-		return "https"
-	}
-	if r.URL != nil && r.URL.Scheme != "" {
-		return r.URL.Scheme
-	}
-	return "http"
+	referer := strings.TrimSpace(r.Header.Get("Referer"))
+	return referer != "" && !middleware.IsOwnOrigin(r, referer)
 }
 
 func (h *launcherAuthHandlers) handleLogin(w http.ResponseWriter, r *http.Request) {

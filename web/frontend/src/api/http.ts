@@ -38,5 +38,25 @@ export async function launcherFetch(
       globalThis.location.assign("/launcher-login")
     }
   }
+  if (res.status === 403 && res.headers.has("x-picoclaw-refused")) {
+    void showRefusal(res.clone())
+  }
   return res
+}
+
+/** Not every caller shows the text of an error, and this one needs the user. */
+async function showRefusal(res: Response) {
+  const body = (await res.json().catch(() => null)) as { error?: string } | null
+  if (body?.error) showAddressProblem(body.error)
+}
+
+let addressProblemHandler: ((message: string) => void) | null = null
+
+/** The page decides how it shows that the launcher refuses its address. */
+export function onAddressProblem(handler: (message: string) => void) {
+  addressProblemHandler = handler
+}
+
+export function showAddressProblem(message: string) {
+  addressProblemHandler?.(message)
 }
