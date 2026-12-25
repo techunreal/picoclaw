@@ -2,7 +2,7 @@ import type { TFunction } from "i18next"
 import { toast } from "sonner"
 
 import { restartGateway } from "@/api/gateway"
-import { restartLauncher } from "@/api/system"
+import { restartLauncherAndFollow } from "@/lib/launcher-restart"
 import { refreshGatewayState } from "@/store"
 
 export function showRestartRequiredToast(t: TFunction, name: string) {
@@ -12,23 +12,7 @@ export function showRestartRequiredToast(t: TFunction, name: string) {
     action: {
       label: t("common.restartNow", "Restart now"),
       onClick: () => {
-        void restartLauncher()
-          .then(() => {
-            toast.info(
-              t(
-                "pages.config.launcher_restarting",
-                "PicoClaw is restarting. The page refreshes automatically.",
-              ),
-            )
-            window.setTimeout(() => window.location.reload(), 6000)
-          })
-          .catch((error) => {
-            toast.error(
-              error instanceof Error
-                ? error.message
-                : t("common.restartFailed", "Could not restart PicoClaw."),
-            )
-          })
+        void restartLauncherAndFollow(t)
       },
     },
   })

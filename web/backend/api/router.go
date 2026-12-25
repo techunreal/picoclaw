@@ -38,6 +38,7 @@ type Handler struct {
 	// short-lived upload map used by the two-step restore flow.
 	backupMu      sync.Mutex
 	backupUploads map[string]*backupUpload
+	restart       *launcherRestart
 }
 
 // NewHandler creates an instance of the API handler.
@@ -51,6 +52,7 @@ func NewHandler(configPath string) *Handler {
 		weixinFlows:                make(map[string]*weixinFlow),
 		wecomFlows:                 make(map[string]*wecomFlow),
 		backupUploads:              make(map[string]*backupUpload),
+		restart:                    newLauncherRestart(),
 	}
 }
 

@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"net/http"
+	"sync"
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/logger"
@@ -14,6 +17,68 @@ const (
 	browserDelay    = 500 * time.Millisecond
 	shutdownTimeout = 15 * time.Second
 )
+
+// launcherPages are the HTTP servers of the launcher. A restart closes them and opens
+// them again when the new launcher does not work.
+type launcherPages struct {
+	mu      sync.Mutex
+	content http.Handler
+	servers []*http.Server
+}
+
+var pages launcherPages
+
+func (p *launcherPages) handler() http.Handler {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.content
+}
+
+func (p *launcherPages) serve(handler http.Handler, listeners []net.Listener) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.content = handler
+	for _, ln := range listeners {
+		srv := newLauncherHTTPServer(handler)
+		p.servers = append(p.servers, srv)
+		go func() {
+			logger.InfoC("web", fmt.Sprintf("Server listening on %s", ln.Addr().String()))
+			if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				logger.Fatalf("Server failed to start on %s: %v", ln.Addr().String(), err)
+			}
+		}()
+	}
+}
+
+// close gives up the port at once and waits up to timeout for running requests.
+func (p *launcherPages) close(timeout time.Duration) {
+	p.mu.Lock()
+	servers := p.servers
+	p.servers = nil
+	p.mu.Unlock()
+
+	var wg sync.WaitGroup
+	for _, srv := range servers {
+		wg.Go(func() {
+			// Disable keep-alive to allow graceful shutdown
+			srv.SetKeepAlivesEnabled(false)
+			ctx, cancel := context.WithTimeout(context.Background(), timeout)
+			defer cancel()
+			err := srv.Shutdown(ctx)
+			switch {
+			case err == nil:
+				logger.Infof("Server shutdown completed successfully")
+			case errors.Is(err, context.DeadlineExceeded):
+				// Expected with long-running connections, so not an error.
+				logger.Infof("Server shutdown timeout after %v, forcing close", timeout)
+				_ = srv.Close()
+			default:
+				logger.Errorf("Server shutdown error: %v", err)
+			}
+		})
+	}
+	wg.Wait()
+}
 
 // shutdownApp gracefully shuts down all server components and resources.
 // It performs the following shutdown sequence:
@@ -34,32 +99,7 @@ func shutdownApp() {
 		apiHandler.Shutdown()
 	}
 
-	if len(servers) > 0 {
-		for _, srv := range servers {
-			if srv == nil {
-				continue
-			}
-
-			// Disable keep-alive to allow graceful shutdown
-			srv.SetKeepAlivesEnabled(false)
-
-			ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-			err := srv.Shutdown(ctx)
-			cancel()
-
-			if err != nil {
-				// Context deadline exceeded is expected if there are active connections
-				// This is not necessarily an error, so log it at info level
-				if errors.Is(err, context.DeadlineExceeded) {
-					logger.Infof("Server shutdown timeout after %v, forcing close", shutdownTimeout)
-				} else {
-					logger.Errorf("Server shutdown error: %v", err)
-				}
-			} else {
-				logger.Infof("Server shutdown completed successfully")
-			}
-		}
-	}
+	pages.close(shutdownTimeout)
 }
 
 func openBrowser() error {

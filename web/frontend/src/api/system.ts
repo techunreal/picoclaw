@@ -84,8 +84,17 @@ export async function getSystemVersionInfo(): Promise<SystemVersionInfo> {
   return request<SystemVersionInfo>("/api/system/version")
 }
 
-export async function restartLauncher(): Promise<{ status: string }> {
-  return request<{ status: string }>("/api/system/launcher/restart", {
+export interface LauncherRestartStarted {
+  status: string
+  /** Changes with every start of the launcher. */
+  instance: string
+  current_port: number
+  port: number
+  this_computer_only: boolean
+}
+
+export async function restartLauncher(): Promise<LauncherRestartStarted> {
+  return request<LauncherRestartStarted>("/api/system/launcher/restart", {
     method: "POST",
   })
 }

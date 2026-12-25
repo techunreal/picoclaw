@@ -1,0 +1,303 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/cookiejar"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/web/backend/launcherconfig"
+)
+
+// The restart tests run this test program as a real launcher: own folder, own ports,
+// no gateway, no browser and no tray icon.
+const (
+	envTestLauncher = "PICOCLAW_TEST_LAUNCHER"
+	restartPatience = 90 * time.Second
+)
+
+func TestMain(m *testing.M) {
+	if folder := os.Getenv(envTestLauncher); folder != "" {
+		_ = os.WriteFile(filepath.Join(folder, fmt.Sprintf("launcher-%d.pid", os.Getpid())), nil, 0o600)
+		go func() {
+			for {
+				if _, err := os.Stat(filepath.Join(folder, "stop")); err == nil {
+					os.Exit(0)
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+		}()
+		main()
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+type testLauncher struct {
+	t      *testing.T
+	home   string
+	client *http.Client
+	first  *exec.Cmd
+	output bytes.Buffer
+}
+
+func freePort(t *testing.T) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	return ln.Addr().(*net.TCPAddr).Port
+}
+
+// startTestLauncher starts a launcher whose folder is known only from PICOCLAW_HOME.
+//
+// Without -port the port comes from the saved launcher settings.
+func startTestLauncher(t *testing.T, port int, args ...string) *testLauncher {
+	t.Helper()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := t.TempDir()
+	l := &testLauncher{
+		t: t, home: filepath.Join(folder, "home"),
+		client: &http.Client{Jar: jar, Timeout: restartPatience, Transport: &http.Transport{DisableKeepAlives: true}},
+	}
+	if err = os.Mkdir(l.home, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err = config.SaveConfig(filepath.Join(l.home, "config.json"), config.DefaultConfig()); err != nil {
+		t.Fatal(err)
+	}
+	l.savePort(port)
+	l.first = exec.Command(os.Args[0], append([]string{"-console", "-no-browser"}, args...)...)
+	l.first.Dir = folder
+	for _, entry := range os.Environ() {
+		if !strings.HasPrefix(strings.ToUpper(entry), "PICOCLAW_") {
+			l.first.Env = append(l.first.Env, entry)
+		}
+	}
+	l.first.Env = append(l.first.Env, envTestLauncher+"="+folder, config.EnvHome+"="+l.home)
+	l.first.Stdout, l.first.Stderr = &l.output, &l.output
+	hideTestWindow(l.first)
+	if err = l.first.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = os.WriteFile(filepath.Join(folder, "stop"), nil, 0o600)
+		_ = l.first.Wait()
+		pids, _ := filepath.Glob(filepath.Join(folder, "launcher-*.pid"))
+		for _, name := range pids {
+			pid, _ := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(filepath.Base(name), "launcher-"), ".pid"))
+			waitUntilGone(t, pid)
+		}
+		if t.Failed() {
+			t.Logf("launcher: %s", l.output.String())
+		}
+	})
+	l.waitForPage(port)
+	const password = "only-for-this-test"
+	l.post(port, "/api/auth/setup", fmt.Sprintf(`{"password":%q,"confirm":%q}`, password, password), http.StatusOK)
+	l.post(port, "/api/auth/login", fmt.Sprintf(`{"password":%q}`, password), http.StatusOK)
+	return l
+}
+
+func waitUntilGone(t *testing.T, pid int) {
+	t.Helper()
+	process, err := os.FindProcess(pid)
+	if err != nil {
+		return
+	}
+	defer process.Release()
+	if runtime.GOOS == "windows" {
+		_, _ = process.Wait()
+		return
+	}
+	for deadline := time.Now().Add(restartPatience); process.Signal(syscall.Signal(0)) == nil; {
+		if time.Now().After(deadline) {
+			t.Errorf("launcher %d still runs", pid)
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func (l *testLauncher) waitForPage(port int) {
+	l.t.Helper()
+	for deadline := time.Now().Add(restartPatience); ; time.Sleep(50 * time.Millisecond) {
+		resp, err := l.client.Get(fmt.Sprintf("http://127.0.0.1:%d/api/auth/status", port))
+		if err == nil {
+			resp.Body.Close()
+			return
+		}
+		if time.Now().After(deadline) {
+			l.t.Fatalf("no launcher on port %d: %v", port, err)
+		}
+	}
+}
+
+func (l *testLauncher) post(port int, path, body string, want int) string {
+	l.t.Helper()
+	resp, err := l.client.Post(fmt.Sprintf("http://127.0.0.1:%d%s", port, path), "application/json", strings.NewReader(body))
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	answer, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != want {
+		l.t.Fatalf("POST %s: %d %s", path, resp.StatusCode, answer)
+	}
+	return string(answer)
+}
+
+type restartStatus struct {
+	Instance   string `json:"instance"`
+	Restarting bool   `json:"restarting"`
+	Error      string `json:"error"`
+	code       int
+}
+
+func (l *testLauncher) status(port int) (restartStatus, error) {
+	var got restartStatus
+	resp, err := l.client.Get(fmt.Sprintf("http://127.0.0.1:%d/api/system/launcher/restart", port))
+	if err != nil {
+		return got, err
+	}
+	defer resp.Body.Close()
+	got.code = resp.StatusCode
+	return got, json.NewDecoder(resp.Body).Decode(&got)
+}
+
+// waitForStatus is what the page does: it asks until the answer it needs is there.
+func (l *testLauncher) waitForStatus(port int, done func(restartStatus) bool) restartStatus {
+	l.t.Helper()
+	for deadline := time.Now().Add(restartPatience); ; time.Sleep(50 * time.Millisecond) {
+		got, err := l.status(port)
+		if err == nil && done(got) {
+			return got
+		}
+		if time.Now().After(deadline) {
+			l.t.Fatalf("still %+v, %v", got, err)
+		}
+	}
+}
+
+func (l *testLauncher) savePort(port int) {
+	l.t.Helper()
+	cfg := launcherconfig.Default()
+	cfg.Port = port
+	if err := launcherconfig.Save(launcherconfig.PathForAppConfig(filepath.Join(l.home, "config.json")), cfg); err != nil {
+		l.t.Fatal(err)
+	}
+}
+
+func (l *testLauncher) pids() int {
+	names, _ := filepath.Glob(filepath.Join(filepath.Dir(l.home), "launcher-*.pid"))
+	return len(names)
+}
+
+func TestRestartKeepsPortAndFolder(t *testing.T) {
+	port := freePort(t)
+	l := startTestLauncher(t, port, "-port", strconv.Itoa(port))
+	l.savePort(freePort(t)) // the option is stronger than the saved port
+	before, err := l.status(port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if answer := l.post(port, "/api/system/launcher/restart", "", http.StatusOK); !strings.Contains(answer, before.Instance) ||
+		!strings.Contains(answer, fmt.Sprintf(`"port":%d`, port)) {
+		t.Errorf("answer = %s", answer)
+	}
+	// The cookie is only valid with the session key in the same folder.
+	after := l.waitForStatus(port, func(s restartStatus) bool { return s.Instance != "" && s.Instance != before.Instance })
+	if after.code != http.StatusOK || after.Restarting || after.Error != "" {
+		t.Errorf("after = %+v", after)
+	}
+	if err := l.first.Wait(); err != nil {
+		t.Errorf("the old launcher ended with %v", err)
+	}
+	if n := l.pids(); n != 2 {
+		t.Errorf("%d launchers used the folder, want 2", n)
+	}
+}
+
+func TestRestartMovesToTheSavedPort(t *testing.T) {
+	port, next := freePort(t), freePort(t)
+	l := startTestLauncher(t, port)
+	l.savePort(next)
+	before, _ := l.status(port)
+	answer := l.post(port, "/api/system/launcher/restart", "", http.StatusOK)
+	if !strings.Contains(answer, fmt.Sprintf(`"port":%d`, next)) || !strings.Contains(answer, `"this_computer_only":true`) {
+		t.Errorf("answer = %s", answer)
+	}
+	l.waitForStatus(next, func(s restartStatus) bool { return s.code == http.StatusOK && s.Instance != before.Instance })
+}
+
+// A port that another program uses is noticed before anything is closed.
+func TestRestartToAPortInUse(t *testing.T) {
+	port := freePort(t)
+	l := startTestLauncher(t, port)
+	other, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	l.savePort(other.Addr().(*net.TCPAddr).Port)
+	before, _ := l.status(port)
+	answer := l.post(port, "/api/system/launcher/restart", "", http.StatusInternalServerError)
+	if !strings.Contains(answer, "keeps running") || !strings.Contains(answer, "is used by another program") {
+		t.Errorf("answer = %s", answer)
+	}
+	after, err := l.status(port)
+	if err != nil || after.Instance != before.Instance || after.Restarting || after.Error == "" {
+		t.Errorf("after = %+v, %v", after, err)
+	}
+}
+
+// The new launcher fails when the old one has already closed its page.
+func TestOldLauncherComesBack(t *testing.T) {
+	port := freePort(t)
+	l := startTestLauncher(t, port, "-port", strconv.Itoa(port))
+	before, _ := l.status(port)
+	key := filepath.Join(l.home, "launcher-session.key")
+	if err := os.Remove(key); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(key, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	l.post(port, "/api/system/launcher/restart", "", http.StatusOK)
+	after := l.waitForStatus(port, func(s restartStatus) bool { return s.Error != "" })
+	if after.Instance != before.Instance || after.Restarting || !strings.Contains(after.Error, "Dashboard auth setup failed") {
+		t.Errorf("after = %+v", after)
+	}
+	// The button works again once the reason is gone.
+	if err := os.Remove(key); err != nil {
+		t.Fatal(err)
+	}
+	l.post(port, "/api/system/launcher/restart", "", http.StatusOK)
+	l.waitForPageOfAnotherLauncher(port)
+}
+
+func (l *testLauncher) waitForPageOfAnotherLauncher(port int) {
+	l.t.Helper()
+	if err := l.first.Wait(); err != nil {
+		l.t.Errorf("the old launcher ended with %v", err)
+	}
+	l.waitForPage(port)
+}

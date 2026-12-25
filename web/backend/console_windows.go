@@ -22,3 +22,10 @@ func hideLauncherConsoleWindow() {
 	const swHide = 0
 	_, _, _ = showWindow.Call(hwnd, swHide)
 }
+
+// hasConsoleWindow reports whether the log of a -console launcher is visible. It is
+// not when another program started the launcher without a window.
+func hasConsoleWindow() bool {
+	hwnd, _, _ := syscall.NewLazyDLL("kernel32.dll").NewProc("GetConsoleWindow").Call()
+	return hwnd != 0
+}

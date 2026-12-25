@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
-	"time"
 
 	"github.com/sipeed/picoclaw/web/backend/launcherconfig"
 )
@@ -30,6 +28,7 @@ type launcherConfigUpdatePayload struct {
 func (h *Handler) registerLauncherConfigRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/system/launcher-config", h.handleGetLauncherConfig)
 	mux.HandleFunc("PUT /api/system/launcher-config", h.handleUpdateLauncherConfig)
+	mux.HandleFunc("GET /api/system/launcher/restart", h.handleGetLauncherRestart)
 	mux.HandleFunc("POST /api/system/launcher/restart", h.handleRestartLauncher)
 }
 
@@ -146,29 +145,4 @@ func equalStringSlices(left, right []string) bool {
 		}
 	}
 	return true
-}
-
-// handleRestartLauncher starts a fresh launcher process and then exits this
-// one so port/LAN changes take effect. The replacement is launched through the
-// shell so it is not tied to this process (or its job object); the new process
-// retries binding for a few seconds while this one releases the port.
-func (h *Handler) handleRestartLauncher(w http.ResponseWriter, r *http.Request) {
-	exe, err := os.Executable()
-	if err != nil {
-		http.Error(w, "cannot locate the launcher executable", http.StatusInternalServerError)
-		return
-	}
-
-	writeBrowserSettingsJSON(w, http.StatusOK, map[string]string{"status": "restarting"})
-
-	go func() {
-		time.Sleep(300 * time.Millisecond)
-		if err := launchReplacement(exe); err != nil {
-			// Nothing else to do: the user can still start the launcher manually.
-			return
-		}
-		time.Sleep(900 * time.Millisecond)
-		h.Shutdown()
-		os.Exit(0)
-	}()
 }

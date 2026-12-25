@@ -12,7 +12,6 @@ import {
   getAutoStartStatus,
   getLauncherConfig,
   getSystemVersionInfo,
-  restartLauncher as requestLauncherRestart,
   setAutoStartEnabled as updateAutoStartEnabled,
   setLauncherConfig as updateLauncherConfig,
 } from "@/api/system"
@@ -57,6 +56,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { restartLauncherAndFollow } from "@/lib/launcher-restart"
 import { showSaveSuccessOrRestartToast } from "@/lib/restart-required"
 import { refreshGatewayState } from "@/store/gateway"
 
@@ -141,25 +141,7 @@ export function ConfigPage() {
   })
 
   const launcherRestartMutation = useMutation({
-    mutationFn: requestLauncherRestart,
-    onSuccess: () => {
-      toast.info(
-        t(
-          "pages.config.launcher_restarting",
-          "PicoClaw is restarting. The page refreshes automatically.",
-        ),
-      )
-      window.setTimeout(() => window.location.reload(), 6000)
-    },
-    onError: (error) =>
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : t(
-              "pages.config.launcher_restart_error",
-              "Could not restart the launcher.",
-            ),
-      ),
+    mutationFn: () => restartLauncherAndFollow(t),
   })
 
   const launcherRestartRequired = launcherConfig?.restart_required === true

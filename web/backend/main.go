@@ -34,6 +34,7 @@ import (
 	"github.com/sipeed/picoclaw/web/backend/dashboardauth"
 	"github.com/sipeed/picoclaw/web/backend/launcherconfig"
 	"github.com/sipeed/picoclaw/web/backend/middleware"
+	"github.com/sipeed/picoclaw/web/backend/relaunch"
 	"github.com/sipeed/picoclaw/web/backend/utils"
 )
 
@@ -48,7 +49,6 @@ const (
 var (
 	appVersion = config.Version
 
-	servers    []*http.Server
 	serverAddr string
 	// browserLaunchURL is opened by openBrowser() (auto-open + tray "open console").
 	browserLaunchURL string
@@ -136,6 +136,43 @@ func openLauncherListeners(hostInput string, public bool, port string) (netbind.
 		}
 		time.Sleep(400 * time.Millisecond)
 	}
+}
+
+// takeLauncherPort opens the port. During a restart the running launcher first has to
+// give it up. Another port is opened before that, so that a port which is in use
+// does not interrupt PicoClaw at all.
+func takeLauncherPort(
+	takeover *relaunch.Takeover, hostInput string, public bool, port int,
+) (netbind.OpenResult, error) {
+	plan := relaunch.Plan{Port: port, ThisComputerOnly: !launcherBindMayExposeBeyondLoopback(hostInput, public)}
+	if takeover == nil || takeover.SamePort(port) {
+		if err := takeover.WaitForPort(plan); err != nil {
+			return netbind.OpenResult{}, err
+		}
+		return openLauncherListeners(hostInput, public, strconv.Itoa(port))
+	}
+	if portInUseOnThisComputer(port) {
+		return netbind.OpenResult{}, fmt.Errorf("port %d is used by another program", port)
+	}
+	result, err := openLauncherListeners(hostInput, public, strconv.Itoa(port))
+	if err != nil {
+		return result, err
+	}
+	return result, takeover.WaitForPort(plan)
+}
+
+// portInUseOnThisComputer finds a program that listens on only one of the loopback
+// addresses. The launcher could still open the other one, but not every browser
+// would then reach it.
+func portInUseOnThisComputer(port int) bool {
+	for _, host := range []string{"127.0.0.1", "::1"} {
+		conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, strconv.Itoa(port)), 300*time.Millisecond)
+		if err == nil {
+			_ = conn.Close()
+			return true
+		}
+	}
+	return false
 }
 
 func appendUniqueHost(hosts []string, seen map[string]struct{}, host string) []string {
@@ -461,12 +498,20 @@ func main() {
 	}
 	flag.Parse()
 
+	// Set when a running launcher started this one to replace it.
+	takeover := relaunch.FromEnvironment()
+	fatalf := func(format string, args ...any) {
+		takeover.Failed(fmt.Sprintf(format, args...))
+		logger.Fatalf(format, args...)
+	}
+
 	// Initialize logger
 	picoHome := utils.GetPicoclawHome()
 
 	f := filepath.Join(picoHome, logPath, panicFile)
 	panicFunc, err := logger.InitPanic(f)
 	if err != nil {
+		takeover.Failed(fmt.Sprintf("error initializing panic log: %v", err))
 		panic(fmt.Sprintf("error initializing panic log: %v", err))
 	}
 	defer panicFunc()
@@ -484,6 +529,7 @@ func main() {
 
 		f := filepath.Join(picoHome, logPath, logFile)
 		if err = logger.EnableFileLogging(f); err != nil {
+			takeover.Failed(fmt.Sprintf("error enabling file logging: %v", err))
 			panic(fmt.Sprintf("error enabling file logging: %v", err))
 		}
 		defer logger.DisableFileLogging()
@@ -505,7 +551,7 @@ func main() {
 
 	absPath, err := filepath.Abs(configPath)
 	if err != nil {
-		logger.Fatalf("Failed to resolve config path: %v", err)
+		fatalf("Failed to resolve config path: %v", err)
 	}
 	err = utils.EnsureOnboarded(absPath)
 	if err != nil {
@@ -565,7 +611,7 @@ func main() {
 
 	hostInput, hostOverrideActive, err := resolveLauncherHostInput(*host, explicitHost, envHost)
 	if err != nil {
-		logger.Fatalf("Invalid host %q: %v", firstNonEmpty(strings.TrimSpace(*host), envHost), err)
+		fatalf("Invalid host %q: %v", firstNonEmpty(strings.TrimSpace(*host), envHost), err)
 	}
 	if hostOverrideActive {
 		effectivePublic = false
@@ -593,12 +639,16 @@ func main() {
 		if err == nil {
 			err = errors.New("must be in range 1-65535")
 		}
-		logger.Fatalf("Invalid port %q: %v", effectivePort, err)
+		fatalf("Invalid port %q: %v", effectivePort, err)
 	}
 
-	openResult, err := openLauncherListeners(hostInput, effectivePublic, effectivePort)
+	openResult, err := takeLauncherPort(takeover, hostInput, effectivePublic, portNum)
+	if errors.Is(err, relaunch.ErrAborted) {
+		logger.InfoC("web", "Restart was cancelled, the running launcher stays")
+		return
+	}
 	if err != nil {
-		logger.Fatalf("Failed to open launcher listener(s): %v", err)
+		fatalf("Failed to open launcher listener(s): %v", err)
 	}
 	listeners := openResult.Listeners
 
@@ -606,7 +656,7 @@ func main() {
 		filepath.Join(picoHome, "launcher-session.key"),
 	)
 	if dashErr != nil {
-		logger.Fatalf("Dashboard auth setup failed: %v", dashErr)
+		fatalf("Dashboard auth setup failed: %v", dashErr)
 	}
 	dashboardSessionCookie := sessionSecret.Token()
 
@@ -637,7 +687,7 @@ func main() {
 		launcherCfg,
 	)
 	if migrationErr != nil {
-		logger.Fatalf("Failed to migrate legacy launcher token to password login: %v", migrationErr)
+		fatalf("Failed to migrate legacy launcher token to password login: %v", migrationErr)
 	}
 	if migrationResult.Migrated {
 		logger.InfoC("web", "Migrated legacy launcher token to dashboard password login")
@@ -664,7 +714,7 @@ func main() {
 		} else if shouldEnableLocalAutoLogin(*noBrowser, openResult.ProbeHost) {
 			localAutoLogin, err = middleware.NewLauncherDashboardLocalAutoLogin(5 * time.Minute)
 			if err != nil {
-				logger.Fatalf("Failed to create local auto-login grant: %v", err)
+				fatalf("Failed to create local auto-login grant: %v", err)
 			}
 		}
 	}
@@ -691,6 +741,18 @@ func main() {
 		launcherCfg.TrustedProxyCIDRs,
 	)
 	apiHandler.SetServerBindHost(hostInput, hostOverrideActive)
+	apiHandler.SetLauncherControl(api.LauncherControl{
+		Console: enableConsole && hasConsoleWindow(),
+		Release: func() { pages.close(2 * time.Second) },
+		Reopen: func() error {
+			result, openErr := openLauncherListeners(hostInput, effectivePublic, effectivePort)
+			if openErr != nil {
+				return openErr
+			}
+			pages.serve(pages.handler(), result.Listeners)
+			return nil
+		},
+	})
 	apiHandler.RegisterRoutes(mux)
 
 	// Frontend Embedded Assets
@@ -702,7 +764,7 @@ func main() {
 		TrustedProxyCIDRs:    launcherCfg.TrustedProxyCIDRs,
 	}, mux)
 	if err != nil {
-		logger.Fatalf("Invalid allowed CIDR configuration: %v", err)
+		fatalf("Invalid allowed CIDR configuration: %v", err)
 	}
 
 	dashAuth := middleware.LauncherDashboardAuth(middleware.LauncherDashboardAuthConfig{
@@ -764,19 +826,8 @@ func main() {
 		apiHandler.TryAutoStartGateway()
 	}()
 
-	// Start the server(s) in goroutines.
-	servers = make([]*http.Server, 0, len(listeners))
-	for _, ln := range listeners {
-		srv := newLauncherHTTPServer(handler)
-		servers = append(servers, srv)
-
-		go func(s *http.Server, l net.Listener) {
-			logger.InfoC("web", fmt.Sprintf("Server listening on %s", l.Addr().String()))
-			if serveErr := s.Serve(l); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
-				logger.Fatalf("Server failed to start on %s: %v", l.Addr().String(), serveErr)
-			}
-		}(srv, ln)
-	}
+	pages.serve(handler, listeners)
+	takeover.Serving()
 
 	defer shutdownApp()
 
