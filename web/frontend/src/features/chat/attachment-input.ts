@@ -5,6 +5,11 @@ import {
   ChatAttachmentError,
   extractChatAttachment,
 } from "@/api/chat-attachments"
+import {
+  type ImageCodec,
+  isAnimated,
+  shrinkImage,
+} from "@/features/chat/shrink-image"
 import type { ChatAttachment } from "@/store/chat"
 
 const CHAT_IMAGE_MIME_TYPES = [
@@ -196,7 +201,7 @@ export function getTransferredFiles(dataTransfer: DataTransfer | null) {
   return getTransferItemFiles(dataTransfer)
 }
 
-type ChatFileKind = "image" | "pdf" | "text" | "audio" | "unsupported"
+type ChatFileKind = "image" | "heic" | "pdf" | "text" | "audio" | "unsupported"
 
 function classifyFile(file: File): ChatFileKind {
   if (getSupportedImageMimeType(file)) {
@@ -204,6 +209,15 @@ function classifyFile(file: File): ChatFileKind {
   }
 
   const extension = getFileExtension(file.name)
+  // Not in CHAT_ATTACHMENT_ACCEPT: an iPhone gives a JPEG only to pages that do not
+  // ask for this format.
+  if (
+    /^image\/hei[cf]/i.test(file.type) ||
+    extension === ".heic" ||
+    extension === ".heif"
+  ) {
+    return "heic"
+  }
   if (extension === ".pdf") {
     return "pdf"
   }
@@ -239,6 +253,8 @@ export interface AttachmentRetry {
   retries?: number
   /** False once the user has removed the file. */
   isWanted?: () => boolean
+  /** Replaced in tests. */
+  codec?: ImageCodec
 }
 
 // Long enough to read all of it; the user has to notice the reason.
@@ -253,14 +269,40 @@ async function buildImageAttachment(
   file: File,
   filename: string,
   t: TFunction,
+  { codec, isWanted = () => true }: AttachmentRetry,
 ): Promise<ChatAttachment | null> {
-  if (file.size > MAX_CHAT_IMAGE_SIZE_BYTES) {
-    return refuse(
-      t("chat.imageTooLarge", {
-        name: filename,
-        size: formatSizeLabel(MAX_CHAT_IMAGE_SIZE_BYTES),
-      }),
-    )
+  const size = formatSizeLabel(MAX_CHAT_IMAGE_SIZE_BYTES)
+  const isHeic = classifyFile(file) === "heic"
+  if (isHeic || file.size > MAX_CHAT_IMAGE_SIZE_BYTES) {
+    try {
+      if (await isAnimated(file)) {
+        return refuse(t("chat.animationTooLarge", { name: filename, size }))
+      }
+      const copy = await shrinkImage(file, MAX_CHAT_IMAGE_SIZE_BYTES, codec)
+      if (!isWanted()) return null
+      if (!copy)
+        return refuse(t("chat.imageTooLarge", { name: filename, size }))
+      toast.info(
+        isHeic
+          ? t("chat.imageConverted", { name: filename })
+          : t("chat.imageShrunk", {
+              name: filename,
+              size,
+              width: copy.width,
+              height: copy.height,
+            }),
+        { duration: REASON_DURATION_MS },
+      )
+      file = copy.file
+      filename = copy.file.name
+    } catch {
+      if (!isWanted()) return null
+      return refuse(
+        isHeic
+          ? t("chat.heicUnsupported", { name: filename })
+          : t("chat.imageShrinkFailed", { name: filename, size }),
+      )
+    }
   }
 
   try {
@@ -352,7 +394,7 @@ export async function buildChatAttachment(
   if (file.size === 0) {
     return refuse(t("chat.emptyFile", { name: filename }))
   }
-  return kind === "image"
-    ? buildImageAttachment(file, filename, t)
+  return kind === "image" || kind === "heic"
+    ? buildImageAttachment(file, filename, t, retry)
     : buildFileAttachment(file, kind, filename, t, retry)
 }
