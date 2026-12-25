@@ -205,12 +205,13 @@ export function useSpeech(options: UseSpeechOptions = {}) {
           const played = await playBlob(blob)
           if (controller.signal.aborted) return
           if (!played) {
+            // First, because it also silences the voice of the browser.
+            stop()
             if (settings.engine === "auto" && index === 0) {
               speakBrowser(plain, language, speed)
             } else {
               onErrorRef.current?.("Could not play the synthesized audio.")
             }
-            stop()
             return
           }
         } catch (error) {
