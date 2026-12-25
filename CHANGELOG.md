@@ -29,6 +29,10 @@ with the first batch that was built locally before tagging.
   It also did not move when an image finished loading. Now only the user stops it, with
   the wheel, touch, the keyboard or the scroll bar, and sending a message always goes to
   the end.
+- **A thinking, tool or code box opens where it was clicked.** At the end of the chat its
+  header moved up, away from the pointer. It now stays, also while an answer arrives; the
+  page stops following and shows the button to the end. Closing a box does not stop
+  following.
 - **The local voice ends with PicoClaw.** `python.exe` stayed behind with the loaded model. On
   Windows it now ends with the last PicoClaw process that uses it, also after a crash or a
   forced end. The launcher and the gateway share the voices: neither stops one that the
@@ -40,6 +44,8 @@ with the first batch that was built locally before tagging.
   computer.
 - A voice that does not get ready in time is stopped, and its process ID is cleared.
 - A voice that an older version left running is checked and then replaced.
+- An installation that was interrupted no longer leaves pip running, and the next one starts
+  from a clean environment.
 - The list of installed voices could lose entries when the launcher and the gateway wrote it
   at the same moment. It is now changed under a lock and in one step.
 - **Read-aloud falls back to the browser voice** in "auto" mode when the audio cannot be
