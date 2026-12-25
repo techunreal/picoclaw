@@ -137,9 +137,13 @@ func (f *forgetTest) chat(chat string) []sessionpurge.Session {
 	return found
 }
 
+// testPatience is the limit for things that have to happen. It is only reached when they do
+// not: a busy computer can need several seconds for a single command.
+const testPatience = time.Minute
+
 func waitUntil(t *testing.T, what string, done func() bool) {
 	t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(testPatience); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		if done() {
 			return
 		}

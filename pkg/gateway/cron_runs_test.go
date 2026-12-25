@@ -98,7 +98,7 @@ func (c *cronRunTest) run(jobID string) {
 	if err := c.service.RunNow(jobID); err != nil {
 		c.t.Fatal(err)
 	}
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(3 * time.Millisecond) {
+	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(3 * time.Millisecond) {
 		job, exists := c.service.GetJob(jobID)
 		if !exists || (job.State.LastRunAtMS != nil && (previous == nil || *job.State.LastRunAtMS != *previous)) {
 			return
@@ -192,7 +192,13 @@ func TestTaskThatRemovesItselfLeavesNoRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.run(job)
-	time.Sleep(100 * time.Millisecond)
+	// The task is gone while its run is still ending.
+	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(3 * time.Millisecond) {
+		if c.runs(job) == 0 && len(c.filesWith(job)) == 0 {
+			break
+		}
+	}
+	c.service.Stop() // waits for the end of the run, which must not store anything again
 	if found := c.filesWith(job); c.runs(job) != 0 || len(found) > 0 {
 		t.Errorf("runs = %d, the ID is in %v", c.runs(job), found)
 	}
