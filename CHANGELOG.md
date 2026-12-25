@@ -42,6 +42,7 @@ with the first batch that was built locally before tagging.
 - The voice page opens faster. On Windows every stopped voice held it up for two seconds.
 - Stopping a voice no longer needs `taskkill`, which could take more than a minute on a busy
   computer.
+- Stopping a voice can no longer end another program that has just got its process ID.
 - A voice that does not get ready in time is stopped, and its process ID is cleared.
 - A voice that an older version left running is checked and then replaced.
 - An installation that was interrupted no longer leaves pip running, and the next one starts
