@@ -35,6 +35,9 @@ with the first batch that was built locally before tagging.
   other uses, at its own end, after ten idle minutes or when the voice seems to hang.
   On other systems a voice can stay behind after a forced end.
 - A voice that starts no longer holds up the status page and the other voices.
+- The voice page opens faster. On Windows every stopped voice held it up for two seconds.
+- Stopping a voice no longer needs `taskkill`, which could take more than a minute on a busy
+  computer.
 - A voice that does not get ready in time is stopped, and its process ID is cleared.
 - A voice that an older version left running is checked and then replaced.
 - The list of installed voices could lose entries when the launcher and the gateway wrote it
