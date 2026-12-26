@@ -37,6 +37,8 @@ with the first batch that was built locally before tagging.
 ### Fixed
 - **A stopped command no longer runs its next step on Windows.** With `a; b`, `b` could still start
   after Stop, after the time limit or when a background command was ended.
+- Stop and the time limit no longer wait for a program that cannot be ended and keeps the output
+  of the command open.
 - Stop also ends the sub-agent that an answer waits for. Until now it went on for up to five minutes.
 - A message that came at the very end of an answer could leave the chat counted as idle, so that two
   answers were written at the same time.

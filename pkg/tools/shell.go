@@ -297,6 +297,9 @@ func (t *ExecTool) Execute(ctx context.Context, args map[string]any) *ToolResult
 	}
 }
 
+// stopPatience is how long a stopped command may take to end.
+const stopPatience = 2 * time.Second
+
 type readOnlyCommandKey struct{}
 
 // WithReadOnlyCommand makes exec run the safe form of a command that was not asked for.
@@ -443,6 +446,9 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string, env []strin
 		return nil
 	}
 
+	// A process that cannot be ended may keep the output open.
+	cmd.WaitDelay = stopPatience
+
 	stdout := newBoundedBuffer(maxForegroundOutputBytes)
 	stderr := newBoundedBuffer(maxForegroundOutputBytes)
 	cmd.Stdout = stdout
@@ -478,14 +484,13 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string, env []strin
 	select {
 	case err = <-done:
 	case <-cmdCtx.Done():
-		// cmd.Cancel ends the process tree.
+		// cmd.Cancel ends the process tree. In rare cases Windows cannot remove an ended
+		// process, and nobody should wait for that.
 		select {
 		case err = <-done:
-		case <-time.After(2 * time.Second):
-			if cmd.Process != nil {
-				_ = cmd.Process.Kill()
-			}
-			err = <-done
+		case <-time.After(2 * stopPatience):
+			err = cmdCtx.Err()
+			logger.WarnCF("shell", "A stopped command did not disappear", map[string]any{"pid": cmd.Process.Pid})
 		}
 	}
 
