@@ -215,6 +215,35 @@ func TestExec_CommandWaitsForItsJobObject(t *testing.T) {
 	}
 }
 
+// The time can be over, or the user can stop, while the command is still being started.
+func TestExec_StoppedWhileStarting(t *testing.T) {
+	previous := beforeJoin
+	t.Cleanup(func() { beforeJoin = previous })
+	for name, timeout := range map[string]time.Duration{"timeout": time.Millisecond, "stopped": 0} {
+		tool, err := NewExecTool(t.TempDir(), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tool.SetTimeout(timeout)
+		ctx, cancel := context.WithCancel(context.Background())
+		beforeJoin = func(cmd *exec.Cmd) {
+			if timeout == 0 {
+				cancel()
+			}
+			process, _ := openProcess(t, uint32(cmd.Process.Pid), "the command", 0)
+			if process != nil { // or it has already ended
+				requireEnded(t, []commandProcess{*process})
+			}
+		}
+		result := tool.Execute(ctx, map[string]any{"action": "run", "command": "'ran'"})
+		cancel()
+		if !result.IsError || strings.Contains(result.ForLLM, "failed to start") ||
+			strings.Contains(result.ForLLM, "timed out") != (timeout > 0) {
+			t.Errorf("%s: result = %q", name, result.ForLLM)
+		}
+	}
+}
+
 func isSuspended(t *testing.T, pid uint32) bool {
 	t.Helper()
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPTHREAD, 0)

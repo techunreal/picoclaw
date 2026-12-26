@@ -451,6 +451,12 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string, env []strin
 	// Route shell execution through the shared isolation entry point so exec tool
 	// subprocesses receive the same isolation policy as other integrations.
 	if err := tree.start(cmd); err != nil {
+		switch {
+		case errors.Is(cmdCtx.Err(), context.DeadlineExceeded):
+			return t.timeoutResult("", err)
+		case cmdCtx.Err() != nil:
+			return ErrorResult("the command was stopped before it started").WithError(cmdCtx.Err())
+		}
 		return ErrorResult(fmt.Sprintf("failed to start command: %v", err))
 	}
 
@@ -490,16 +496,7 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string, env []strin
 
 	if err != nil {
 		if errors.Is(cmdCtx.Err(), context.DeadlineExceeded) {
-			msg := fmt.Sprintf("Command timed out after %v", t.timeout)
-			if output != "" {
-				msg += "\n\nPartial output before timeout:\n" + output
-			}
-			return &ToolResult{
-				ForLLM:  msg,
-				ForUser: msg,
-				IsError: true,
-				Err:     fmt.Errorf("command timeout: %w", err),
-			}
+			return t.timeoutResult(output, err)
 		}
 
 		// Extract detailed exit information
@@ -538,6 +535,19 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string, env []strin
 		ForLLM:  output,
 		ForUser: output,
 		IsError: false,
+	}
+}
+
+func (t *ExecTool) timeoutResult(output string, err error) *ToolResult {
+	msg := fmt.Sprintf("Command timed out after %v", t.timeout)
+	if output != "" {
+		msg += "\n\nPartial output before timeout:\n" + output
+	}
+	return &ToolResult{
+		ForLLM:  msg,
+		ForUser: msg,
+		IsError: true,
+		Err:     fmt.Errorf("command timeout: %w", err),
 	}
 }
 

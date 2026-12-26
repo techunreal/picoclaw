@@ -24,6 +24,8 @@ type processTree struct {
 	mu   sync.Mutex
 	job  windows.Handle
 	root windows.Handle
+	// ended is set by end, which can come while the command is still being started.
+	ended bool
 }
 
 // beforeJoin is called when the process exists and is not in the job yet. For tests.
@@ -55,6 +57,9 @@ func (p *processTree) start(cmd *exec.Cmd) error {
 	}
 	if err != nil {
 		_ = cmd.Process.Kill()
+		if p.wasEnded() {
+			return nil // stopped, or out of time: Wait reports it
+		}
 		_ = cmd.Wait()
 		return fmt.Errorf("run the command in its job object: %w", err)
 	}
@@ -68,9 +73,9 @@ func (p *processTree) join(pid uint32) error {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.job == 0 {
+	if p.job == 0 || p.ended {
 		_ = windows.CloseHandle(process)
-		return errors.New("the command was already closed")
+		return errors.New("the command was already stopped")
 	}
 	if err := windows.AssignProcessToJobObject(p.job, process); err != nil {
 		_ = windows.CloseHandle(process)
@@ -85,12 +90,19 @@ func (p *processTree) join(pid uint32) error {
 func (p *processTree) end() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.ended = true
 	if p.root != 0 {
 		_ = windows.TerminateProcess(p.root, 1)
 	}
 	if p.job != 0 {
 		_ = windows.TerminateJobObject(p.job, 1)
 	}
+}
+
+func (p *processTree) wasEnded() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.ended
 }
 
 // close releases the job object. Its processes keep running.
