@@ -21,11 +21,8 @@ before(async () => {
   ;({ UserMessage } = await vite.ssrLoadModule(
     "/src/components/chat/user-message.tsx",
   ))
-  globalThis.fetch = async () => ({
-    ok: true,
-    status: 200,
-    json: async () => ({ messages: await stored, closed: true, allowed: true }),
-  })
+  globalThis.fetch = async () =>
+    Response.json({ messages: await stored, closed: true, allowed: true })
   // Only now, because libraries take a document for a whole browser.
   globalThis.document = Object.assign(new EventTarget(), {
     visibilityState: "visible",

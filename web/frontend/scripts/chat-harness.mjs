@@ -84,7 +84,7 @@ export async function startChat() {
     value: localStorage,
     configurable: true,
   })
-  globalThis.fetch = async () => ({ ok: true, json: async () => ({}) })
+  globalThis.fetch = async () => Response.json({})
   console.error = () => {}
 
   const vite = await createServer({

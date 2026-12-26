@@ -38,6 +38,7 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { timeAgo } from "@/lib/time-ago"
 
 const QUERY_KEY = ["browser-sessions"]
 
@@ -141,7 +142,7 @@ function BrowserRow({
           {session.name && `${kindOf(session)} · `}
           {session.ip} ·{" "}
           {t("pages.config.browsers.last_used", {
-            time: dayjs(session.last_used_at).fromNow(),
+            time: timeAgo(session.last_used_at),
           })}{" "}
           ·{" "}
           <span title={dayjs(session.created_at).format("LLL")}>

@@ -18,9 +18,8 @@ before(async () => {
     const body = init.body ? JSON.parse(init.body) : undefined
     requests.push({ path, body })
     const answer = await api(path, body)
-    if (answer === undefined)
-      return { ok: false, status: 404, json: () => ({}) }
-    return { ok: true, status: 200, json: async () => answer }
+    if (answer === undefined) return Response.json({}, { status: 404 })
+    return Response.json(answer)
   }
   api = () => undefined
   controller.initializeChatStore()

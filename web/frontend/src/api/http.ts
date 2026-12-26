@@ -1,4 +1,5 @@
 import { isLauncherAuthPathname } from "@/lib/launcher-login-path"
+import { noteServerTime } from "@/lib/time-ago"
 
 function isLauncherAuthPath(): boolean {
   if (typeof globalThis.location === "undefined") {
@@ -30,6 +31,7 @@ export async function launcherFetch(
     credentials: "same-origin",
     ...init,
   })
+  noteServerTime(res.headers)
   if (res.status === 401) {
     const ct = res.headers.get("content-type") || ""
     if (

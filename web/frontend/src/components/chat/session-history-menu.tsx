@@ -1,5 +1,4 @@
 import { IconHistory, IconTrash } from "@tabler/icons-react"
-import dayjs from "dayjs"
 import type { TFunction } from "i18next"
 import type { RefObject } from "react"
 import { useTranslation } from "react-i18next"
@@ -14,6 +13,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { parseAttachmentBlocks } from "@/features/chat/attachment-blocks"
+import { timeAgo } from "@/lib/time-ago"
 
 function sessionTitle(title: string, t: TFunction): string {
   const parsed = parseAttachmentBlocks(title)
@@ -103,7 +103,7 @@ export function SessionHistoryMenu({
                   {t("chat.messagesCount", {
                     count: session.message_count,
                   })}{" "}
-                  · {dayjs(session.updated).fromNow()}
+                  · {timeAgo(session.updated)}
                 </span>
                 <Button
                   variant="ghost"

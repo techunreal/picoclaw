@@ -47,10 +47,8 @@ after(() => vite?.close())
 
 beforeEach(() => {
   notices = []
-  upload = async (form) => ({
-    ok: true,
-    json: async () => ({ filename: form.get("file").name, text: "text" }),
-  })
+  upload = async (form) =>
+    Response.json({ filename: form.get("file").name, text: "text" })
   globalThis.fetch = (_url, init) => upload(init.body)
   draft.clearDraft()
 })
@@ -172,10 +170,7 @@ test("a file that is removed while it is prepared does not come back", async () 
   upload = (form) =>
     new Promise((resolve) => {
       finish = () =>
-        resolve({
-          ok: true,
-          json: async () => ({ filename: form.get("file").name, text: "x" }),
-        })
+        resolve(Response.json({ filename: form.get("file").name, text: "x" }))
     })
   const added = draft.addFilesToDraft([file("a.pdf")], t)
   while (!finish) await new Promise((resolve) => setImmediate(resolve))
