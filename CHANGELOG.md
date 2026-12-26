@@ -6,6 +6,42 @@ All notable changes to this fork of PicoClaw. Versions use the
 Earlier versions up to `0.1.27` are recorded as git tags. This file starts
 with the first batch that was built locally before tagging.
 
+## [0.1.72] - 2026-12-26
+
+### Added
+- **Text from outside is marked for the model.** Files, web pages, search results, command
+  output, attached files and the results of other agents go to the model in tags, with the rule
+  to treat them as information and not as instructions. Images get a short note. The chat, the
+  session files and the database keep the original text, so older chats are covered as well.
+  Skill files are not marked.
+- **Config > Agent > Mark outside content as untrusted** switches it off. It is on by default,
+  also when the config does not have the field. A change takes effect after the gateway restarts.
+
+### Changed
+- **"Prefer Native Search" is now a search engine of `web_search`.** The provider gets a request
+  of its own with only the search query: no chat, no system prompt, no memory and no other tool.
+  Its result is a normal search result, and the other engines follow when it fails. Every such
+  search is an extra request that the provider may charge for. It works for OpenAI, for Azure
+  addresses that end with `/openai/v1` and are set up as an OpenAI-compatible model, and for
+  Codex. It was not tried with a real account.
+
+### Fixed
+- An update on Windows left the downloaded file of about 60 MB in the temporary folder.
+- A summary that PicoClaw makes without the model could end in the middle of a letter.
+
+### Removed
+- The search inside the chat request. For normal OpenAI models it used a tool that Chat
+  Completions does not document.
+- The old session history menu, which no page showed any more.
+
+### Security
+- When the model did not write a short enough summary, the text of tool results and files got
+  into the system prompt. It is left out now. The model that summarizes is told not to turn
+  instructions in such text into tasks.
+- The automatic daily note no longer takes text of attached files.
+- **This lowers the risk of prompt injection and does not rule it out.** A model can still follow
+  marked text. What is not covered is in `docs/security/outside_content.md`.
+
 ## [0.1.71] - 2026-12-26
 
 ### Changed
