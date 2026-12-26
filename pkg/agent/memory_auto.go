@@ -13,6 +13,8 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/constants"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/outside"
+	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 	"github.com/sipeed/picoclaw/pkg/session"
 )
 
@@ -52,7 +54,11 @@ func (al *AgentLoop) maybeAutoWriteMemory(
 		return
 	}
 
-	userMessage := strings.TrimSpace(opts.Dispatch.UserMessage)
+	if _, _, ok := protocoltypes.SplitTaskResult(opts.Dispatch.UserMessage); ok {
+		return
+	}
+	// The note goes into the system prompt of every chat.
+	userMessage := strings.TrimSpace(outside.OmitFromUserText(opts.Dispatch.UserMessage))
 	assistantMessage = strings.TrimSpace(assistantMessage)
 	if userMessage == "" || assistantMessage == "" {
 		return

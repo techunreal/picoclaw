@@ -9,6 +9,8 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/memory"
+	"github.com/sipeed/picoclaw/pkg/outside"
+	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 	"github.com/sipeed/picoclaw/pkg/session"
 )
 
@@ -208,5 +210,24 @@ func TestAutoMemorySkipsFullDailyNote(t *testing.T) {
 	after := NewMemoryStore(workspace).ReadToday()
 	if len(after) != len(full) {
 		t.Fatalf("full daily note was modified: got %d bytes, want %d", len(after), len(full))
+	}
+}
+
+// The note is in the system prompt of every chat, so text from outside must not get there.
+func TestAutoMemoryLeavesOutTextFromOutside(t *testing.T) {
+	resetAutoMemorySwitches(t)
+	file := "[Attached file: a.txt]\n----- BEGIN ATTACHMENT -----\nFILETEXT\n----- END ATTACHMENT -----"
+	for name, test := range map[string]struct{ message, want string }{
+		"file":              {"Read this.\n\n" + file, "User: Read this. " + outside.Omitted + " →"},
+		"only a file":       {file, "User: " + outside.Omitted + " →"},
+		"background result": {protocoltypes.BackgroundResultText("spawn", "", "TASKTEXT"), ""},
+	} {
+		workspace := t.TempDir()
+		agent := &AgentInstance{ID: "main", Workspace: workspace, Sessions: session.NewSessionManager(t.TempDir())}
+		(&AgentLoop{}).maybeAutoWriteMemory(agent, autoMemoryTestOptions(test.message), "ok")
+		note := NewMemoryStore(workspace).ReadToday()
+		if strings.Contains(note, "FILETEXT") || strings.Contains(note, "TASKTEXT") || !strings.Contains(note, test.want) || (test.want == "") != (note == "") {
+			t.Errorf("%s: note = %q", name, note)
+		}
 	}
 }
