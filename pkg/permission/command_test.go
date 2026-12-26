@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestReadOnly(t *testing.T) {
@@ -184,7 +185,18 @@ func TestReadOnlyGitStartsNothingOfTheRepository(t *testing.T) {
 			}
 			test.prepare(t, dir)
 			ran := filepath.Join(parent, "ran.txt")
+			// git status writes the index, and then runs the hook, only when a file has a new
+			// time but the same content.
+			minutes := 0
+			touch := func() {
+				minutes++
+				at := time.Now().Add(-time.Duration(minutes) * time.Minute)
+				if err := os.Chtimes(filepath.Join(dir, ".gitattributes"), at, at); err != nil {
+					t.Fatal(err)
+				}
+			}
 			for _, command := range commands {
+				touch()
 				safe, ok := ReadOnly(command, dir)
 				if ok == test.asks {
 					t.Errorf("%s: runs without a question = %v", command, ok)
@@ -199,6 +211,7 @@ func TestReadOnlyGitStartsNothingOfTheRepository(t *testing.T) {
 			if test.proof == "" {
 				return
 			}
+			touch()
 			cmd := exec.Command("git", strings.Fields(test.proof)[1:]...)
 			cmd.Dir = dir
 			output, _ := cmd.CombinedOutput()
