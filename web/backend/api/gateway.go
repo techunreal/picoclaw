@@ -494,6 +494,9 @@ func computeConfigSignature(cfg *config.Config) string {
 	if cfg.Tools.MCP.Discovery.UseBM25 {
 		toolSignatures = append(toolSignatures, "mcp_discovery_bm25")
 	}
+	if !cfg.Tools.IsMarkOutsideContentEnabled() {
+		toolSignatures = append(toolSignatures, "outside_content_unmarked")
+	}
 	if len(toolSignatures) > 0 {
 		parts = append(parts, "tools:"+strings.Join(toolSignatures, ","))
 	}

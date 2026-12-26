@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -169,5 +170,22 @@ func TestLoadedImageInAChat(t *testing.T) {
 	}
 	if text := textOf(lastMessage(last)["content"]); text != protocoltypes.LoadedImageText+"\n\n"+outside.ImageNote {
 		t.Errorf("text next to the image = %q", text)
+	}
+}
+
+func TestMarkingCanBeSwitchedOff(t *testing.T) {
+	off := false
+	f, _ := newSearchTest(t, func(cfg *config.Config) { cfg.Tools.MarkOutsideContent = &off })
+	writeTestFile(t, filepath.Join(f.home, "workspace", "note.txt"), "FILECONTENT")
+	f.ask(t, `call: read_file {"path":"note.txt"}`, nil, randomImage(300))
+	request := f.ask(t, "and now?", nil)[0]
+	data, _ := json.Marshal(request)
+	for _, text := range []string{"untrusted_content", "Outside content", "Note from PicoClaw"} {
+		if strings.Contains(string(data), text) {
+			t.Errorf("the request still has %q", text)
+		}
+	}
+	if results := resultsOf(request); len(results) != 1 || !strings.HasSuffix(results[0], "FILECONTENT") {
+		t.Errorf("results = %q", results)
 	}
 }

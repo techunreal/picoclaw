@@ -35,6 +35,7 @@ See [Sensitive Data Filtering](../security/sensitive_data_filtering.md) for full
 | Config | Type | Default | Description |
 |--------|------|---------|-------------|
 | `filter_sensitive_data` | bool | `true` | Enable/disable filtering |
+| `mark_outside_content` | bool | `true` | Mark text from outside for the model, see [Outside content](../security/outside_content.md) |
 | `filter_min_length` | int | `8` | Minimum content length to trigger filtering |
 
 ## Web Tools

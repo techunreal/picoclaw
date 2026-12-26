@@ -435,13 +435,19 @@ func NewAgentInstance(
 		LightCandidates:           lightCandidates,
 		LightProvider:             lightProvider,
 		CandidateProviders:        candidateProviders,
-		Outside:                   newOutsideMarker(workspace, readRestrict, contextBuilder),
+		Outside:                   newOutsideMarker(cfg, workspace, readRestrict, contextBuilder),
 	}
 	instance.storeModelSnapshotLocked()
 	return instance
 }
 
-func newOutsideMarker(workspace string, readRestrict bool, builder *ContextBuilder) *outside.Marker {
+// newOutsideMarker returns nil when the user switched the marking off.
+func newOutsideMarker(
+	cfg *config.Config, workspace string, readRestrict bool, builder *ContextBuilder,
+) *outside.Marker {
+	if !cfg.Tools.IsMarkOutsideContentEnabled() {
+		return nil
+	}
 	marker := &outside.Marker{SkillRoots: builder.skillRoots()}
 	if readRestrict {
 		marker.ReadBase = workspace

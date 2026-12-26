@@ -629,6 +629,7 @@ export function ConfigPage() {
             ),
           },
           tools: {
+            mark_outside_content: form.markOutsideContent,
             cron: {
               allow_command: form.allowCommand,
               exec_timeout_minutes: cronExecTimeoutMinutes,

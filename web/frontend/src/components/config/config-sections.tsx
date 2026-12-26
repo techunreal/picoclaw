@@ -192,6 +192,25 @@ export function AgentDefaultsSection({
       />
 
       <SwitchCardField
+        label={t("pages.config.mark_outside_content")}
+        hint={t("pages.config.mark_outside_content_hint")}
+        layout="setting-row"
+        checked={form.markOutsideContent}
+        onCheckedChange={(checked) =>
+          onFieldChange("markOutsideContent", checked)
+        }
+      >
+        {!form.markOutsideContent && (
+          <p
+            role="alert"
+            className="text-xs text-amber-600 dark:text-amber-400"
+          >
+            {t("pages.config.mark_outside_content_warning")}
+          </p>
+        )}
+      </SwitchCardField>
+
+      <SwitchCardField
         label={t("pages.config.split_on_marker")}
         hint={t("pages.config.split_on_marker_hint")}
         layout="setting-row"
