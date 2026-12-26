@@ -4,7 +4,6 @@ import { useEffect, useState } from "react"
 
 import { getLauncherAuthStatus } from "@/api/launcher-auth"
 import { AppLayout } from "@/components/app-layout"
-import { BrowserApprovalWatcher } from "@/components/browser/browser-approval-watcher"
 import { QuestionWindow } from "@/components/permissions/question-window"
 import { initializeChatStore } from "@/features/chat/controller"
 import { isLauncherAuthPathname } from "@/lib/launcher-login-path"
@@ -94,7 +93,6 @@ const RootLayout = () => {
       )}
       <AppLayout>
         <Outlet />
-        <BrowserApprovalWatcher />
         <QuestionWindow />
         {import.meta.env.DEV ? <TanStackRouterDevtools /> : null}
       </AppLayout>

@@ -10,7 +10,7 @@ import {
 import dayjs from "dayjs"
 import { useTranslation } from "react-i18next"
 
-import type { CronJob } from "@/api/cron"
+import { type CronJob, JOB_KINDS } from "@/api/cron"
 import { CronJobDialog } from "@/components/automation/cron-job-dialog"
 import { describeSchedule, formatRunTime } from "@/components/automation/format"
 import {
@@ -43,6 +43,10 @@ function isSpent(job: CronJob): boolean {
     Boolean(job.payload.incognito) && !job.payload.message && !isCommandJob(job)
   )
 }
+
+// Websites are allowed in the settings of the browser tool and not for a task.
+const skippedSteps = (job: CronJob) =>
+  (job.state.skipped ?? []).filter(({ kind }) => JOB_KINDS.includes(kind))
 
 function jobStatusBadge(job: CronJob, t: (key: string) => string) {
   if (job.state.lastStatus === "chat_closed" && (job.enabled || isSpent(job))) {
@@ -276,14 +280,20 @@ export function CronPage() {
                 </p>
               )}
 
-              {!!job.state.skipped?.length && (
+              {job.state.skipped?.some(({ kind }) => kind === "websites") && (
+                <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+                  {t("cron.allowed.websites")}
+                </p>
+              )}
+
+              {skippedSteps(job).length > 0 && (
                 <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
                   <p className="min-w-56 flex-1">
                     {t("cron.allowed.skipped", {
-                      count: job.state.skipped.length,
+                      count: skippedSteps(job).length,
                       kinds: [
                         ...new Set(
-                          job.state.skipped.map(({ kind }) =>
+                          skippedSteps(job).map(({ kind }) =>
                             t(`permissions.kind.${kind}`),
                           ),
                         ),

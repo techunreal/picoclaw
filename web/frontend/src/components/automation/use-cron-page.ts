@@ -7,6 +7,7 @@ import {
   CronApiError,
   type CronJob,
   type CronJobInput,
+  JOB_KINDS,
   createCronJob,
   deleteCronJob,
   listCronJobs,
@@ -83,12 +84,15 @@ export function useCronPage() {
   const allowMutation = useMutation({
     // The skipped kinds are added to what the task may already do.
     mutationFn: (job: CronJob) =>
-      setCronJobAllowed(job.id, [
-        ...new Set([
-          ...(job.payload.allowed ?? []),
-          ...(job.state.skipped ?? []).map(({ kind }) => kind),
-        ]),
-      ]),
+      setCronJobAllowed(
+        job.id,
+        [
+          ...new Set([
+            ...(job.payload.allowed ?? []),
+            ...(job.state.skipped ?? []).map(({ kind }) => kind),
+          ]),
+        ].filter((kind) => JOB_KINDS.includes(kind)),
+      ),
     onSuccess: () => {
       toast.success(t("cron.allowed.saved"))
       invalidate()

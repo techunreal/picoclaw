@@ -404,7 +404,7 @@ func DefaultConfig() *Config {
 				Headless:         boolPtr(true),
 				MaxOutput:        20000,
 				TimeoutSeconds:   60,
-				PermissionPolicy: "ask",
+				PermissionPolicy: "allow", // see loadConfig for configs without it
 			},
 			Exec: ExecConfig{
 				ToolConfig: ToolConfig{

@@ -11,6 +11,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/browser"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/constants"
+	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
 )
 
 type browserRunner interface {
@@ -20,8 +21,26 @@ type browserRunner interface {
 	RefusalSince(host string, start time.Time) string
 }
 
-type approvalAsker interface {
-	Request(ctx context.Context, domain string, timeout time.Duration) browser.ApprovalDecision
+// WebsiteAnswer is what the user said about a website. Refusal is for the model when it
+// may not be opened.
+type WebsiteAnswer struct {
+	Always  bool
+	Refusal string
+}
+
+type askWebsiteKey struct{}
+
+// WithWebsiteQuestion gives the browser tool a way to ask the user about a website.
+func WithWebsiteQuestion(ctx context.Context, ask func(host string) WebsiteAnswer) context.Context {
+	return context.WithValue(ctx, askWebsiteKey{}, ask)
+}
+
+// AskAboutWebsite refuses when nobody can be asked.
+func AskAboutWebsite(ctx context.Context, host string) WebsiteAnswer {
+	if ask, ok := ctx.Value(askWebsiteKey{}).(func(host string) WebsiteAnswer); ok {
+		return ask(host)
+	}
+	return WebsiteAnswer{Refusal: toolshared.PermissionNobodyThere}
 }
 
 // BrowserTool exposes the agent-browser CLI as a single, compact tool.
@@ -30,7 +49,6 @@ type BrowserTool struct {
 	workspace     string
 	allowRemote   bool
 	unknownPolicy string
-	approvals     approvalAsker
 	allowTemp     func(host string, ttl time.Duration)
 	allowAlways   func(host string)
 }
@@ -56,7 +74,6 @@ func NewBrowserTool(workspace string, cfg config.BrowserToolsConfig) (*BrowserTo
 		workspace:     workspace,
 		allowRemote:   cfg.AllowRemote,
 		unknownPolicy: cfg.UnknownDomainPolicy(),
-		approvals:     browser.DefaultApprovals(),
 		allowTemp:     browser.AllowTemporarily,
 		allowAlways:   browser.AllowHostAlways,
 	}, nil
@@ -162,14 +179,13 @@ func (t *BrowserTool) Execute(ctx context.Context, args map[string]any) *ToolRes
 			case "deny":
 				return ErrorResult("Access to " + host + " is denied by the browser permission policy.")
 			default:
-				decision := t.requestApproval(ctx, host)
-				switch decision {
-				case browser.AllowOnce:
-					t.allowDomainTemporarily(host)
-				case browser.AllowAlways:
+				switch answer := AskAboutWebsite(ctx, host); {
+				case answer.Refusal != "":
+					return ErrorResult(answer.Refusal)
+				case answer.Always:
 					t.allowDomainAlways(host)
 				default:
-					return ErrorResult("The user denied access to " + host + ".")
+					t.allowDomainTemporarily(host)
 				}
 			}
 		}
@@ -318,14 +334,6 @@ func sanitizeBrowserFilename(name string) string {
 		name = name[:120]
 	}
 	return strings.TrimSpace(name)
-}
-
-func (t *BrowserTool) requestApproval(ctx context.Context, host string) browser.ApprovalDecision {
-	asker := t.approvals
-	if asker == nil {
-		asker = browser.DefaultApprovals()
-	}
-	return asker.Request(ctx, host, 90*time.Second)
 }
 
 func (t *BrowserTool) allowDomainTemporarily(host string) {

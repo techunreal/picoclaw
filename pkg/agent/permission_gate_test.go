@@ -841,6 +841,103 @@ func TestReadOnlyGitCommandInAChat(t *testing.T) {
 	}
 }
 
+// siteTool stands for the browser tool, which asks about a site while it runs.
+type siteTool struct {
+	changeTool
+	host    string
+	refusal string
+}
+
+func (*siteTool) Name() string { return "browser" }
+func (s *siteTool) Execute(ctx context.Context, _ map[string]any) *tools.ToolResult {
+	answer := tools.AskAboutWebsite(ctx, s.host)
+	if s.refusal = answer.Refusal; s.refusal != "" {
+		return tools.ErrorResult(s.refusal)
+	}
+	s.runs.Add(1)
+	return tools.SilentResult("OPENED")
+}
+
+// A question about a website waits like the others, without a time limit.
+func TestWebsiteQuestions(t *testing.T) {
+	f := newGateTest(t)
+	site := &siteTool{host: "example.com"}
+	f.al.registry.GetDefaultAgent().Tools.Register(site)
+	open := func() permission.Question {
+		t.Helper()
+		f.send(t, "main", "chat", "call: browser {}")
+		return f.question(t)
+	}
+
+	question := open()
+	want := []permission.Decision{permission.AllowOnce, permission.AllowAlways, permission.Deny}
+	if question.Kind != permission.Websites || question.Reason != "website" || question.Action != "website" ||
+		!slices.Equal(question.Decisions, want) || question.Fields[0].Value != "example.com" {
+		t.Errorf("question = %+v", question)
+	}
+	before := len(f.requests())
+	f.send(t, "main", "second", "hello") // the only place is free
+	waitUntil(t, "the second chat got no answer", func() bool { return len(f.requests()) > before })
+	f.answer(t, question.ID, permission.AllowOnce)
+	f.waitForEnd(t)
+	if site.runs.Load() != 1 {
+		t.Error("the site was not opened")
+	}
+
+	f.answer(t, open().ID, permission.Deny)
+	f.waitForEnd(t)
+	if site.refusal != toolshared.PermissionDenied {
+		t.Errorf("refusal = %q", site.refusal)
+	}
+
+	open()
+	f.send(t, "main", "chat", "never mind")
+	f.waitForEnd(t)
+	if site.refusal != toolshared.PermissionWithdrawn {
+		t.Errorf("refusal = %q", site.refusal)
+	}
+
+	open()
+	f.send(t, "main", "chat", "/stop")
+	f.waitForEnd(t)
+	if len(f.questions()) != 0 || site.runs.Load() != 1 {
+		t.Errorf("%d questions, %d runs", len(f.questions()), site.runs.Load())
+	}
+
+	// The setting of the browser tool counts in every mode.
+	if err := f.al.SetPermissionMode(permission.Unrestricted); err != nil {
+		t.Fatal(err)
+	}
+	f.answer(t, open().ID, permission.Deny)
+	f.waitForEnd(t)
+
+	// "Do not ask" covers public sites and no device at home.
+	f.al.SetNextAnswerAllowed("pico", "pico:chat", true)
+	f.send(t, "main", "chat", "call: browser {}")
+	f.waitForEnd(t)
+	if site.runs.Load() != 2 {
+		t.Error("the site was asked for")
+	}
+	site.host = "192.168.1.1"
+	f.al.SetNextAnswerAllowed("pico", "pico:chat", true)
+	if question := open(); question.Action != "website_network" {
+		t.Errorf("question = %+v", question)
+	}
+	f.answer(t, f.question(t).ID, permission.Deny)
+	f.waitForEnd(t)
+
+	var skipped []permission.Skipped
+	ctx := permission.WithUnattended(context.Background(), &permission.Unattended{
+		Skip: func(s permission.Skipped) { skipped = append(skipped, s) },
+	})
+	if _, err := f.al.ProcessAsAgent(ctx, "main", "call: browser {}", session.CronRunPrefix("job")+"1", "pico", "pico:chat"); err != nil {
+		t.Fatal(err)
+	}
+	if len(skipped) != 1 || skipped[0].Kind != permission.Websites || site.refusal != toolshared.PermissionNobodyThere {
+		t.Errorf("skipped = %+v, refusal = %q", skipped, site.refusal)
+	}
+}
+
 type tapBus struct {
 	*bus.MessageBus
 	told chan string

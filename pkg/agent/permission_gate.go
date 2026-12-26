@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sipeed/picoclaw/pkg/browser"
 	"github.com/sipeed/picoclaw/pkg/constants"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/permission"
@@ -122,6 +123,46 @@ func (al *AgentLoop) toolsAfter(v verdict, agent *AgentInstance) *tools.ToolRegi
 		}
 	}
 	return agent.Tools
+}
+
+// askAboutWebsite asks when the browser settings say so, in every mode. It waits like any
+// other question.
+func (al *AgentLoop) askAboutWebsite(ctx context.Context, ts *turnState, host string) tools.WebsiteAnswer {
+	scope := browser.HostScope(host)
+	a := action{kind: permission.Websites, name: "website"}
+	if scope != browser.ScopePublic {
+		a.name += "_" + string(scope)
+	}
+	a.add("website", host)
+
+	root := ts.root()
+	needed := func() bool {
+		// "Do not ask" does not open the devices at home.
+		return !browser.DefaultApprovals().IsAlwaysAllowed(host) &&
+			(scope != browser.ScopePublic || !root.answerAllows(permission.Websites))
+	}
+	if !needed() {
+		return tools.WebsiteAnswer{}
+	}
+	if root.unattended != nil && root.unattended.Skip != nil {
+		root.unattended.Skip(permission.Skipped{Kind: permission.Websites, Action: a.name})
+	}
+	if root.unattended != nil || al.permissions.ask == nil {
+		return tools.WebsiteAnswer{Refusal: toolshared.PermissionNobodyThere}
+	}
+	question := al.questionFor(ts, a, needed)
+	question.Reason = "website"
+	question.Decisions = []permission.Decision{permission.AllowOnce, permission.AllowAlways, permission.Deny}
+	answer, err := al.askUser(ctx, ts, question)
+	switch {
+	case err != nil:
+		return tools.WebsiteAnswer{Refusal: toolshared.PermissionNobodyThere}
+	case answer.Withdrawn:
+		return tools.WebsiteAnswer{Refusal: toolshared.PermissionWithdrawn}
+	case !answer.Allowed():
+		return tools.WebsiteAnswer{Refusal: toolshared.PermissionDenied}
+	}
+	return tools.WebsiteAnswer{Always: answer.Decision == permission.AllowAlways}
 }
 
 func skipOrAllow(run *permission.Unattended, a action) verdict {

@@ -294,21 +294,12 @@ func TestListOfWebsitesStaysTheSame(t *testing.T) {
 	}
 }
 
-func TestDialogSaysWhatIsAllowed(t *testing.T) {
-	store := NewApprovalStore()
-	for domain, want := range map[string]LocalScope{
+func TestScopeOfTheQuestion(t *testing.T) {
+	for host, want := range map[string]LocalScope{
 		"192.168.1.50": ScopeNetwork, "homeassistant.local": ScopeNetwork, "localhost": ScopeComputer, "example.com": ScopePublic,
 	} {
-		done := make(chan ApprovalDecision, 1)
-		go func() { done <- store.Request(context.Background(), domain, time.Minute) }()
-		var pending []PendingApproval
-		for len(pending) == 0 {
-			pending = store.List()
+		if got := HostScope(host); got != want {
+			t.Errorf("%s: %q", host, got)
 		}
-		if pending[0].Domain != domain || pending[0].Scope != want {
-			t.Errorf("%s: %+v", domain, pending[0])
-		}
-		store.Resolve(pending[0].ID, Deny)
-		<-done
 	}
 }

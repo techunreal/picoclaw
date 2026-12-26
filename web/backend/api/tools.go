@@ -227,7 +227,6 @@ func (h *Handler) registerToolRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/tools/web-search-config", h.handleGetWebSearchConfig)
 	mux.HandleFunc("PUT /api/tools/web-search-config", h.handleUpdateWebSearchConfig)
 	h.registerBrowserSettingsRoutes(mux)
-	h.registerBrowserApprovalRoutes(mux)
 	h.registerMCPRoutes(mux)
 	h.registerVoiceRoutes(mux)
 }

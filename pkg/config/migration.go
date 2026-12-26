@@ -83,6 +83,9 @@ func migrateLegacyAgentDefaultsModel(m map[string]any) {
 // loadConfigV1 loads a version 1 config (current schema)
 func loadConfig(data []byte) (*Config, error) {
 	cfg := DefaultConfig()
+	// A config from before 0.1.73 without the field asked, and still does. Only a new
+	// installation allows all public sites.
+	cfg.Tools.Browser.PermissionPolicy = ""
 	evolutionModeExplicit := configObjectHasField(data, "evolution", "mode")
 	evolutionExplicitWithoutMode := configObjectHasTopLevelField(data, "evolution") && !evolutionModeExplicit
 

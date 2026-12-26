@@ -276,7 +276,7 @@ export function BrowserTab() {
               )}
               description={t(
                 "pages.agent.tools.browser.unlisted_description",
-                "Ask shows Allow once / Always allow / Deny. Allow lets every public site through without asking (not recommended). Deny refuses unlisted sites.",
+                "Allow opens every public site without asking. Ask waits for your answer. Deny refuses sites that are not on the list. Devices at home and PicoClaw itself stay closed.",
               )}
             >
               <Select
@@ -300,7 +300,7 @@ export function BrowserTab() {
                   <SelectItem value="allow">
                     {t(
                       "pages.agent.tools.browser.policy_allow",
-                      "Allow all sites (not recommended)",
+                      "Allow all sites",
                     )}
                   </SelectItem>
                   <SelectItem value="deny">

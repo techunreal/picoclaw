@@ -110,3 +110,20 @@ test("the kinds of a scheduled task are those of the gateway", () => {
     names.map((name) => kinds[name]),
   )
 })
+
+test("a website question names a device at home and this computer", () => {
+  const { browserApproval, pages } = JSON.parse(
+    read("../src/i18n/locales/en.json"),
+  )
+  assert.match(browserApproval.title_network, /home network/)
+  assert.match(browserApproval.description_network, /{{domain}}.*in your home/)
+  assert.match(
+    browserApproval.description_computer,
+    /{{domain}}.*PicoClaw runs/,
+  )
+  const source = read("../src/components/permissions/question-window.tsx")
+  // The scope is a part of the action: website, website_network, website_computer.
+  assert.ok(source.includes("browserApproval.title${scope}"))
+  assert.ok(source.includes("browserApproval.description${scope}"))
+  assert.doesNotMatch(JSON.stringify(pages.agent.tools.browser), /recommended/)
+})

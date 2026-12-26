@@ -2,7 +2,6 @@ package api
 
 import (
 	"bytes"
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
@@ -13,71 +12,6 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	ppid "github.com/sipeed/picoclaw/pkg/pid"
 )
-
-func (h *Handler) registerBrowserApprovalRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/browser/approvals", h.handleListBrowserApprovals)
-	mux.HandleFunc("POST /api/browser/approvals/{id}", h.handleResolveBrowserApproval)
-}
-
-func (h *Handler) handleListBrowserApprovals(w http.ResponseWriter, r *http.Request) {
-	body, status, err := h.callGateway(http.MethodGet, "/browser/approvals", nil)
-	if err != nil {
-		writeBrowserSettingsError(w, status, "gateway_unavailable", err.Error())
-		return
-	}
-	writeRawBrowserSettingsJSON(w, status, body)
-}
-
-func (h *Handler) handleResolveBrowserApproval(w http.ResponseWriter, r *http.Request) {
-	id := strings.TrimSpace(r.PathValue("id"))
-	if id == "" {
-		writeBrowserSettingsError(w, http.StatusBadRequest, "invalid_request", "Approval id is required.")
-		return
-	}
-
-	var body struct {
-		Decision string `json:"decision"`
-	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
-		writeBrowserSettingsError(w, http.StatusBadRequest, "invalid_request", "Invalid JSON request body.")
-		return
-	}
-
-	decision := browser.ApprovalDecision(strings.ToLower(strings.TrimSpace(body.Decision)))
-	switch decision {
-	case browser.AllowOnce, browser.AllowAlways, browser.Deny:
-	default:
-		writeBrowserSettingsError(w, http.StatusBadRequest, "invalid_decision",
-			"decision must be once, always or deny.")
-		return
-	}
-
-	payload, _ := json.Marshal(map[string]string{"decision": string(decision)})
-	responseBody, status, err := h.callGateway(
-		http.MethodPost,
-		"/browser/approvals/"+id,
-		payload,
-	)
-	if err != nil {
-		writeBrowserSettingsError(w, status, "gateway_unavailable", err.Error())
-		return
-	}
-
-	if status == http.StatusOK && decision == browser.AllowAlways {
-		var resolved struct {
-			Domain string `json:"domain"`
-		}
-		if err := json.Unmarshal(responseBody, &resolved); err == nil && resolved.Domain != "" {
-			if err := h.persistBrowserDomain(resolved.Domain); err != nil {
-				writeBrowserSettingsError(w, http.StatusInternalServerError, "save_failed",
-					"Access was granted, but saving the domain failed: "+err.Error())
-				return
-			}
-		}
-	}
-
-	writeRawBrowserSettingsJSON(w, status, responseBody)
-}
 
 // callGateway sends a request to the internal API of the running gateway.
 func (h *Handler) callGateway(method, path string, body []byte) ([]byte, int, error) {

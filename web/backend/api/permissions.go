@@ -1,10 +1,13 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/url"
+
+	"github.com/sipeed/picoclaw/pkg/permission"
 )
 
 // The permissions belong to the running gateway: it asks the questions and stores what the
@@ -37,7 +40,33 @@ func (h *Handler) handlePermissionChange(w http.ResponseWriter, r *http.Request)
 	}
 	path := "/permissions" + r.URL.EscapedPath()[len("/api/permissions"):]
 	answer, status, err := h.callGateway(r.Method, path, body)
+	if err == nil && status == http.StatusOK && r.Method == http.MethodPost {
+		if err := h.keepWebsite(answer); err != nil {
+			writeBrowserSettingsError(w, http.StatusInternalServerError, "save_failed",
+				"Access was granted, but saving the website failed: "+err.Error())
+			return
+		}
+	}
 	writePermissionAnswer(w, answer, status, err)
+}
+
+// keepWebsite writes a website that was always allowed into the list of the browser tool.
+func (h *Handler) keepWebsite(answer []byte) error {
+	var result struct {
+		Decision permission.Decision `json:"decision"`
+		First    bool                `json:"first"`
+		Question permission.Question `json:"question"`
+	}
+	if json.Unmarshal(answer, &result) != nil || !result.First ||
+		result.Decision != permission.AllowAlways || result.Question.Kind != permission.Websites {
+		return nil
+	}
+	for _, field := range result.Question.Fields {
+		if field.Name == "website" {
+			return h.persistBrowserDomain(field.Value)
+		}
+	}
+	return nil
 }
 
 func writePermissionAnswer(w http.ResponseWriter, body []byte, status int, err error) {

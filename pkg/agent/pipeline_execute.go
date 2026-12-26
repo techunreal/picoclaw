@@ -602,6 +602,11 @@ toolLoop:
 		if permitted.readOnly != nil {
 			execCtx = tools.WithReadOnlyCommand(execCtx, *permitted.readOnly)
 		}
+		if toolName == "browser" {
+			execCtx = tools.WithWebsiteQuestion(execCtx, func(host string) tools.WebsiteAnswer {
+				return al.askAboutWebsite(turnCtx, ts, host)
+			})
+		}
 		execCtx = tools.WithToolSessionContext(
 			execCtx,
 			ts.agent.ID,

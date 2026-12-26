@@ -1,6 +1,10 @@
 package config
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestBrowserToolsConfig_UnknownDomainPolicy(t *testing.T) {
 	tests := []struct {
@@ -24,12 +28,33 @@ func TestBrowserToolsConfig_UnknownDomainPolicy(t *testing.T) {
 	}
 }
 
-func TestDefaultBrowserPolicyIsAsk(t *testing.T) {
-	cfg := DefaultConfig()
-	if got := cfg.Tools.Browser.UnknownDomainPolicy(); got != "ask" {
-		t.Fatalf("default policy = %q, want ask", got)
+// A new installation does not ask about websites. A config that exists keeps what it does.
+func TestBrowserPolicyOfNewAndOldConfigs(t *testing.T) {
+	dir := t.TempDir()
+	load := func(content string) string {
+		path := filepath.Join(dir, "config.json")
+		if content == "" {
+			path = filepath.Join(dir, "none.json")
+		} else if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadConfig(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg.Tools.Browser.UnknownDomainPolicy()
 	}
-	if cfg.Tools.Browser.IsAllowAllDomains() {
-		t.Fatal("default policy must not allow all domains")
+	for content, want := range map[string]string{
+		"":              "allow",
+		`{"version":3}`: "ask",
+		`{"version":3,"tools":{"browser":{"enabled":true}}}`:                                        "ask",
+		`{"version":3,"tools":{"browser":{"permission_policy":"ask"}}}`:                             "ask",
+		`{"version":3,"tools":{"browser":{"permission_policy":"deny"}}}`:                            "deny",
+		`{"version":3,"tools":{"browser":{"allow_all_domains":true}}}`:                              "allow",
+		`{"version":3,"tools":{"browser":{"allow_all_domains":false,"permission_policy":"allow"}}}`: "allow",
+	} {
+		if got := load(content); got != want {
+			t.Errorf("%s: policy = %q, want %q", content, got, want)
+		}
 	}
 }

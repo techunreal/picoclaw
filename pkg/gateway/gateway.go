@@ -518,7 +518,6 @@ func setupAndStartServices(
 		authToken,
 		cfg.Tools.IsToolEnabled("cron"),
 	)
-	registerBrowserApprovalAPI(runningServices.ChannelManager, authToken)
 	registerPermissionsAPI(runningServices.ChannelManager, agentLoop, authToken)
 	registerSubagentsAPI(runningServices.ChannelManager, agentLoop, authToken)
 	registerAgentsAPI(runningServices.ChannelManager, agentLoop, authToken)
@@ -739,7 +738,6 @@ func restartServices(
 		runningServices.authToken,
 		cfg.Tools.IsToolEnabled("cron"),
 	)
-	registerBrowserApprovalAPI(runningServices.ChannelManager, runningServices.authToken)
 	registerPermissionsAPI(runningServices.ChannelManager, al, runningServices.authToken)
 	registerSubagentsAPI(runningServices.ChannelManager, al, runningServices.authToken)
 	registerAgentsAPI(runningServices.ChannelManager, al, runningServices.authToken)

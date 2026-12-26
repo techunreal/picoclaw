@@ -1331,9 +1331,9 @@
           "allow_all": "Allow all domains",
           "allow_all_description": "Disables the domain allowlist. Only use this for trusted research tasks.",
           "unlisted_title": "Sites not on the list",
-          "unlisted_description": "Ask shows Allow once / Always allow / Deny. Allow lets every public site through without asking (not recommended). Deny refuses unlisted sites.",
+          "unlisted_description": "Allow opens every public site without asking. Ask waits for your answer. Deny refuses sites that are not on the list. Devices at home and PicoClaw itself stay closed.",
           "policy_ask": "Ask for permission",
-          "policy_allow": "Allow all sites (not recommended)",
+          "policy_allow": "Allow all sites",
           "policy_deny": "Deny unlisted sites",
           "allow_remote": "Allow remote channels",
           "allow_remote_description": "Let external chat channels (Telegram, Discord, ...) drive the browser. Off by default.",
@@ -1949,7 +1949,8 @@
       "skipped_one": "{{count}} step of the last run was skipped, because it needs permission: {{kinds}}.",
       "skipped_other": "{{count}} steps of the last run were skipped, because they need permission: {{kinds}}.",
       "allow": "Allow for this task",
-      "saved": "Allowed. It counts from the next run."
+      "saved": "Allowed. It counts from the next run.",
+      "websites": "A website was skipped, because the browser tool asks for sites that are not on its list. You can change that under Agent > Tools > Browser."
     }
   },
   "backup": {
@@ -2010,10 +2011,7 @@
     "description_network": "{{domain}} is not a public website. It is a device in your home network, such as a router, a camera or a smart home. If you allow it, the agent can open its pages and use them. Other devices stay blocked.",
     "title_computer": "Allow access to this computer?",
     "description_computer": "{{domain}} is not a public website. It is the computer on which PicoClaw runs. If you allow it, the agent can open the pages of other programs that run here. PicoClaw itself stays blocked.",
-    "deny": "Deny",
-    "once": "Allow once",
-    "always": "Always allow",
-    "error": "Could not answer the browser permission request."
+    "always": "Always allow"
   },
   "permissions": {
     "mode_label": "Permissions: {{mode}}",
@@ -2105,7 +2103,8 @@
       "tasks": "Scheduled tasks and new skills",
       "files": "File changes",
       "tools": "Tools of MCP servers and devices",
-      "program_files": "Files that other programs run later"
+      "program_files": "Files that other programs run later",
+      "websites": "Websites that are not on the list of the browser tool"
     },
     "always": "Always allow this command",
     "always_hint": "Exactly this text, in this folder, for {{agent}}. If the command runs a script, the script can change later.",

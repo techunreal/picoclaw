@@ -58,8 +58,8 @@ func TestBrowserSettings_Get(t *testing.T) {
 	if response.MaxOutput == 0 || response.TimeoutSeconds == 0 {
 		t.Fatalf("defaults missing: %+v", response)
 	}
-	if response.PermissionPolicy != "ask" {
-		t.Fatalf("permission policy = %q, want ask", response.PermissionPolicy)
+	if response.PermissionPolicy != "allow" { // a new installation
+		t.Fatalf("permission policy = %q, want allow", response.PermissionPolicy)
 	}
 }
 

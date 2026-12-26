@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sipeed/picoclaw/pkg/browser"
 )
 
 type fakeBrowserRunner struct {
@@ -154,79 +153,65 @@ func TestBrowserTool_RemoteChannels(t *testing.T) {
 	}
 }
 
-type fakeApprovalAsker struct {
-	decision browser.ApprovalDecision
-	asked    []string
-}
-
-func (f *fakeApprovalAsker) Request(ctx context.Context, domain string, timeout time.Duration) browser.ApprovalDecision {
-	f.asked = append(f.asked, domain)
-	return f.decision
-}
-
 func TestBrowserTool_DomainApproval(t *testing.T) {
 	runner := &fakeBrowserRunner{allowedHosts: map[string]bool{}}
-	asker := &fakeApprovalAsker{decision: browser.AllowOnce}
 	tool := newTestBrowserTool(t, runner)
-	tool.approvals = asker
-	tool.allowTemp = func(host string, ttl time.Duration) {}
-	tool.allowAlways = func(host string) {}
+	var once, always []string
+	tool.allowTemp = func(host string, _ time.Duration) { once = append(once, host) }
+	tool.allowAlways = func(host string) { always = append(always, host) }
+	open := map[string]any{"action": "open", "url": "https://example.com/"}
 
-	if result := tool.Execute(context.Background(), map[string]any{
-		"action": "open",
-		"url":    "https://example.com/",
-	}); result.IsError {
-		t.Fatalf("allow-once open error = %v", result.ForLLM)
+	for name, test := range map[string]struct {
+		answer       WebsiteAnswer
+		once, always int
+	}{
+		"once":   {once: 1},
+		"always": {answer: WebsiteAnswer{Always: true}, always: 1},
+		"denied": {answer: WebsiteAnswer{Refusal: "NO"}},
+	} {
+		once, always = nil, nil
+		var asked []string
+		ctx := WithWebsiteQuestion(context.Background(), func(host string) WebsiteAnswer {
+			asked = append(asked, host)
+			return test.answer
+		})
+		result := tool.Execute(ctx, open)
+		if result.IsError != (test.answer.Refusal != "") || result.IsError && result.ForLLM != "NO" {
+			t.Errorf("%s: result = %q", name, result.ForLLM)
+		}
+		if len(asked) != 1 || asked[0] != "example.com" || len(once) != test.once || len(always) != test.always {
+			t.Errorf("%s: asked %v, once %v, always %v", name, asked, once, always)
+		}
 	}
-	if len(asker.asked) != 1 || asker.asked[0] != "example.com" {
-		t.Fatalf("asked = %v, want example.com", asker.asked)
-	}
-
-	asker.decision = browser.Deny
-	if result := tool.Execute(context.Background(), map[string]any{
-		"action": "open",
-		"url":    "https://example.com/",
-	}); !result.IsError {
-		t.Fatal("denied domain should fail")
-	}
-
-	asker.decision = browser.AllowAlways
-	if result := tool.Execute(context.Background(), map[string]any{
-		"action": "open",
-		"url":    "https://example.com/",
-	}); result.IsError {
-		t.Fatalf("allow-always open error = %v", result.ForLLM)
+	if result := tool.Execute(context.Background(), open); !result.IsError {
+		t.Error("a website was opened although nobody could be asked")
 	}
 }
 
 func TestBrowserTool_PermissionPolicy(t *testing.T) {
 	runner := &fakeBrowserRunner{allowedHosts: map[string]bool{}}
-	asker := &fakeApprovalAsker{decision: browser.Deny}
 	tool := newTestBrowserTool(t, runner)
-	tool.approvals = asker
+	ctx := WithWebsiteQuestion(context.Background(), func(host string) WebsiteAnswer {
+		t.Errorf("it asked about %s", host)
+		return WebsiteAnswer{Refusal: "NO"}
+	})
 	tool.allowTemp = func(host string, ttl time.Duration) {}
 	tool.allowAlways = func(host string) {}
 
 	tool.unknownPolicy = "deny"
-	if result := tool.Execute(context.Background(), map[string]any{
+	if result := tool.Execute(ctx, map[string]any{
 		"action": "open",
 		"url":    "https://example.com/",
 	}); !result.IsError {
 		t.Fatal("deny policy should reject unlisted site")
 	}
-	if len(asker.asked) != 0 {
-		t.Fatalf("deny policy must not ask, asked = %v", asker.asked)
-	}
 
 	tool.unknownPolicy = "allow"
-	if result := tool.Execute(context.Background(), map[string]any{
+	if result := tool.Execute(ctx, map[string]any{
 		"action": "open",
 		"url":    "https://example.com/",
 	}); result.IsError {
 		t.Fatalf("allow policy open error = %v", result.ForLLM)
-	}
-	if len(asker.asked) != 0 {
-		t.Fatalf("allow policy must not ask, asked = %v", asker.asked)
 	}
 }
 
