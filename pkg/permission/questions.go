@@ -48,7 +48,7 @@ type Question struct {
 	// SessionKey is the chat's session. The page does not need it.
 	SessionKey string `json:"-"`
 	// Background questions do not hold up the chat, so a new message leaves them.
-	Background bool `json:"-"`
+	Background bool `json:"background,omitempty"`
 	// Needed is asked again when the mode or a permission changed.
 	Needed func() bool `json:"-"`
 }

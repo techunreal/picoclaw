@@ -35,6 +35,8 @@ import { ScrollToEndButton } from "@/components/chat/scroll-to-end-button"
 import { TypingIndicator } from "@/components/chat/typing-indicator"
 import { UserMessage } from "@/components/chat/user-message"
 import { PageHeader } from "@/components/page-header"
+import { PermissionMenu } from "@/components/permissions/permission-menu"
+import { WaitingNote } from "@/components/permissions/waiting-note"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -63,6 +65,8 @@ import {
 } from "@/features/chat/draft"
 import { stripLeakedText } from "@/features/chat/leaked-text"
 import { isIncognitoSession } from "@/features/chat/state"
+import { holdsUpChat } from "@/features/permissions/questions"
+import { usePermissions } from "@/features/permissions/use-permissions"
 import { useChatModels } from "@/hooks/use-chat-models"
 import { useChatScroll } from "@/hooks/use-chat-scroll"
 import { useGateway } from "@/hooks/use-gateway"
@@ -216,6 +220,11 @@ export function ChatPage() {
     scrollToEnd,
   } = useChatScroll(activeSessionId)
   const isIncognito = isIncognitoSession(activeSessionId)
+  const { state: permissions } = usePermissions()
+  const isWaiting =
+    permissions.questions?.some((question) =>
+      holdsUpChat(question, activeSessionId),
+    ) ?? false
   let lastUserIndex = -1
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     if (messages[index].role === "user") {
@@ -543,6 +552,8 @@ export function ChatPage() {
           )
         }
       >
+        <PermissionMenu />
+
         <ChatMemoryToggle sessionId={activeSessionId} />
 
         {isIncognito && (
@@ -684,7 +695,7 @@ export function ChatPage() {
 
           <ChatHistoryState historyState={historyState} />
 
-          {isTyping && <TypingIndicator />}
+          {isWaiting ? <WaitingNote /> : isTyping && <TypingIndicator />}
         </div>
       </div>
 

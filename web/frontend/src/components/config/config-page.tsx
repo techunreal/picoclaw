@@ -44,6 +44,7 @@ import {
 } from "@/components/config/form-model"
 import { SignedInBrowsersCard } from "@/components/config/signed-in-browsers-card"
 import { PageHeader } from "@/components/page-header"
+import { AllowedCommandsCard } from "@/components/permissions/allowed-commands-card"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -861,6 +862,8 @@ export function ConfigPage() {
               />
 
               <SignedInBrowsersCard />
+
+              <AllowedCommandsCard />
 
               <FirewallCard />
 
