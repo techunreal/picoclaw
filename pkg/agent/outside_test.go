@@ -9,8 +9,11 @@ import (
 	"testing"
 
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/media"
 	"github.com/sipeed/picoclaw/pkg/outside"
 	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
+	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
 )
 
 const (
@@ -86,8 +89,8 @@ func TestOutsideContentIsMarkedOnlyForTheModel(t *testing.T) {
 	}
 
 	// The next turn and a regenerated answer get the history from the database.
-	for when, raw := range map[string]map[string]string{"next turn": nil, "regenerate": {"regenerate": "true"}} {
-		requests := f.ask(t, "and now?", raw)
+	for _, when := range []string{"next turn", "regenerate"} {
+		requests := f.ask(t, "and now?", map[string]string{when: "true"})
 		results := resultsOf(requests[0])
 		if len(results) != 2 || strings.Count(results[0], outsideOpen) != 1 || strings.Contains(results[1], outsideOpen) {
 			t.Errorf("%s: results = %q", when, results)
@@ -112,4 +115,59 @@ func TestSideQuestionGetsMarkedMessages(t *testing.T) {
 		t.Errorf("results = %q", results)
 	}
 	expectRule(t, "side question", requests[0])
+}
+
+func TestAttachmentsResultsAndImagesInAChat(t *testing.T) {
+	f := newRequestTest(t)
+	file := "[Attached file: plan.txt (text/plain)]\n----- BEGIN ATTACHMENT -----\nFILETEXT\n----- END ATTACHMENT -----"
+	image := randomImage(300)
+	f.ask(t, "Read this.\n\n"+file, nil, image)
+	f.ask(t, protocoltypes.BackgroundResultText("spawn", "", "TASKRESULT"), nil)
+	request := f.ask(t, "and now?", nil)[0]
+	texts := userTexts(request)
+	for _, want := range []string{
+		"Read this.\n\n" + asOutside(file) + "\n\n" + outside.ImageNote, asOutside("TASKRESULT"),
+	} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("%q is not in %q", want, texts)
+		}
+	}
+	if count := strings.Count(texts, outside.ImageNote); count != 1 {
+		t.Errorf("%d notes for one image", count)
+	}
+	if images := imagesOf(request); len(images) != 1 || images[0] != image {
+		t.Errorf("%d images", len(images))
+	}
+	f.expectRaw(t, "Read this.\n\n"+file)
+}
+
+// load_image stores the picture. Its note about the path is the only text that leaves the
+// tags, also when the next turn reads it from the database.
+func TestLoadedImageInAChat(t *testing.T) {
+	f := newRequestTest(t)
+	f.al.SetMediaStore(media.NewFileMediaStore())
+	picture := []byte("\x89PNG\r\n\x1a\n" + strings.Repeat("x", 40))
+	writeTestFile(t, filepath.Join(f.home, "workspace", "a.png"), string(picture))
+	f.send(t, "", "chat", `call: load_image {"path":"a.png"}`)
+	waitUntil(t, "no answer", func() bool {
+		idle := true
+		f.al.activeTurnStates.Range(func(any, any) bool { idle = false; return false })
+		return idle && len(f.requests()) == 2
+	})
+	last := f.requests()[1]
+	next := f.ask(t, "and now?", nil)[0]
+	for when, request := range map[string]map[string]any{"same turn": last, "next turn": next} {
+		results := resultsOf(request)
+		if len(results) != 1 {
+			t.Fatalf("%s: results = %q", when, results)
+		}
+		inside, note, ok := strings.Cut(results[0], outsideClose+"\n")
+		if !ok || !strings.HasPrefix(inside, outsideOpen+"Image loaded: a.png") ||
+			!strings.HasPrefix(note, "Local artifact paths: [image:") || !strings.HasSuffix(note, toolshared.ArtifactPathsLLMNote) {
+			t.Errorf("%s: result = %q", when, results[0])
+		}
+	}
+	if text := textOf(lastMessage(last)["content"]); text != protocoltypes.LoadedImageText+"\n\n"+outside.ImageNote {
+		t.Errorf("text next to the image = %q", text)
+	}
 }

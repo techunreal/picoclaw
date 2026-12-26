@@ -151,20 +151,27 @@ func BackgroundResultText(tool, label, result string) string {
 		backgroundResultStart + result
 }
 
-// BackgroundResult returns the result without the note for the model.
-func (m Message) BackgroundResult() string {
+// SplitTaskResult splits a text in which PicoClaw reports the result of a background task
+// or another agent into the note for the model and the result.
+func SplitTaskResult(content string) (note, result string, ok bool) {
 	for _, format := range [][2]string{
 		{backgroundResultPrefix, backgroundResultStart},
 		{oldBackgroundResultPrefix, "] "},
 		{SubTurnResultPrefix, "] "},
 	} {
-		if strings.HasPrefix(m.Content, format[0]) {
-			if _, result, ok := strings.Cut(m.Content, format[1]); ok {
-				return result
+		if strings.HasPrefix(content, format[0]) {
+			if note, result, ok := strings.Cut(content, format[1]); ok {
+				return note + format[1], result, true
 			}
 		}
 	}
-	return m.Content
+	return "", content, false
+}
+
+// BackgroundResult returns the result without the note for the model.
+func (m Message) BackgroundResult() string {
+	_, result, _ := SplitTaskResult(m.Content)
+	return result
 }
 
 // IsBackgroundResult reports whether the message is a background result that the chat

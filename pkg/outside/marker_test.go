@@ -120,6 +120,18 @@ func TestUnknownCallsAreWrapped(t *testing.T) {
 	}
 }
 
+func TestReusedIDKeepsTheException(t *testing.T) {
+	marked := (&Marker{}).Mark([]message{
+		{Role: "assistant", ToolCalls: []protocoltypes.ToolCall{call("call_0", "exec", nil)}},
+		{Role: "tool", ToolCallID: "call_0", Content: "RESULT"},
+		{Role: "assistant", ToolCalls: []protocoltypes.ToolCall{call("call_0", "tool_search_tool_bm25", nil)}},
+		{Role: "tool", ToolCallID: "call_0", Content: "tools"},
+	})
+	if got := marked[len(marked)-1].Content; got != "tools" {
+		t.Errorf("result = %q", got)
+	}
+}
+
 func TestOwnTextsAreNotWrapped(t *testing.T) {
 	m := &Marker{}
 	for tool, text := range map[string]string{
@@ -327,5 +339,44 @@ func TestRuleIsInTheSystemMessageOnce(t *testing.T) {
 	marked = (&Marker{}).Mark([]message{{Role: "user", Content: "hi"}})
 	if len(marked) != 2 || marked[0].Role != "system" || marked[0].Content != Rule || marked[1].Content != "hi" {
 		t.Errorf("without a system message: %+v", marked)
+	}
+}
+
+func markUser(text string, media ...string) string {
+	marked := (&Marker{}).Mark([]message{{Role: "user", Content: text, Media: media}})
+	return marked[len(marked)-1].Content
+}
+
+func TestResultsOfOtherAgentsAreWrapped(t *testing.T) {
+	background := protocoltypes.BackgroundResultText("spawn", "my task", "")
+	for note, result := range map[string]string{
+		background:                        "RESULT\n\nResult:\nmore",
+		protocoltypes.SubTurnResultPrefix: "RESULT",
+		"[System: async:spawn] ":          "RESULT] more", // before 0.1.67.1
+	} {
+		if got := markUser(note + result); got != note+wrapped(result) {
+			t.Errorf("%q", got)
+		}
+	}
+	for _, typed := range []string{"what does [SubTurn Result] x mean?", "hello", ""} {
+		if got := markUser(typed); got != typed {
+			t.Errorf("the user's text %q became %q", typed, got)
+		}
+	}
+}
+
+func TestImagesGetANote(t *testing.T) {
+	image := "data:image/png;base64,AAAA"
+	if got := markUser("what is it?", image, image); got != "what is it?\n\n"+ImageNote {
+		t.Errorf("%q", got)
+	}
+	if got := markUser("", image); got != ImageNote {
+		t.Errorf("only an image: %q", got)
+	}
+	if got := markUser("listen", "data:audio/wav;base64,AAAA"); got != "listen" {
+		t.Errorf("audio: %q", got)
+	}
+	if got := markResult(&Marker{}, "exec", nil, message{Content: "RESULT", Media: []string{image}}); got != wrapped("RESULT")+"\n\n"+ImageNote {
+		t.Errorf("result with an image: %q", got)
 	}
 }
