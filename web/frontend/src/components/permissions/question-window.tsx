@@ -1,7 +1,7 @@
 import { IconChevronDown, IconShieldQuestion } from "@tabler/icons-react"
 import { useMutation } from "@tanstack/react-query"
 import { useAtom } from "jotai"
-import { useEffect, useRef, useState } from "react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
@@ -113,6 +113,53 @@ export function QuestionWindow() {
   )
 }
 
+/** Says when there is more to read: the end of a long command matters most. */
+function Details({ children }: { children: ReactNode }) {
+  const { t } = useTranslation()
+  const box = useRef<HTMLDListElement>(null)
+  const [hasMore, setHasMore] = useState(false)
+  useEffect(() => {
+    const element = box.current
+    if (!element) return
+    const check = () =>
+      setHasMore(
+        element.scrollHeight - element.scrollTop - element.clientHeight > 8,
+      )
+    check()
+    element.addEventListener("scroll", check, { passive: true })
+    const observer = new ResizeObserver(check)
+    observer.observe(element)
+    return () => {
+      element.removeEventListener("scroll", check)
+      observer.disconnect()
+    }
+  }, [])
+
+  return (
+    <div className="flex min-h-24 flex-1 flex-col">
+      <dl
+        ref={box}
+        className="border-border/60 bg-muted/40 min-h-0 flex-1 space-y-3 overflow-y-auto rounded-lg border p-3"
+        tabIndex={0}
+      >
+        {children}
+      </dl>
+      {hasMore && (
+        <button
+          type="button"
+          className="touch:min-h-11 mt-1 flex items-center gap-1 self-start text-xs font-medium text-amber-700 dark:text-amber-400"
+          onClick={() =>
+            box.current?.scrollTo({ top: box.current.scrollHeight })
+          }
+        >
+          <IconChevronDown className="size-3.5" />
+          {t("permissions.more_below")}
+        </button>
+      )}
+    </div>
+  )
+}
+
 function Question({
   question,
   position,
@@ -197,7 +244,7 @@ function Question({
             {!isHere && chat && (
               <button
                 type="button"
-                className="ml-2 underline underline-offset-2"
+                className="touch:min-h-11 touch:px-2 ml-2 underline underline-offset-2"
                 onClick={() => {
                   onLater()
                   void switchChatSession(chat)
@@ -210,10 +257,7 @@ function Question({
         </DialogHeader>
 
         {!isWebsite && (
-          <dl
-            className="border-border/60 bg-muted/40 min-h-16 flex-1 space-y-3 overflow-y-auto rounded-lg border p-3"
-            tabIndex={0}
-          >
+          <Details key={question.id}>
             {question.fields.map(({ name, value }) => (
               <div key={name}>
                 <dt className="text-muted-foreground text-xs">
@@ -224,7 +268,7 @@ function Question({
                 </dd>
               </div>
             ))}
-          </dl>
+          </Details>
         )}
 
         <div className="flex shrink-0 flex-col gap-2">

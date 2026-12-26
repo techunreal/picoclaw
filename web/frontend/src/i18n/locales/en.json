@@ -2096,6 +2096,7 @@
     "chat": "Allow commands in this chat",
     "deny": "Deny",
     "more": "More options",
+    "more_below": "There is more below. Show the end",
     "also": "Until this answer is finished, also allow:",
     "kind": {
       "commands": "Commands",
