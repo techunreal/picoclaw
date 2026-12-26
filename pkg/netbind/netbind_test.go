@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/sipeed/picoclaw/pkg/netbind/netbindtest"
 )
 
 func TestNormalizeHostInput(t *testing.T) {
@@ -74,6 +76,9 @@ func TestOpenPlan_LocalhostSupportsLoopbackCommunication(t *testing.T) {
 
 func TestOpenPlan_DefaultAnySupportsDualStackLoopback(t *testing.T) {
 	hasIPv4, hasIPv6 := DetectIPFamilies()
+	if netbindtest.Rerun(t) {
+		return
+	}
 
 	plan, err := BuildPlan("", DefaultAny)
 	if err != nil {
@@ -110,6 +115,9 @@ func TestOpenPlan_ExplicitIPv6AnyIsIPv6Only(t *testing.T) {
 	if !hasIPv6 {
 		t.Skip("IPv6 is unavailable in this environment")
 	}
+	if netbindtest.Rerun(t) {
+		return
+	}
 
 	plan, err := BuildPlan("::", DefaultLoopback)
 	if err != nil {
@@ -132,6 +140,9 @@ func TestOpenPlan_ExplicitIPv4AnyIsIPv4Only(t *testing.T) {
 	hasIPv4, hasIPv6 := DetectIPFamilies()
 	if !hasIPv4 {
 		t.Skip("IPv4 is unavailable in this environment")
+	}
+	if netbindtest.Rerun(t) {
+		return
 	}
 
 	plan, err := BuildPlan("0.0.0.0", DefaultLoopback)
@@ -176,6 +187,9 @@ func TestOpenPlan_WildcardRulesKeepIPv4AndIPv6AnyHosts(t *testing.T) {
 	hasIPv4, hasIPv6 := DetectIPFamilies()
 	if !hasIPv4 || !hasIPv6 {
 		t.Skip("dual-stack loopback is unavailable in this environment")
+	}
+	if netbindtest.Rerun(t) {
+		return
 	}
 
 	plan, err := BuildPlan("::,::1,0.0.0.0,127.0.0.1", DefaultLoopback)

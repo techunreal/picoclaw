@@ -11,12 +11,16 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/netbind"
+	"github.com/sipeed/picoclaw/pkg/netbind/netbindtest"
 )
 
 func TestOpenGatewayListeners_HonorsIPv6OnlyHost(t *testing.T) {
 	hasIPv4, hasIPv6 := netbind.DetectIPFamilies()
 	if !hasIPv6 {
 		t.Skip("IPv6 is unavailable in this environment")
+	}
+	if netbindtest.Rerun(t) {
+		return
 	}
 
 	_, result, err := openGatewayListeners("::", 0)

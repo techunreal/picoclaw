@@ -13,6 +13,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/netbind"
+	"github.com/sipeed/picoclaw/pkg/netbind/netbindtest"
 	"github.com/sipeed/picoclaw/web/backend/launcherconfig"
 	"github.com/sipeed/picoclaw/web/backend/middleware"
 )
@@ -490,6 +491,9 @@ func TestOpenLauncherListeners_HonorsIPv6OnlyHost(t *testing.T) {
 	hasIPv4, hasIPv6 := netbind.DetectIPFamilies()
 	if !hasIPv6 {
 		t.Skip("IPv6 is unavailable in this environment")
+	}
+	if netbindtest.Rerun(t) {
+		return
 	}
 
 	result, err := openLauncherListeners("::", false, "0")
