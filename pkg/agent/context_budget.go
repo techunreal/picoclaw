@@ -8,6 +8,7 @@ package agent
 import (
 	"fmt"
 
+	"github.com/sipeed/picoclaw/pkg/outside"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/tokenizer"
 )
@@ -132,10 +133,14 @@ func EstimateToolDefsTokens(defs []providers.ToolDefinition) int {
 }
 
 // estimatePromptTokens returns the estimated prompt size in tokens, including
-// tool definitions but excluding the output reservation.
-func estimatePromptTokens(messages []providers.Message, toolDefs []providers.ToolDefinition) int {
+// tool definitions and what marker adds, but excluding the output reservation.
+func estimatePromptTokens(
+	marker *outside.Marker,
+	messages []providers.Message,
+	toolDefs []providers.ToolDefinition,
+) int {
 	msgTokens := 0
-	for _, m := range messages {
+	for _, m := range marker.Mark(messages) {
 		msgTokens += EstimateMessageTokens(m)
 	}
 	return msgTokens + EstimateToolDefsTokens(toolDefs)
@@ -145,12 +150,13 @@ func estimatePromptTokens(messages []providers.Message, toolDefs []providers.Too
 // and output reserve would exceed the model's context window. This enables
 // proactive compression before calling the LLM, rather than reacting to 400 errors.
 func isOverContextBudget(
+	marker *outside.Marker,
 	contextWindow int,
 	messages []providers.Message,
 	toolDefs []providers.ToolDefinition,
 	maxTokens int,
 ) bool {
-	total := estimatePromptTokens(messages, toolDefs) + maxTokens
+	total := estimatePromptTokens(marker, messages, toolDefs) + maxTokens
 
 	return total > contextWindow
 }
@@ -164,6 +170,7 @@ func isOverContextBudget(
 // task: the summary and the last minTurns turns survive even when the prompt
 // still does not fit (fit reports false in that case).
 func trimHistoryToFitContextWindow(
+	marker *outside.Marker,
 	history []providers.Message,
 	build func([]providers.Message) []providers.Message,
 	contextWindow int,
@@ -176,7 +183,7 @@ func trimHistoryToFitContextWindow(
 	}
 
 	messages := build(history)
-	if !isOverContextBudget(contextWindow, messages, toolDefs, maxTokens) {
+	if !isOverContextBudget(marker, contextWindow, messages, toolDefs, maxTokens) {
 		return history, messages, true
 	}
 
@@ -194,13 +201,13 @@ func trimHistoryToFitContextWindow(
 		}
 
 		messages = build(trimmedHistory)
-		if !isOverContextBudget(contextWindow, messages, toolDefs, maxTokens) {
+		if !isOverContextBudget(marker, contextWindow, messages, toolDefs, maxTokens) {
 			return trimmedHistory, messages, true
 		}
 	}
 
 	messages = build(trimmedHistory)
-	return trimmedHistory, messages, !isOverContextBudget(contextWindow, messages, toolDefs, maxTokens)
+	return trimmedHistory, messages, !isOverContextBudget(marker, contextWindow, messages, toolDefs, maxTokens)
 }
 
 func nextHistoryTrimStart(history []providers.Message) int {

@@ -2,6 +2,7 @@ package toolshared
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/sipeed/picoclaw/pkg/providers"
@@ -11,6 +12,22 @@ const (
 	HandledToolLLMNote   = "The requested output has already been delivered to the user in the current chat. Do not call send_file or any other delivery tool again. If you reply, provide only a brief confirmation."
 	ArtifactPathsLLMNote = "Use `send_file` with one of these paths to send it to the user, or use file/exec tools to save it inside the workspace if requested."
 )
+
+// What the model gets instead of a result when PicoClaw did not run the tool.
+const (
+	SkippedForUserMessage = "Skipped due to queued user message."
+	SkippedForInterrupt   = "Skipped due to graceful interrupt."
+)
+
+// NotAllowedByProfile is the result of a tool that the active turn profile does not allow.
+func NotAllowedByProfile(tool string) string {
+	return fmt.Sprintf("Tool %q is not allowed by the active turn profile.", tool)
+}
+
+// ArtifactNote tells the model which local files a tool made and what it can do with them.
+func ArtifactNote(tags []string) string {
+	return "Local artifact paths: " + strings.Join(tags, " ") + "\n" + ArtifactPathsLLMNote
+}
 
 // ToolResult represents the structured return value from tool execution.
 // It provides clear semantics for different types of results and supports
@@ -84,7 +101,7 @@ func (tr *ToolResult) ContentForLLM() string {
 		}
 	}
 	if len(tr.ArtifactTags) > 0 {
-		artifactNote := "Local artifact paths: " + strings.Join(tr.ArtifactTags, " ") + "\n" + ArtifactPathsLLMNote
+		artifactNote := ArtifactNote(tr.ArtifactTags)
 		if content == "" {
 			content = artifactNote
 		} else if !strings.Contains(content, artifactNote) {

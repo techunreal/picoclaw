@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/outside"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
@@ -31,6 +32,9 @@ type ToolLoopConfig struct {
 	// This is optional and is mainly used by subagent legacy fallback execution
 	// so subagents can reuse the same multimodal media handling as the main loop.
 	MediaResolver func(messages []providers.Message) []providers.Message
+
+	// Outside marks text from outside in what goes to the model. Nil when switched off.
+	Outside *outside.Marker
 }
 
 // ToolLoopResult contains the result of running the tool loop.
@@ -90,6 +94,7 @@ func RunToolLoop(
 		if config.MediaResolver != nil && iteration > 1 {
 			callMessages = config.MediaResolver(messages)
 		}
+		callMessages = config.Outside.Mark(callMessages)
 		response, err := config.Provider.Chat(ctx, callMessages, providerToolDefs, config.Model, llmOpts)
 		if err != nil {
 			logger.ErrorCF("toolloop", "LLM call failed",

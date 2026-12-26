@@ -11,6 +11,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/outside"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/tools"
 )
@@ -467,7 +468,7 @@ func TestTurnProfile_SystemPromptOffUsesExternalPromptOnly(t *testing.T) {
 	if len(provider.messages) != 2 {
 		t.Fatalf("messages len = %d, want system + user", len(provider.messages))
 	}
-	if strings.TrimSpace(provider.messages[0].Content) != "External prompt only." {
+	if provider.messages[0].Content != withRule("External prompt only.") {
 		t.Fatalf("system prompt = %q, want external only", provider.messages[0].Content)
 	}
 }
@@ -497,15 +498,15 @@ func TestTurnProfile_SystemPromptOffBlankTurnStillSendsMessage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("runAgentLoop() error = %v", err)
 	}
-	if len(provider.messages) != 1 {
+	if len(provider.messages) != 2 || provider.messages[0].Content != outside.Rule {
 		t.Fatalf(
-			"provider messages len = %d, want one blank user message: %#v",
+			"provider messages len = %d, want the rule and one blank user message: %#v",
 			len(provider.messages),
 			provider.messages,
 		)
 	}
-	if provider.messages[0].Role != "user" || provider.messages[0].Content != "" {
-		t.Fatalf("provider message = %#v, want blank user message", provider.messages[0])
+	if provider.messages[1].Role != "user" || provider.messages[1].Content != "" {
+		t.Fatalf("provider message = %#v, want blank user message", provider.messages[1])
 	}
 }
 
@@ -539,7 +540,7 @@ func TestTurnProfile_SystemPromptOffAddsToolFallbackWhenToolsVisible(t *testing.
 	if err != nil {
 		t.Fatalf("runAgentLoop() error = %v", err)
 	}
-	if got := strings.TrimSpace(provider.messages[0].Content); got != toolUseSystemPromptRule() {
+	if got := provider.messages[0].Content; got != withRule(toolUseSystemPromptRule()) {
 		t.Fatalf("fallback prompt = %q, want existing tool rule %q", got, toolUseSystemPromptRule())
 	}
 }
@@ -970,7 +971,7 @@ func TestTurnProfile_SystemPromptOffAddsToolFallbackForNativeWebSearch(t *testin
 	if got, _ := provider.lastOpts["native_search"].(bool); !got {
 		t.Fatalf("native_search = %#v, want true", provider.lastOpts["native_search"])
 	}
-	if len(provider.messages) == 0 || provider.messages[0].Content != toolUseSystemPromptRule() {
+	if len(provider.messages) == 0 || provider.messages[0].Content != withRule(toolUseSystemPromptRule()) {
 		t.Fatalf("native-search-only prompt = %#v, want tool fallback", provider.messages)
 	}
 }

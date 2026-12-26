@@ -106,6 +106,10 @@ type Message struct {
 	// for the history; providers do not get it.
 	Origin string `json:"origin,omitempty"`
 
+	// MediaPathTags are the "[image:/path]" tags of the files that belong to this message.
+	// The runtime sets them when it adds the paths to Content; they are not stored or sent.
+	MediaPathTags []string `json:"-"`
+
 	// Prompt metadata is internal to the agent runtime. It records where a
 	// message or system part came from without changing provider/session JSON.
 	PromptLayer  string `json:"-"`

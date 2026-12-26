@@ -631,6 +631,7 @@ func (al *AgentLoop) askSideQuestion(
 	}
 
 	callSideLLM := func(callMessages []providers.Message) (*providers.LLMResponse, error) {
+		callMessages = agent.Outside.Mark(callMessages)
 		if len(activeCandidates) > 1 && al.fallback != nil {
 			fbResult, err := al.fallback.ExecuteCandidate(
 				ctx,

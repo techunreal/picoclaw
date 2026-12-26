@@ -187,6 +187,9 @@ func (p *Pipeline) CallLLM(
 		al.activeRequestsInc()
 		defer al.activeRequestsDec()
 
+		// Last, so that the hooks, the history and every retry work with the original text.
+		messagesForCall = ts.agent.Outside.Mark(messagesForCall)
+
 		if response, handled, streamErr := p.tryConfiguredStreamingLLM(
 			providerCtx,
 			ts,
@@ -437,6 +440,7 @@ func (p *Pipeline) CallLLM(
 			var fit bool
 			var trimmedStableHistory []providers.Message
 			trimmedStableHistory, exec.callMessages, fit = trimHistoryToFitContextWindow(
+				ts.agent.Outside,
 				stableHistory,
 				func(trimmedHistory []providers.Message) []providers.Message {
 					rebuilt := buildMessages(trimmedHistory)

@@ -16,6 +16,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/tools"
+	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
@@ -139,7 +140,7 @@ toolLoop:
 				return false
 			}
 			exec.allResponsesHandled = false
-			denyContent := fmt.Sprintf("Tool %q is not allowed by the active turn profile.", toolName)
+			denyContent := toolshared.NotAllowedByProfile(toolName)
 			al.emitEvent(
 				runtimeevents.KindAgentToolExecSkipped,
 				ts.eventMeta("runTurn", "turn.tool.skipped"),
@@ -342,10 +343,10 @@ toolLoop:
 					skipMessage := ""
 					if len(exec.pendingMessages) > 0 {
 						skipReason = "queued user steering message"
-						skipMessage = "Skipped due to queued user message."
+						skipMessage = toolshared.SkippedForUserMessage
 					} else if gracefulPending, _ := ts.gracefulInterruptRequested(); gracefulPending {
 						skipReason = "graceful interrupt requested"
-						skipMessage = "Skipped due to graceful interrupt."
+						skipMessage = toolshared.SkippedForInterrupt
 					}
 
 					if skipReason != "" {
@@ -724,10 +725,10 @@ toolLoop:
 		skipMessage := ""
 		if len(exec.pendingMessages) > 0 {
 			skipReason = "queued user steering message"
-			skipMessage = "Skipped due to queued user message."
+			skipMessage = toolshared.SkippedForUserMessage
 		} else if gracefulPending, _ := ts.gracefulInterruptRequested(); gracefulPending {
 			skipReason = "graceful interrupt requested"
-			skipMessage = "Skipped due to graceful interrupt."
+			skipMessage = toolshared.SkippedForInterrupt
 		}
 
 		if skipReason != "" {

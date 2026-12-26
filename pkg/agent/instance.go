@@ -16,6 +16,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/media"
 	"github.com/sipeed/picoclaw/pkg/memory"
+	"github.com/sipeed/picoclaw/pkg/outside"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/routing"
 	"github.com/sipeed/picoclaw/pkg/session"
@@ -66,8 +67,10 @@ type AgentInstance struct {
 	Subagents                 *config.SubagentsConfig
 	SkillsFilter              []string
 	MCPServerAllowlist        map[string]struct{}
-	Candidates                []providers.FallbackCandidate
-	ImageCandidates           []providers.FallbackCandidate
+	// Outside marks text from outside in what goes to the model. Nil when switched off.
+	Outside         *outside.Marker
+	Candidates      []providers.FallbackCandidate
+	ImageCandidates []providers.FallbackCandidate
 
 	// Router is non-nil when model routing is configured and the light model
 	// was successfully resolved. It scores each incoming message and decides
@@ -432,9 +435,18 @@ func NewAgentInstance(
 		LightCandidates:           lightCandidates,
 		LightProvider:             lightProvider,
 		CandidateProviders:        candidateProviders,
+		Outside:                   newOutsideMarker(workspace, readRestrict, contextBuilder),
 	}
 	instance.storeModelSnapshotLocked()
 	return instance
+}
+
+func newOutsideMarker(workspace string, readRestrict bool, builder *ContextBuilder) *outside.Marker {
+	marker := &outside.Marker{SkillRoots: builder.skillRoots()}
+	if readRestrict {
+		marker.ReadBase = workspace
+	}
+	return marker
 }
 
 // populateCandidateProvidersFromNames resolves each model name (alias or

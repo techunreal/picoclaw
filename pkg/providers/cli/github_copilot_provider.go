@@ -71,6 +71,20 @@ func (p *GitHubCopilotProvider) Close() {
 	}
 }
 
+// copilotPrompt is the whole chat as one text.
+func copilotPrompt(messages []Message) (string, error) {
+	type tempMessage struct {
+		Role    string `json:"role"`
+		Content string `json:"content"`
+	}
+	out := make([]tempMessage, 0, len(messages))
+	for _, msg := range messages {
+		out = append(out, tempMessage{Role: msg.Role, Content: msg.Content})
+	}
+	data, err := json.Marshal(out)
+	return string(data), err
+}
+
 func (p *GitHubCopilotProvider) Chat(
 	ctx context.Context,
 	messages []Message,
@@ -78,19 +92,7 @@ func (p *GitHubCopilotProvider) Chat(
 	model string,
 	options map[string]any,
 ) (*LLMResponse, error) {
-	type tempMessage struct {
-		Role    string `json:"role"`
-		Content string `json:"content"`
-	}
-	out := make([]tempMessage, 0, len(messages))
-	for _, msg := range messages {
-		out = append(out, tempMessage{
-			Role:    msg.Role,
-			Content: msg.Content,
-		})
-	}
-
-	fullcontent, err := json.Marshal(out)
+	prompt, err := copilotPrompt(messages)
 	if err != nil {
 		return nil, fmt.Errorf("marshal messages: %w", err)
 	}
@@ -103,7 +105,7 @@ func (p *GitHubCopilotProvider) Chat(
 	}
 
 	resp, err := session.SendAndWait(ctx, copilot.MessageOptions{
-		Prompt: string(fullcontent),
+		Prompt: prompt,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to send message to copilot: %w", err)

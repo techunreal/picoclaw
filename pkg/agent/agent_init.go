@@ -308,6 +308,8 @@ func registerSharedTools(
 				return resolveMediaRefs(msgs, al.mediaStore, cfg.Agents.Defaults.GetMaxMediaSize(), 0)
 			})
 
+			subagentManager.SetOutsideMarker(agent.Outside)
+
 			// Set the spawner that links into AgentLoop's turnState
 			subagentManager.SetSpawner(func(
 				ctx context.Context,

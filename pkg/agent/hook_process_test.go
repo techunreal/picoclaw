@@ -96,7 +96,7 @@ func TestAgentLoop_MountProcessHook_ToolRewrite(t *testing.T) {
 	if err != nil {
 		t.Fatalf("runAgentLoop failed: %v", err)
 	}
-	if resp != "ipc:ipc" {
+	if resp != asOutside("ipc:ipc") {
 		t.Fatalf("expected rewritten process-hook tool result, got %q", resp)
 	}
 }
@@ -169,8 +169,8 @@ func TestAgentLoop_MountProcessHook_ApprovalDeny(t *testing.T) {
 	}
 
 	expected := "Tool execution denied by approval hook: blocked by ipc hook"
-	if resp != expected {
-		t.Fatalf("expected %q, got %q", expected, resp)
+	if resp != asOutside(expected) {
+		t.Fatalf("expected %q, got %q", asOutside(expected), resp)
 	}
 
 	events := collectRuntimeEventStream(runtimeCh)

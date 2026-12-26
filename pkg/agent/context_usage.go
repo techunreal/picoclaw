@@ -2,6 +2,8 @@ package agent
 
 import (
 	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/outside"
+	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
 // computeContextUsage estimates current context window consumption for the
@@ -26,7 +28,7 @@ func computeContextUsage(agent *AgentInstance, sessionKey string) *bus.ContextUs
 	// History tokens
 	history := agent.Sessions.GetHistory(sessionKey)
 	historyTokens := 0
-	for _, m := range history {
+	for _, m := range agent.Outside.MarkContent(history) {
 		historyTokens += EstimateMessageTokens(m)
 	}
 
@@ -100,6 +102,9 @@ func estimateSystemContextTokens(agent *AgentInstance, summary string) (systemTo
 	skillTokens = withSkills - base
 	if skillTokens < 0 {
 		skillTokens = 0
+	}
+	if agent.Outside != nil {
+		withSkills += EstimateMessageTokens(providers.Message{Content: outside.Rule})
 	}
 	return withSkills, skillTokens
 }

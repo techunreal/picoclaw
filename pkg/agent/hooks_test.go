@@ -772,7 +772,7 @@ func TestAgentLoop_Hooks_ToolInterceptorCanRewrite(t *testing.T) {
 	if err != nil {
 		t.Fatalf("runAgentLoop failed: %v", err)
 	}
-	if resp != "after:modified" {
+	if resp != asOutside("after:modified") {
 		t.Fatalf("expected rewritten tool result, got %q", resp)
 	}
 }
@@ -886,8 +886,8 @@ func TestAgentLoop_Hooks_ToolApproverCanDeny(t *testing.T) {
 		t.Fatalf("runAgentLoop failed: %v", err)
 	}
 	expected := "Tool execution denied by approval hook: blocked"
-	if resp != expected {
-		t.Fatalf("expected %q, got %q", expected, resp)
+	if resp != asOutside(expected) {
+		t.Fatalf("expected %q, got %q", asOutside(expected), resp)
 	}
 
 	events := collectRuntimeEventStream(runtimeCh)
@@ -969,8 +969,8 @@ func TestAgentLoop_Hooks_ToolRespondAction(t *testing.T) {
 
 	// Verify response comes from hook, not tool
 	expected := "hook-responded: echo_text"
-	if resp != expected {
-		t.Fatalf("expected %q, got %q", expected, resp)
+	if resp != asOutside(expected) {
+		t.Fatalf("expected %q, got %q", asOutside(expected), resp)
 	}
 
 	// Verify event stream has ToolExecEnd, not actual tool execution
@@ -1072,8 +1072,8 @@ func TestAgentLoop_Hooks_ToolDenyAction(t *testing.T) {
 	}
 
 	expected := "Tool execution denied by hook: tool denied by hook"
-	if resp != expected {
-		t.Fatalf("expected %q, got %q", expected, resp)
+	if resp != asOutside(expected) {
+		t.Fatalf("expected %q, got %q", asOutside(expected), resp)
 	}
 }
 

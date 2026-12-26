@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/sipeed/picoclaw/pkg/outside"
 	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
@@ -83,6 +84,9 @@ type SubagentManager struct {
 	// This lets subagents reuse the same media handling behavior as the
 	// main agent loop without importing pkg/agent and creating a cycle.
 	mediaResolver func([]providers.Message) []providers.Message
+
+	// outside marks text from outside in the same path.
+	outside *outside.Marker
 }
 
 func NewSubagentManager(
@@ -115,6 +119,14 @@ func (sm *SubagentManager) SetMediaResolver(
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
 	sm.mediaResolver = resolver
+}
+
+// SetOutsideMarker marks text from outside in what the legacy RunToolLoop fallback path
+// sends to the model. Nil switches it off.
+func (sm *SubagentManager) SetOutsideMarker(marker *outside.Marker) {
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+	sm.outside = marker
 }
 
 // SetLLMOptions sets max tokens and temperature for subagent LLM calls.
@@ -281,6 +293,7 @@ func (sm *SubagentManager) runTask(
 	hasMaxTokens := sm.hasMaxTokens
 	hasTemperature := sm.hasTemperature
 	mediaResolver := sm.mediaResolver
+	marker := sm.outside
 	sm.mu.RUnlock()
 
 	var result *ToolResult
@@ -328,6 +341,7 @@ After completing the task, provide a clear summary of what was done.`
 			MaxIterations: maxIter,
 			LLMOptions:    llmOptions,
 			MediaResolver: mediaResolver,
+			Outside:       marker,
 		}, messages, task.OriginChannel, task.OriginChatID)
 
 		if err == nil {

@@ -135,6 +135,7 @@ func resolveMediaRefs(
 		msg.Media = resolved
 		if len(pathTags) > 0 {
 			msg.Content = injectPathTags(msg.Content, pathTags)
+			msg.MediaPathTags = pathTags
 		}
 		result = append(result, msg)
 

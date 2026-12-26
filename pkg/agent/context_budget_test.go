@@ -696,9 +696,9 @@ func TestIsOverContextBudget(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := isOverContextBudget(tt.contextWindow, tt.messages, tt.toolDefs, tt.maxTokens)
+			got := isOverContextBudget(nil, tt.contextWindow, tt.messages, tt.toolDefs, tt.maxTokens)
 			if got != tt.want {
-				t.Errorf("isOverContextBudget() = %v, want %v", got, tt.want)
+				t.Errorf("isOverContextBudget(nil, ) = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -835,12 +835,12 @@ func TestIsOverContextBudget_RealisticSession(t *testing.T) {
 	}
 
 	// With a large context window, should be within budget.
-	if isOverContextBudget(131072, messages, tools, 32768) {
+	if isOverContextBudget(nil, 131072, messages, tools, 32768) {
 		t.Error("realistic session should be within 131072 context window")
 	}
 
 	// With a tiny context window, should exceed budget.
-	if !isOverContextBudget(500, messages, tools, 32768) {
+	if !isOverContextBudget(nil, 500, messages, tools, 32768) {
 		t.Error("realistic session should exceed 500 context window")
 	}
 }
@@ -860,6 +860,7 @@ func TestTrimHistoryToFitContextWindow_DropsOldestTurns(t *testing.T) {
 	}
 
 	trimmedHistory, messages, fit := trimHistoryToFitContextWindow(
+		nil,
 		history,
 		build,
 		700,
@@ -876,7 +877,7 @@ func TestTrimHistoryToFitContextWindow_DropsOldestTurns(t *testing.T) {
 	if trimmedHistory[0].Content != history[2].Content {
 		t.Fatalf("first kept message = %q, want second turn start", trimmedHistory[0].Content)
 	}
-	if isOverContextBudget(700, messages, nil, 0) {
+	if isOverContextBudget(nil, 700, messages, nil, 0) {
 		t.Fatal("trimmed messages should be within budget")
 	}
 }
@@ -888,6 +889,7 @@ func TestTrimHistoryToFitContextWindow_ClearsSingleOversizedTurn(t *testing.T) {
 	}
 
 	trimmedHistory, messages, fit := trimHistoryToFitContextWindow(
+		nil,
 		history,
 		func(history []providers.Message) []providers.Message {
 			return append([]providers.Message(nil), history...)
@@ -926,6 +928,7 @@ func TestTrimHistoryToFitContextWindow_KeepsMinimumTurns(t *testing.T) {
 	// retention floor and report that the prompt does not fit instead of
 	// dropping every message.
 	trimmedHistory, _, fit := trimHistoryToFitContextWindow(
+		nil,
 		history,
 		build,
 		100,
