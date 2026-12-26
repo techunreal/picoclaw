@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -24,6 +25,8 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/providers"
+	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
@@ -1717,7 +1720,48 @@ func (p *BaiduSearchProvider) Search(
 	return strings.Join(lines, "\n"), nil
 }
 
+// nativeSearchTimeout is longer than for other engines: a model reads the pages first.
+const nativeSearchTimeout = 60 * time.Second
+
+const nativeSearchMaxResults = 10
+
+// nativeSearchProvider lets the provider of the calling model search the web.
+type nativeSearchProvider struct {
+	searcher providers.NativeSearcher
+	model    string
+}
+
+func (p *nativeSearchProvider) Search(
+	ctx context.Context,
+	query string,
+	count int,
+	rangeCode string,
+) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, nativeSearchTimeout)
+	defer cancel()
+	found, err := p.searcher.NativeSearch(ctx, providers.NativeSearch{Model: p.model, Query: query, Period: rangeCode})
+	if err != nil {
+		return "", fmt.Errorf("the search of the model's provider failed: %w", err)
+	}
+	if found.Text == "" && len(found.Sources) == 0 {
+		return fmt.Sprintf("No results for: %s", query), nil
+	}
+	lines := []string{fmt.Sprintf("Results for: %s (via the model's provider)", query)}
+	if found.Text != "" {
+		lines = append(lines, found.Text)
+	}
+	for i, source := range found.Sources[:min(count, len(found.Sources))] {
+		title := collapseWhitespace(source.Title)
+		if title == "" {
+			title = source.URL
+		}
+		lines = append(lines, fmt.Sprintf("%d. %s\n   %s", i+1, title, source.URL))
+	}
+	return strings.Join(lines, "\n"), nil
+}
+
 type WebSearchTool struct {
+	preferNative      bool
 	provider          SearchProvider
 	maxResults        int
 	maxOutputChars    int
@@ -1732,6 +1776,8 @@ type searchCandidate struct {
 }
 
 type WebSearchToolOptions struct {
+	// PreferNative puts the search of the calling model's provider before all others.
+	PreferNative          bool
 	Provider              string
 	BraveAPIKeys          []string
 	BraveMaxResults       int
@@ -1778,6 +1824,7 @@ type WebSearchToolOptions struct {
 
 func WebSearchToolOptionsFromConfig(cfg *config.Config) WebSearchToolOptions {
 	return WebSearchToolOptions{
+		PreferNative:          cfg.Tools.Web.PreferNative,
 		Provider:              cfg.Tools.Web.Provider,
 		BraveAPIKeys:          cfg.Tools.Web.Brave.APIKeys.Values(),
 		BraveMaxResults:       cfg.Tools.Web.Brave.MaxResults,
@@ -2236,16 +2283,25 @@ func NewWebSearchTool(opts WebSearchToolOptions) (*WebSearchTool, error) {
 		return nil, err
 	}
 	candidates := resolver("")
-	if len(candidates) == 0 {
+	if len(candidates) == 0 && !opts.PreferNative {
 		return nil, nil
 	}
 
-	return &WebSearchTool{
-		provider:          candidates[0].provider,
-		maxResults:        candidates[0].maxResults,
+	tool := &WebSearchTool{
+		preferNative:      opts.PreferNative,
 		maxOutputChars:    opts.SearchMaxChars,
 		candidateResolver: resolver,
-	}, nil
+	}
+	if len(candidates) > 0 {
+		tool.provider, tool.maxResults = candidates[0].provider, candidates[0].maxResults
+	}
+	return tool, nil
+}
+
+// OnlyNative reports whether the tool works only for models whose provider can search,
+// because no other search engine is set up.
+func (t *WebSearchTool) OnlyNative() bool {
+	return t.provider == nil && t.providerResolver == nil
 }
 
 func (t *WebSearchTool) Name() string {
@@ -2330,6 +2386,13 @@ func (t *WebSearchTool) Execute(ctx context.Context, args map[string]any) *ToolR
 			provider:   provider,
 			maxResults: maxResults,
 		}}
+	}
+	if t.preferNative {
+		if searcher, model, ok := toolshared.ToolNativeSearch(ctx); ok {
+			candidates = slices.Insert(candidates, 0, searchCandidate{
+				name: "native", provider: &nativeSearchProvider{searcher, model}, maxResults: nativeSearchMaxResults,
+			})
+		}
 	}
 	if len(candidates) == 0 {
 		return ErrorResult("search provider is not configured")

@@ -218,7 +218,7 @@ func TestTranslateTools_FunctionTools(t *testing.T) {
 			},
 		},
 	}
-	result := TranslateTools(tools, false)
+	result := TranslateTools(tools)
 	if len(result) != 1 {
 		t.Fatalf("len(result) = %d, want 1", len(result))
 	}
@@ -234,48 +234,9 @@ func TestTranslateTools_SkipsNonFunction(t *testing.T) {
 	tools := []protocoltypes.ToolDefinition{
 		{Type: "not_function"},
 	}
-	result := TranslateTools(tools, false)
+	result := TranslateTools(tools)
 	if len(result) != 0 {
 		t.Errorf("len(result) = %d, want 0", len(result))
-	}
-}
-
-func TestTranslateTools_WebSearchAppended(t *testing.T) {
-	result := TranslateTools(nil, true)
-	if len(result) != 1 {
-		t.Fatalf("len(result) = %d, want 1", len(result))
-	}
-	if result[0].OfWebSearch == nil {
-		t.Fatal("expected web_search tool")
-	}
-}
-
-func TestTranslateTools_WebSearchReplacesUserDefined(t *testing.T) {
-	tools := []protocoltypes.ToolDefinition{
-		{
-			Type: "function",
-			Function: protocoltypes.ToolFunctionDefinition{
-				Name:       "web_search",
-				Parameters: map[string]any{"type": "object"},
-			},
-		},
-		{
-			Type: "function",
-			Function: protocoltypes.ToolFunctionDefinition{
-				Name:       "read_file",
-				Parameters: map[string]any{"type": "object"},
-			},
-		},
-	}
-	result := TranslateTools(tools, true)
-	if len(result) != 2 {
-		t.Fatalf("len(result) = %d, want 2", len(result))
-	}
-	if result[0].OfFunction == nil || result[0].OfFunction.Name != "read_file" {
-		t.Errorf("first tool should be read_file, got %v", result[0])
-	}
-	if result[1].OfWebSearch == nil {
-		t.Error("second tool should be web_search")
 	}
 }
 
@@ -289,7 +250,7 @@ func TestTranslateTools_DescriptionOmittedWhenEmpty(t *testing.T) {
 			},
 		},
 	}
-	result := TranslateTools(tools, false)
+	result := TranslateTools(tools)
 	if len(result) != 1 {
 		t.Fatalf("len(result) = %d, want 1", len(result))
 	}
@@ -564,7 +525,7 @@ func TestTranslateTools_SerializesToJSON(t *testing.T) {
 			},
 		},
 	}
-	result := TranslateTools(tools, true)
+	result := TranslateTools(tools)
 	data, err := json.Marshal(result)
 	if err != nil {
 		t.Fatalf("json.Marshal error: %v", err)
@@ -572,8 +533,5 @@ func TestTranslateTools_SerializesToJSON(t *testing.T) {
 	s := string(data)
 	if !strings.Contains(s, "test_tool") {
 		t.Errorf("JSON should contain test_tool, got: %s", s)
-	}
-	if !strings.Contains(s, "web_search") {
-		t.Errorf("JSON should contain web_search, got: %s", s)
 	}
 }

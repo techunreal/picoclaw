@@ -197,8 +197,14 @@ Kagi API usage may be billed or limited separately from a normal Kagi subscripti
 
 | Config                   | Type     | Default | Description                                                    |
 |--------------------------|----------|---------|----------------------------------------------------------------|
-| `prefer_native`          | bool     | true    | Prefer provider's native search over configured search engines |
+| `prefer_native`          | bool     | true    | `web_search` asks the provider of the model first              |
 | `private_host_whitelist` | string[] | `[]`    | Private/internal hosts allowed for web fetching                |
+
+With `prefer_native`, `web_search` first uses the search of the model's provider. That works for
+`https://api.openai.com/v1`, for `https://<name>.openai.azure.com/openai/v1` set up as an OpenAI-compatible
+model, and for Codex. Every search is a request of its own with the search query, a fixed instruction and the
+search tool. The chat, the system prompt and the memory are not sent. The provider may charge for it. When it
+fails, the configured search engines are used.
 
 ### `web_search` Tool Parameters
 

@@ -16,9 +16,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openai/openai-go/v3/responses"
+
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/providers/common"
 	"github.com/sipeed/picoclaw/pkg/providers/messageutil"
+	orc "github.com/sipeed/picoclaw/pkg/providers/openai_responses_common"
 	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 )
 
@@ -52,6 +55,7 @@ type Option func(*Provider)
 const (
 	defaultRequestTimeout           = common.DefaultRequestTimeout
 	defaultStreamingReadIdleTimeout = 5 * time.Minute
+	maxSearchResponseBytes          = 2 << 20
 )
 
 var stripModelPrefixProviders = map[string]struct{}{
@@ -156,25 +160,8 @@ func (p *Provider) buildRequestBody(
 		"messages": common.SerializeMessages(p.prepareMessagesForRequest(messages)),
 	}
 
-	// When fallback uses a different provider (e.g. DeepSeek), that provider must not inject web_search_preview.
-	nativeSearch, ok := options["native_search"].(bool)
-	if !ok {
-		// If the option is present but not a bool, log a warning and
-		// treat it as false — web_search_preview must not be injected
-		// when the caller cannot express a well-typed intent.
-		if _, present := options["native_search"]; present {
-			logger.WarnCF(
-				"provider.openai_compat",
-				"native_search option has unexpected type, ignoring",
-				map[string]any{
-					"type": fmt.Sprintf("%T", options["native_search"]),
-				},
-			)
-		}
-	}
-	nativeSearch = nativeSearch && isNativeSearchHost(p.apiBase)
-	if len(tools) > 0 || nativeSearch {
-		requestBody["tools"] = buildToolsList(tools, nativeSearch)
+	if len(tools) > 0 {
+		requestBody["tools"] = tools
 		requestBody["tool_choice"] = "auto"
 	}
 
@@ -523,6 +510,17 @@ func assistantMessageEmpty(msg Message) bool {
 		strings.TrimSpace(msg.ToolCallID) == ""
 }
 
+func (p *Provider) setHeaders(req *http.Request) {
+	req.Header.Set("Content-Type", "application/json")
+	if p.userAgent != "" {
+		req.Header.Set("User-Agent", p.userAgent)
+	}
+	if p.apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+p.apiKey)
+	}
+	p.applyCustomHeaders(req)
+}
+
 func (p *Provider) Chat(
 	ctx context.Context,
 	messages []Message,
@@ -546,14 +544,7 @@ func (p *Provider) Chat(
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
 
-	req.Header.Set("Content-Type", "application/json")
-	if p.userAgent != "" {
-		req.Header.Set("User-Agent", p.userAgent)
-	}
-	if p.apiKey != "" {
-		req.Header.Set("Authorization", "Bearer "+p.apiKey)
-	}
-	p.applyCustomHeaders(req)
+	p.setHeaders(req)
 
 	resp, err := p.httpClient.Do(req)
 	if err != nil {
@@ -1000,22 +991,47 @@ func normalizeModel(model, apiBase string) string {
 	return model
 }
 
-func buildToolsList(tools []ToolDefinition, nativeSearch bool) []any {
-	result := make([]any, 0, len(tools)+1)
-	for _, t := range tools {
-		if nativeSearch && strings.EqualFold(t.Function.Name, "web_search") {
-			continue
-		}
-		result = append(result, t)
+// SupportsNativeSearch reports whether the server has the Responses API, which the search
+// needs. For Azure that is only so under /openai/v1, not for the address of a deployment.
+func (p *Provider) SupportsNativeSearch() bool {
+	u, err := url.Parse(p.apiBase)
+	if err != nil {
+		return false
 	}
-	if nativeSearch {
-		result = append(result, map[string]any{"type": "web_search_preview"})
+	if u.Hostname() == "api.openai.com" {
+		return true
 	}
-	return result
+	return isNativeOpenAIOrAzureEndpoint(p.apiBase) && strings.Trim(u.Path, "/") == "openai/v1"
 }
 
-func (p *Provider) SupportsNativeSearch() bool {
-	return isNativeSearchHost(p.apiBase)
+// NativeSearch lets the server search the web. The extra body fields of the model are for
+// chats and not sent.
+func (p *Provider) NativeSearch(
+	ctx context.Context, search protocoltypes.NativeSearch,
+) (*protocoltypes.NativeSearchResult, error) {
+	search.Model = normalizeModel(search.Model, p.apiBase)
+	data, err := json.Marshal(orc.SearchParams(search))
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal request: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.apiBase+"/responses", bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("failed to create request: %w", err)
+	}
+	p.setHeaders(req)
+	resp, err := p.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("failed to send request: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, &orc.SearchStatusError{Status: resp.StatusCode, Err: common.HandleErrorResponse(resp, p.apiBase)}
+	}
+	var answer responses.Response
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxSearchResponseBytes)).Decode(&answer); err != nil {
+		return nil, fmt.Errorf("failed to parse response: %w", err)
+	}
+	return orc.ParseSearch(&answer)
 }
 
 // isNativeOpenAIOrAzureEndpoint reports whether the given API base points to
@@ -1027,10 +1043,6 @@ func isNativeOpenAIOrAzureEndpoint(apiBase string) bool {
 	}
 	host := u.Hostname()
 	return host == "api.openai.com" || strings.HasSuffix(host, ".openai.azure.com")
-}
-
-func isNativeSearchHost(apiBase string) bool {
-	return isNativeOpenAIOrAzureEndpoint(apiBase)
 }
 
 // supportsPromptCacheKey reports whether the given API base is known to

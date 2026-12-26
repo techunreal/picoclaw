@@ -105,6 +105,12 @@ func (p *nativeSearchCaptureProvider) SupportsNativeSearch() bool {
 	return true
 }
 
+func (p *nativeSearchCaptureProvider) NativeSearch(
+	context.Context, providers.NativeSearch,
+) (*providers.NativeSearchResult, error) {
+	return &providers.NativeSearchResult{Text: "found"}, nil
+}
+
 // toolCallRespProvider returns a tool call response
 type toolCallRespProvider struct {
 	toolName  string
@@ -559,41 +565,6 @@ func TestPipeline_CallLLM_WithToolCall(t *testing.T) {
 	}
 	if exec.normalizedToolCalls[0].Name != "web_search" {
 		t.Errorf("expected tool name 'web_search', got %q", exec.normalizedToolCalls[0].Name)
-	}
-}
-
-func TestPipeline_CallLLM_UsesNativeSearchWithoutClientWebSearchTool(t *testing.T) {
-	provider := &nativeSearchCaptureProvider{}
-	al, agent, cleanup := newTurnCoordTestLoop(t, provider)
-	defer cleanup()
-
-	if _, ok := agent.Tools.Get("web_search"); ok {
-		t.Fatal("expected no client-side web_search tool to be registered")
-	}
-
-	al.cfg.Tools.Web.Enabled = true
-	al.cfg.Tools.Web.PreferNative = true
-
-	pipeline := NewPipeline(al)
-	ts := newTurnState(agent, makeTestProcessOpts("test-session"), turnEventScope{
-		turnID:  "turn-1",
-		context: newTurnContext(nil, nil, nil),
-	})
-
-	exec, err := pipeline.SetupTurn(context.Background(), ts)
-	if err != nil {
-		t.Fatalf("SetupTurn failed: %v", err)
-	}
-
-	ctrl, err := pipeline.CallLLM(context.Background(), context.Background(), ts, exec, 1)
-	if err != nil {
-		t.Fatalf("CallLLM failed: %v", err)
-	}
-	if ctrl != ControlBreak {
-		t.Fatalf("expected ControlBreak, got %v", ctrl)
-	}
-	if got, _ := provider.lastOpts["native_search"].(bool); !got {
-		t.Fatalf("expected native_search=true, got %#v", provider.lastOpts["native_search"])
 	}
 }
 

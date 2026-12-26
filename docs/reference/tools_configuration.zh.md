@@ -139,7 +139,7 @@ Web 工具用于网页搜索和抓取。
 
 | 配置项                   | 类型     | 默认值 | 描述                                           |
 |--------------------------|----------|--------|-------------------------------------------------|
-| `prefer_native`          | bool     | true   | 优先使用 provider 原生搜索而非配置的搜索引擎    |
+| `prefer_native`          | bool     | true   | `web_search` 优先请求模型的 provider（单独请求，仅含搜索词） |
 | `private_host_whitelist` | string[] | `[]`   | 允许 Web 抓取的私有/内部主机白名单              |
 
 ## Exec 工具

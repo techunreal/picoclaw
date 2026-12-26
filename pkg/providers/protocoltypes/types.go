@@ -208,3 +208,22 @@ type ToolFunctionDefinition struct {
 	Description string         `json:"description"`
 	Parameters  map[string]any `json:"parameters"`
 }
+
+// NativeSearch is a web search that the provider of a model does itself.
+type NativeSearch struct {
+	Model string
+	Query string
+	// Period limits the age of the results: "d", "w", "m", "y" or empty.
+	Period string
+}
+
+type NativeSearchSource struct {
+	Title string
+	URL   string
+}
+
+// NativeSearchResult is what a model wrote about the pages it found, and those pages.
+type NativeSearchResult struct {
+	Text    string
+	Sources []NativeSearchSource
+}

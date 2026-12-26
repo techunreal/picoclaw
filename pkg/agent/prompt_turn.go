@@ -50,8 +50,8 @@ func promptBuildRequestForTurn(
 	}
 	hasCallableTools := true
 	if ts.profile.Enabled {
-		hasCallableTools = turnProfileHasCallableTools(ts.profile, ts.agent.Tools.ToProviderDefs()) ||
-			turnProfileNativeSearchCallable(cfg, ts.profile, ts.agent)
+		hasCallableTools = turnProfileHasCallableTools(
+			ts.profile, ts.agent.Tools.UsableBy(ts.agent.Provider, ts.agent.Tools.ToProviderDefs()))
 	}
 	if turnProfileSystemPromptOff(ts.profile) {
 		req.SuppressDefaultSystemPrompt = true
@@ -145,24 +145,6 @@ func applyInboundIncognito(
 	store.SetSessionEphemeral(sessionKey, true)
 }
 
-func turnProfileNativeSearchCallable(
-	cfg *config.Config,
-	profile config.EffectiveTurnProfile,
-	agent *AgentInstance,
-) bool {
-	if cfg == nil || agent == nil {
-		return false
-	}
-	if !cfg.Tools.IsToolEnabled("web") || !cfg.Tools.Web.PreferNative {
-		return false
-	}
-	if !turnProfileToolAllowed(profile, "web_search") {
-		return false
-	}
-	nativeProvider, ok := agent.Provider.(providers.NativeSearchCapable)
-	return ok && nativeProvider.SupportsNativeSearch()
-}
-
 func promptBuildRequestForProcessOptions(
 	agent *AgentInstance,
 	opts processOptions,
@@ -186,7 +168,8 @@ func promptBuildRequestForProcessOptions(
 	profile := opts.TurnProfile
 	hasCallableTools := true
 	if profile.Enabled && agent != nil {
-		hasCallableTools = turnProfileHasCallableTools(profile, agent.Tools.ToProviderDefs())
+		hasCallableTools = turnProfileHasCallableTools(
+			profile, agent.Tools.UsableBy(agent.Provider, agent.Tools.ToProviderDefs()))
 	}
 	if turnProfileSystemPromptOff(profile) {
 		req.SuppressDefaultSystemPrompt = true

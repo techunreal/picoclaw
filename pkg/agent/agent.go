@@ -761,10 +761,4 @@ func (al *AgentLoop) runAgentLoop(
 // makePendingTurnID generates a unique turn ID for placeholder turns.
 // Format: "pending-{sessionKey}-{sequence}"
 
-// isNativeSearchProvider reports whether the given LLM provider implements
-// NativeSearchCapable and returns true for SupportsNativeSearch.
-
-// filterClientWebSearch returns a copy of tools with the client-side
-// web_search tool removed. Used when native provider search is preferred.
-
 // Helper to extract provider from registry for cleanup

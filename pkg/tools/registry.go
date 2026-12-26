@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -393,6 +394,24 @@ func (r *ToolRegistry) GetDefinitions() []map[string]any {
 		definitions = append(definitions, ToolToSchema(r.tools[name].Tool))
 	}
 	return definitions
+}
+
+// UsableBy leaves out the tools that need something the provider of the model does not have:
+// web_search when only the search of the provider is set up.
+func (r *ToolRegistry) UsableBy(
+	provider providers.LLMProvider, defs []providers.ToolDefinition,
+) []providers.ToolDefinition {
+	tool, _ := r.Get("web_search")
+	limited, ok := tool.(interface{ OnlyNative() bool })
+	if !ok || !limited.OnlyNative() {
+		return defs
+	}
+	if searcher, ok := provider.(providers.NativeSearcher); ok && searcher.SupportsNativeSearch() {
+		return defs
+	}
+	return slices.DeleteFunc(slices.Clone(defs), func(def providers.ToolDefinition) bool {
+		return def.Function.Name == tool.Name()
+	})
 }
 
 // ToProviderDefs converts tool definitions to provider-compatible format.

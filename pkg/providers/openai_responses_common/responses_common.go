@@ -160,20 +160,12 @@ func ResolveToolCall(tc protocoltypes.ToolCall) (name string, arguments string, 
 }
 
 // TranslateTools converts internal ToolDefinition entries to the OpenAI Responses API
-// tool format. If enableWebSearch is true, a web_search tool is appended and any
-// user-defined tool named "web_search" is skipped to avoid duplicates.
-func TranslateTools(tools []protocoltypes.ToolDefinition, enableWebSearch bool) []responses.ToolUnionParam {
-	capHint := len(tools)
-	if enableWebSearch {
-		capHint++
-	}
-	result := make([]responses.ToolUnionParam, 0, capHint)
+// tool format.
+func TranslateTools(tools []protocoltypes.ToolDefinition) []responses.ToolUnionParam {
+	result := make([]responses.ToolUnionParam, 0, len(tools))
 
 	for _, t := range tools {
 		if t.Type != "function" {
-			continue
-		}
-		if enableWebSearch && strings.EqualFold(t.Function.Name, "web_search") {
 			continue
 		}
 		ft := responses.FunctionToolParam{
@@ -185,10 +177,6 @@ func TranslateTools(tools []protocoltypes.ToolDefinition, enableWebSearch bool) 
 			ft.Description = openai.Opt(t.Function.Description)
 		}
 		result = append(result, responses.ToolUnionParam{OfFunction: &ft})
-	}
-
-	if enableWebSearch {
-		result = append(result, responses.ToolParamOfWebSearch(responses.WebSearchToolTypeWebSearch))
 	}
 
 	return result

@@ -2,9 +2,12 @@ package oauthprovider
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/openai/openai-go/v3"
@@ -12,6 +15,7 @@ import (
 	"github.com/openai/openai-go/v3/responses"
 
 	orc "github.com/sipeed/picoclaw/pkg/providers/openai_responses_common"
+	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 )
 
 func TestBuildCodexParams_BasicMessage(t *testing.T) {
@@ -21,7 +25,7 @@ func TestBuildCodexParams_BasicMessage(t *testing.T) {
 	params := buildCodexParams(messages, nil, "gpt-4o", map[string]any{
 		"max_tokens":  2048,
 		"temperature": 0.7,
-	}, true)
+	})
 	if params.Model != "gpt-4o" {
 		t.Errorf("Model = %q, want %q", params.Model, "gpt-4o")
 	}
@@ -41,7 +45,7 @@ func TestBuildCodexParams_SystemAsInstructions(t *testing.T) {
 		{Role: "system", Content: "You are helpful"},
 		{Role: "user", Content: "Hi"},
 	}
-	params := buildCodexParams(messages, nil, "gpt-4o", map[string]any{}, true)
+	params := buildCodexParams(messages, nil, "gpt-4o", map[string]any{})
 	if !params.Instructions.Valid() {
 		t.Fatal("Instructions should be set")
 	}
@@ -61,7 +65,7 @@ func TestBuildCodexParams_ToolCallConversation(t *testing.T) {
 		},
 		{Role: "tool", Content: `{"temp": 72}`, ToolCallID: "call_1"},
 	}
-	params := buildCodexParams(messages, nil, "gpt-4o", map[string]any{}, false)
+	params := buildCodexParams(messages, nil, "gpt-4o", map[string]any{})
 	if params.Input.OfInputItemList == nil {
 		t.Fatal("Input.OfInputItemList should not be nil")
 	}
@@ -89,7 +93,7 @@ func TestBuildCodexParams_ToolCallFunctionFallback(t *testing.T) {
 		{Role: "tool", Content: "ok", ToolCallID: "call_1"},
 	}
 
-	params := buildCodexParams(messages, nil, "gpt-4o", map[string]any{}, false)
+	params := buildCodexParams(messages, nil, "gpt-4o", map[string]any{})
 	if params.Input.OfInputItemList == nil {
 		t.Fatal("Input.OfInputItemList should not be nil")
 	}
@@ -125,7 +129,7 @@ func TestBuildCodexParams_WithTools(t *testing.T) {
 			},
 		},
 	}
-	params := buildCodexParams([]Message{{Role: "user", Content: "Hi"}}, tools, "gpt-4o", map[string]any{}, false)
+	params := buildCodexParams([]Message{{Role: "user", Content: "Hi"}}, tools, "gpt-4o", map[string]any{})
 	if len(params.Tools) != 1 {
 		t.Fatalf("len(Tools) = %d, want 1", len(params.Tools))
 	}
@@ -138,62 +142,9 @@ func TestBuildCodexParams_WithTools(t *testing.T) {
 }
 
 func TestBuildCodexParams_StoreIsFalse(t *testing.T) {
-	params := buildCodexParams([]Message{{Role: "user", Content: "Hi"}}, nil, "gpt-4o", map[string]any{}, false)
+	params := buildCodexParams([]Message{{Role: "user", Content: "Hi"}}, nil, "gpt-4o", map[string]any{})
 	if !params.Store.Valid() || params.Store.Or(true) != false {
 		t.Error("Store should be explicitly set to false")
-	}
-}
-
-func TestBuildCodexParams_DefaultWebSearchEnabled(t *testing.T) {
-	params := buildCodexParams([]Message{{Role: "user", Content: "Hi"}}, nil, "gpt-4o", map[string]any{}, true)
-	if len(params.Tools) != 1 {
-		t.Fatalf("len(Tools) = %d, want 1", len(params.Tools))
-	}
-	if params.Tools[0].OfWebSearch == nil {
-		t.Fatal("Tool should include built-in web_search")
-	}
-	if params.Tools[0].OfWebSearch.Type != responses.WebSearchToolTypeWebSearch {
-		t.Errorf(
-			"Web search tool type = %q, want %q",
-			params.Tools[0].OfWebSearch.Type,
-			responses.WebSearchToolTypeWebSearch,
-		)
-	}
-}
-
-func TestBuildCodexParams_WebSearchFunctionReplacedWithBuiltin(t *testing.T) {
-	tools := []ToolDefinition{
-		{
-			Type: "function",
-			Function: ToolFunctionDefinition{
-				Name:        "web_search",
-				Description: "local web search",
-				Parameters: map[string]any{
-					"type": "object",
-				},
-			},
-		},
-		{
-			Type: "function",
-			Function: ToolFunctionDefinition{
-				Name:        "read_file",
-				Description: "read file",
-				Parameters: map[string]any{
-					"type": "object",
-				},
-			},
-		},
-	}
-
-	params := buildCodexParams([]Message{{Role: "user", Content: "Hi"}}, tools, "gpt-4o", map[string]any{}, true)
-	if len(params.Tools) != 2 {
-		t.Fatalf("len(Tools) = %d, want 2", len(params.Tools))
-	}
-	if params.Tools[0].OfFunction == nil || params.Tools[0].OfFunction.Name != "read_file" {
-		t.Fatalf("first tool should be function read_file, got %#v", params.Tools[0])
-	}
-	if params.Tools[1].OfWebSearch == nil {
-		t.Fatalf("second tool should be built-in web_search, got %#v", params.Tools[1])
 	}
 }
 
@@ -315,14 +266,8 @@ func TestCodexProvider_ChatRoundTrip(t *testing.T) {
 			http.Error(w, "max_output_tokens is not supported", http.StatusBadRequest)
 			return
 		}
-		toolsAny, ok := reqBody["tools"].([]any)
-		if !ok || len(toolsAny) != 1 {
-			http.Error(w, "missing default web search tool", http.StatusBadRequest)
-			return
-		}
-		toolObj, ok := toolsAny[0].(map[string]any)
-		if !ok || toolObj["type"] != "web_search" {
-			http.Error(w, "expected web_search tool", http.StatusBadRequest)
+		if _, ok := reqBody["tools"]; ok {
+			http.Error(w, "a chat must not have tools of its own", http.StatusBadRequest)
 			return
 		}
 
@@ -357,8 +302,7 @@ func TestCodexProvider_ChatRoundTrip(t *testing.T) {
 	provider.client = createOpenAITestClient(server.URL, "test-token", "acc-123")
 
 	messages := []Message{{Role: "user", Content: "Hello"}}
-	// Pass native_search so Codex injects built-in web search (mirrors agent loop when prefer_native is true).
-	opts := map[string]any{"max_tokens": 1024, "native_search": true}
+	opts := map[string]any{"max_tokens": 1024}
 	resp, err := provider.Chat(t.Context(), messages, nil, "gpt-4o", opts)
 	if err != nil {
 		t.Fatalf("Chat() error: %v", err)
@@ -494,64 +438,6 @@ func TestCodexProvider_ChatRoundTrip_OutputItemDoneFallback(t *testing.T) {
 	}
 	if resp.FinishReason != "tool_calls" {
 		t.Errorf("FinishReason = %q, want %q", resp.FinishReason, "tool_calls")
-	}
-}
-
-func TestCodexProvider_ChatRoundTrip_WebSearchDisabled(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/responses" {
-			http.Error(w, "not found: "+r.URL.Path, http.StatusNotFound)
-			return
-		}
-
-		var reqBody map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&reqBody); err != nil {
-			http.Error(w, "invalid json", http.StatusBadRequest)
-			return
-		}
-		if _, ok := reqBody["tools"]; ok {
-			http.Error(w, "tools should be absent when web search disabled", http.StatusBadRequest)
-			return
-		}
-
-		resp := map[string]any{
-			"id":     "resp_test",
-			"object": "response",
-			"status": "completed",
-			"output": []map[string]any{
-				{
-					"id":     "msg_1",
-					"type":   "message",
-					"role":   "assistant",
-					"status": "completed",
-					"content": []map[string]any{
-						{"type": "output_text", "text": "Hi from Codex!"},
-					},
-				},
-			},
-			"usage": map[string]any{
-				"input_tokens":          4,
-				"output_tokens":         3,
-				"total_tokens":          7,
-				"input_tokens_details":  map[string]any{"cached_tokens": 0},
-				"output_tokens_details": map[string]any{"reasoning_tokens": 0},
-			},
-		}
-		writeCompletedSSE(w, resp)
-	}))
-	defer server.Close()
-
-	provider := NewCodexProvider("test-token", "acc-123")
-	provider.enableWebSearch = false
-	provider.client = createOpenAITestClient(server.URL, "test-token", "acc-123")
-
-	messages := []Message{{Role: "user", Content: "Hello"}}
-	resp, err := provider.Chat(t.Context(), messages, nil, "gpt-4o", map[string]any{})
-	if err != nil {
-		t.Fatalf("Chat() error: %v", err)
-	}
-	if resp.Content != "Hi from Codex!" {
-		t.Errorf("Content = %q, want %q", resp.Content, "Hi from Codex!")
 	}
 }
 
@@ -812,4 +698,47 @@ func writeOutputItemDoneSSE(w http.ResponseWriter, item map[string]any, response
 	fmt.Fprintf(w, "event: response.completed\n")
 	fmt.Fprintf(w, "data: %s\n\n", string(completedBytes))
 	fmt.Fprintf(w, "data: [DONE]\n\n")
+}
+
+func TestCodexNativeSearch(t *testing.T) {
+	var body map[string]any
+	status := http.StatusOK
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if status != http.StatusOK {
+			http.Error(w, `{"error":{"message":"no search for SECRETQUERY"}}`, status)
+			return
+		}
+		writeCompletedSSE(w, map[string]any{"id": "resp_1", "object": "response", "status": "completed", "output": []any{
+			map[string]any{"type": "web_search_call", "id": "ws_1", "status": "completed", "action": map[string]any{"type": "search", "query": "q"}},
+			map[string]any{"type": "message", "id": "msg_1", "role": "assistant", "status": "completed", "content": []any{
+				map[string]any{"type": "output_text", "text": "It rains.", "annotations": []any{
+					map[string]any{"type": "url_citation", "title": "A", "url": "https://a.test", "start_index": 0, "end_index": 1},
+				}},
+			}},
+		}})
+	}))
+	defer server.Close()
+	provider := NewCodexProvider("test-token", "acc-123")
+	provider.client = createOpenAITestClient(server.URL, "test-token", "acc-123")
+
+	search := protocoltypes.NativeSearch{Model: "gpt-5", Query: "SECRETQUERY"}
+	result, err := provider.NativeSearch(t.Context(), search)
+	if err != nil || result.Text != "It rains." || len(result.Sources) != 1 || result.Sources[0].URL != "https://a.test" {
+		t.Fatalf("result = %+v, %v", result, err)
+	}
+	want := []string{"include", "input", "instructions", "model", "store", "stream", "tool_choice", "tools"}
+	if got := slices.Sorted(maps.Keys(body)); !slices.Equal(got, want) {
+		t.Errorf("the request has %v, want %v", got, want)
+	}
+	if input, _ := json.Marshal(body["input"]); string(input) != `[{"content":"SECRETQUERY","role":"user"}]` {
+		t.Errorf("input = %s", input)
+	}
+
+	status = http.StatusBadRequest
+	_, err = provider.NativeSearch(t.Context(), search)
+	var own interface{ LogText() string }
+	if !errors.As(err, &own) || own.LogText() != "status 400" {
+		t.Errorf("err = %v", err)
+	}
 }

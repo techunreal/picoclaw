@@ -92,7 +92,7 @@ export function WebSearchGeneralSettings({
           )}
           description={t(
             "pages.agent.tools.web_search.prefer_native_hint",
-            "When enabled, the model may use its built-in search capability instead of the configured provider list.",
+            "web_search first asks the provider of the model, when it can search the web itself (OpenAI, Codex). Every such search is an extra request that the provider may charge for. It has only the search query, not the chat. When it fails, the configured search engines are used.",
           )}
         >
           <Switch

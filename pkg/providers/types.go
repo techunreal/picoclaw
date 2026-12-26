@@ -21,6 +21,9 @@ type (
 	ContentBlock           = protocoltypes.ContentBlock
 	CacheControl           = protocoltypes.CacheControl
 	Attachment             = protocoltypes.Attachment
+	NativeSearch           = protocoltypes.NativeSearch
+	NativeSearchResult     = protocoltypes.NativeSearchResult
+	NativeSearchSource     = protocoltypes.NativeSearchSource
 )
 
 type LLMProvider interface {
@@ -71,13 +74,11 @@ type ThinkingCapable interface {
 	SupportsThinking() bool
 }
 
-// NativeSearchCapable is an optional interface for providers that support
-// built-in web search during LLM inference (e.g. OpenAI web_search_preview,
-// xAI Grok search). When the active provider implements this interface and
-// returns true, the agent loop can hide the client-side web_search tool to
-// avoid duplicate search surfaces and use the provider's native search instead.
-type NativeSearchCapable interface {
+// NativeSearcher is an optional interface for providers that can search the web
+// themselves. web_search uses it like its other search engines, with a request of its own.
+type NativeSearcher interface {
 	SupportsNativeSearch() bool
+	NativeSearch(ctx context.Context, search NativeSearch) (*NativeSearchResult, error)
 }
 
 // FailoverReason classifies why an LLM request failed for fallback decisions.

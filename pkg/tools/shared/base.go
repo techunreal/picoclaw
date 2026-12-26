@@ -3,6 +3,7 @@ package toolshared
 import (
 	"context"
 
+	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/session"
 )
 
@@ -51,7 +52,29 @@ var (
 	ctxKeySessionKey       = &toolCtxKey{"sessionKey"}
 	ctxKeySessionScope     = &toolCtxKey{"sessionScope"}
 	ctxKeyIncognito        = &toolCtxKey{"incognito"}
+	ctxKeyModel            = &toolCtxKey{"model"}
 )
+
+type callingModel struct {
+	provider providers.LLMProvider
+	model    string
+}
+
+// WithToolModel says which model made the call.
+func WithToolModel(ctx context.Context, provider providers.LLMProvider, model string) context.Context {
+	return context.WithValue(ctx, ctxKeyModel, callingModel{provider, model})
+}
+
+// ToolNativeSearch returns the provider of the calling model when it can search the web
+// itself, and the name of the model.
+func ToolNativeSearch(ctx context.Context) (providers.NativeSearcher, string, bool) {
+	calling, _ := ctx.Value(ctxKeyModel).(callingModel)
+	searcher, ok := calling.provider.(providers.NativeSearcher)
+	if !ok || !searcher.SupportsNativeSearch() {
+		return nil, "", false
+	}
+	return searcher, calling.model, true
+}
 
 // WithToolIncognito marks the call of an incognito chat: a tool must not leave the text
 // of the chat on disk. The runtime sets it; the model cannot.

@@ -730,7 +730,7 @@
           "proxy": "Proxy HTTPS",
           "proxy_description": "Proxy HTTP/S global opcional para requisições web subjacentes.",
           "prefer_native": "Preferir Pesquisa Nativa",
-          "prefer_native_hint": "Quando habilitado, o modelo pode usar sua capacidade de pesquisa nativa em vez da lista de provedores configurados.",
+          "prefer_native_hint": "O web_search consulta primeiro o provedor do modelo, quando ele próprio consegue pesquisar na web (OpenAI, Codex). Cada pesquisa desse tipo é uma requisição extra que o provedor pode cobrar. Ela contém apenas o termo pesquisado, não o chat. Se falhar, são usados os mecanismos de busca configurados.",
           "provider_hint": "Habilite este provedor e preencha as configurações de conexão necessárias.",
           "max_results": "Máx. de Resultados",
           "min_interval_seconds": "Segundos entre requisições",

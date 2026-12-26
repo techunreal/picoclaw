@@ -2,6 +2,7 @@ package providers
 
 import (
 	"context"
+	"errors"
 
 	"github.com/sipeed/picoclaw/pkg/providers/common"
 )
@@ -96,8 +97,18 @@ func (p *toolSchemaTransformProvider) SupportsThinking() bool {
 }
 
 func (p *toolSchemaTransformProvider) SupportsNativeSearch() bool {
-	ns, ok := p.delegate.(NativeSearchCapable)
+	ns, ok := p.delegate.(NativeSearcher)
 	return ok && ns.SupportsNativeSearch()
+}
+
+func (p *toolSchemaTransformProvider) NativeSearch(
+	ctx context.Context, search NativeSearch,
+) (*NativeSearchResult, error) {
+	ns, ok := p.delegate.(NativeSearcher)
+	if !ok {
+		return nil, errors.New("the provider cannot search the web")
+	}
+	return ns.NativeSearch(ctx, search)
 }
 
 func (p *toolSchemaTransformProvider) Close() {

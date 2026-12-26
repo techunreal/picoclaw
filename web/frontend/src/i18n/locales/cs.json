@@ -728,7 +728,7 @@
           "proxy": "HTTPS Proxy",
           "proxy_description": "Volitelná globální HTTP/S proxy pro podkladové webové požadavky.",
           "prefer_native": "Preferovat nativní vyhledávání",
-          "prefer_native_hint": "Pokud je aktivní, model může použít vlastní vestavěnou schopnost vyhledávání místo nakonfigurovaného seznamu providerů.",
+          "prefer_native_hint": "web_search se nejprve zeptá poskytovatele modelu, pokud umí sám hledat na webu (OpenAI, Codex). Každé takové hledání je další požadavek, který může poskytovatel účtovat. Obsahuje jen hledaný dotaz, ne chat. Když selže, použijí se nastavené vyhledávače.",
           "provider_hint": "Aktivujte tohoto providera a vyplňte požadovaná nastavení připojení.",
           "max_results": "Max výsledků",
           "min_interval_seconds": "Sekundy mezi požadavky",

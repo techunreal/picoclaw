@@ -39,25 +39,6 @@ func (p *Pipeline) CallLLM(
 	exec.providerToolDefs = ts.agent.Tools.ToProviderDefs()
 	exec.providerToolDefs = filterToolsByTurnProfile(exec.providerToolDefs, ts.profile)
 
-	// Native web search support
-	webSearchEnabled := al.cfg.Tools.IsToolEnabled("web") && turnProfileToolAllowed(ts.profile, "web_search")
-	exec.useNativeSearch = webSearchEnabled && al.cfg.Tools.Web.PreferNative &&
-		func() bool {
-			if ns, ok := exec.activeProvider.(providers.NativeSearchCapable); ok {
-				return ns.SupportsNativeSearch()
-			}
-			return false
-		}()
-	if exec.useNativeSearch {
-		filtered := make([]providers.ToolDefinition, 0, len(exec.providerToolDefs))
-		for _, td := range exec.providerToolDefs {
-			if td.Function.Name != "web_search" {
-				filtered = append(filtered, td)
-			}
-		}
-		exec.providerToolDefs = filtered
-	}
-
 	exec.callMessages = exec.messages
 	if exec.gracefulTerminal {
 		exec.callMessages = append(append([]providers.Message(nil), exec.messages...), ts.interruptHintMessage())
@@ -73,13 +54,9 @@ func (p *Pipeline) CallLLM(
 		"temperature":      ts.agent.Temperature,
 		"prompt_cache_key": ts.agent.ID,
 	}
-	if exec.useNativeSearch {
-		exec.llmOpts["native_search"] = true
-	}
 	applyTurnThinkingOptions(exec, ts.agent, exec.activeProvider, true)
 
 	exec.llmModel = exec.activeModel
-	nativeSearchBeforeHook := exec.useNativeSearch
 
 	// BeforeLLM hook
 	if p.Hooks != nil {
@@ -118,30 +95,6 @@ func (p *Pipeline) CallLLM(
 			return ControlBreak, nil
 		}
 	}
-	exec.useNativeSearch = webSearchEnabled && al.cfg.Tools.Web.PreferNative &&
-		func() bool {
-			if ns, ok := exec.activeProvider.(providers.NativeSearchCapable); ok {
-				return ns.SupportsNativeSearch()
-			}
-			return false
-		}()
-	if nativeSearchBeforeHook && !exec.useNativeSearch {
-		exec.providerToolDefs = restoreToolDefinition(
-			exec.providerToolDefs,
-			filterToolsByTurnProfile(ts.agent.Tools.ToProviderDefs(), ts.profile),
-			"web_search",
-		)
-	}
-	if exec.useNativeSearch {
-		exec.providerToolDefs = filterClientWebSearch(exec.providerToolDefs)
-		if exec.llmOpts == nil {
-			exec.llmOpts = make(map[string]any)
-		}
-		exec.llmOpts["native_search"] = true
-	} else {
-		delete(exec.llmOpts, "native_search")
-	}
-
 	al.emitEvent(
 		runtimeevents.KindAgentLLMRequest,
 		ts.eventMeta("runTurn", "turn.llm.request"),
@@ -190,12 +143,15 @@ func (p *Pipeline) CallLLM(
 		// Last, so that the hooks, the history and every retry work with the original text.
 		messagesForCall = ts.agent.Outside.Mark(messagesForCall)
 
+		exec.calledProvider, exec.calledModel = exec.activeProvider, exec.llmModel
+		activeTools := ts.agent.Tools.UsableBy(exec.activeProvider, toolDefsForCall)
+
 		if response, handled, streamErr := p.tryConfiguredStreamingLLM(
 			providerCtx,
 			ts,
 			exec,
 			messagesForCall,
-			toolDefsForCall,
+			activeTools,
 		); handled {
 			return response, streamErr
 		}
@@ -215,27 +171,6 @@ func (p *Pipeline) CallLLM(
 			}
 			callOpts := shallowCloneLLMOptions(exec.llmOpts)
 			delete(callOpts, "thinking_level")
-			candidateTools := toolDefsForCall
-			candidateNativeSearch := webSearchEnabled && al.cfg.Tools.Web.PreferNative &&
-				func() bool {
-					if ns, ok := candidateProvider.(providers.NativeSearchCapable); ok {
-						return ns.SupportsNativeSearch()
-					}
-					return false
-				}()
-			if candidateNativeSearch {
-				candidateTools = filterClientWebSearch(candidateTools)
-				callOpts["native_search"] = true
-			} else {
-				delete(callOpts, "native_search")
-				if exec.useNativeSearch {
-					candidateTools = restoreToolDefinition(
-						candidateTools,
-						filterToolsByTurnProfile(ts.agent.Tools.ToProviderDefs(), ts.profile),
-						"web_search",
-					)
-				}
-			}
 			candidateCfg := resolveActiveModelConfig(
 				p.Cfg,
 				ts.agent.Workspace,
@@ -246,6 +181,9 @@ func (p *Pipeline) CallLLM(
 			candidateThinking := thinkingSettingsFromModelConfig(candidateCfg)
 			applyThinkingOption(callOpts, candidateProvider, candidateThinking, true, ts.agent.ID)
 			exec.suppressReasoning = shouldSuppressReasoningFor(candidateThinking)
+			// web_search uses the search of the model that asked for it.
+			exec.calledProvider, exec.calledModel = candidateProvider, candidate.Model
+			candidateTools := ts.agent.Tools.UsableBy(candidateProvider, toolDefsForCall)
 			return candidateProvider.Chat(ctx, messagesForCall, candidateTools, candidate.Model, callOpts)
 		}
 
@@ -292,7 +230,7 @@ func (p *Pipeline) CallLLM(
 			}
 			return fbResult.Response, nil
 		}
-		return exec.activeProvider.Chat(providerCtx, messagesForCall, toolDefsForCall, exec.llmModel, exec.llmOpts)
+		return exec.activeProvider.Chat(providerCtx, messagesForCall, activeTools, exec.llmModel, exec.llmOpts)
 	}
 
 	// Retry loop
@@ -715,24 +653,6 @@ func (p *Pipeline) CallLLM(
 	}
 
 	return ControlToolLoop, nil
-}
-
-func restoreToolDefinition(
-	current,
-	available []providers.ToolDefinition,
-	name string,
-) []providers.ToolDefinition {
-	for _, tool := range current {
-		if strings.EqualFold(tool.Function.Name, name) {
-			return current
-		}
-	}
-	for _, tool := range available {
-		if strings.EqualFold(tool.Function.Name, name) {
-			return append(current, tool)
-		}
-	}
-	return current
 }
 
 func (p *Pipeline) applyBeforeLLMModelRewrite(ts *turnState, exec *turnExecution) error {

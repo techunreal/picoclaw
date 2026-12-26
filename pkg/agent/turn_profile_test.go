@@ -331,7 +331,7 @@ func TestTurnProfile_BtwCommandDoesNotAddToolFallbackWhenSystemPromptOff(t *test
 	}
 }
 
-func TestTurnProfile_BtwHookCannotReenableNativeSearchWhenToolsOff(t *testing.T) {
+func TestTurnProfile_BtwHookCannotAddSearchWhenToolsOff(t *testing.T) {
 	cfg := &config.Config{
 		Agents: config.AgentsConfig{
 			Defaults: config.AgentDefaults{
@@ -356,7 +356,7 @@ func TestTurnProfile_BtwHookCannotReenableNativeSearchWhenToolsOff(t *testing.T)
 	al.providerFactory = func(mc *config.ModelConfig) (providers.LLMProvider, string, error) {
 		return provider, "test-model", nil
 	}
-	if err := al.MountHook(NamedHook("enable-native-search", turnProfileEnableNativeSearchHook{})); err != nil {
+	if err := al.MountHook(NamedHook("enable-native-search", turnProfileAddSearchHook{})); err != nil {
 		t.Fatalf("MountHook() error = %v", err)
 	}
 
@@ -375,8 +375,8 @@ func TestTurnProfile_BtwHookCannotReenableNativeSearchWhenToolsOff(t *testing.T)
 	if provider.lastOpts["turn_profile_test_hook"] != true {
 		t.Fatalf("BeforeLLM hook did not run for /btw: %#v", provider.lastOpts)
 	}
-	if provider.lastOpts["native_search"] == true {
-		t.Fatalf("native_search option enabled by /btw hook despite tools.mode=off: %#v", provider.lastOpts)
+	if len(provider.tools) != 0 {
+		t.Fatalf("the model got tools that the profile does not allow: %#v", provider.tools)
 	}
 }
 
@@ -641,9 +641,9 @@ func (h turnProfileAddToolHook) BeforeLLM(
 	return next, HookDecision{Action: HookActionModify}, nil
 }
 
-type turnProfileEnableNativeSearchHook struct{}
+type turnProfileAddSearchHook struct{}
 
-func (h turnProfileEnableNativeSearchHook) BeforeLLM(
+func (h turnProfileAddSearchHook) BeforeLLM(
 	ctx context.Context,
 	req *LLMHookRequest,
 ) (*LLMHookRequest, HookDecision, error) {
@@ -652,11 +652,13 @@ func (h turnProfileEnableNativeSearchHook) BeforeLLM(
 		next.Options = map[string]any{}
 	}
 	next.Options["turn_profile_test_hook"] = true
-	next.Options["native_search"] = true
+	next.Tools = append(next.Tools, providers.ToolDefinition{
+		Type: "function", Function: providers.ToolFunctionDefinition{Name: "web_search"},
+	})
 	return next, HookDecision{Action: HookActionModify}, nil
 }
 
-func (h turnProfileEnableNativeSearchHook) AfterLLM(
+func (h turnProfileAddSearchHook) AfterLLM(
 	ctx context.Context,
 	resp *LLMHookResponse,
 ) (*LLMHookResponse, HookDecision, error) {
@@ -756,7 +758,7 @@ func TestTurnProfile_ToolsCustomFiltersProviderToolsAndHookAdditions(t *testing.
 	}
 }
 
-func TestTurnProfile_ToolsOffDisablesProviderAndNativeSearchTools(t *testing.T) {
+func TestTurnProfile_ToolsOffDisablesSearchOfTheProvider(t *testing.T) {
 	cfg := &config.Config{
 		Tools: config.ToolsConfig{
 			Web: config.WebToolsConfig{
@@ -793,8 +795,8 @@ func TestTurnProfile_ToolsOffDisablesProviderAndNativeSearchTools(t *testing.T) 
 	if err != nil {
 		t.Fatalf("runAgentLoop() error = %v", err)
 	}
-	if provider.lastOpts["native_search"] == true {
-		t.Fatalf("native_search option enabled despite tools.mode=off: %#v", provider.lastOpts)
+	if len(provider.tools) != 0 {
+		t.Fatalf("the model got tools that the profile does not allow: %#v", provider.tools)
 	}
 }
 
@@ -921,8 +923,8 @@ func TestTurnProfile_ToolsCustomAllowsNativeWebSearch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("runAgentLoop() error = %v", err)
 	}
-	if got, _ := provider.lastOpts["native_search"].(bool); !got {
-		t.Fatalf("native_search = %#v, want true", provider.lastOpts["native_search"])
+	if len(provider.tools) != 1 || provider.tools[0].Function.Name != "web_search" {
+		t.Fatalf("tools = %#v, want web_search", provider.tools)
 	}
 }
 
@@ -968,15 +970,15 @@ func TestTurnProfile_SystemPromptOffAddsToolFallbackForNativeWebSearch(t *testin
 	if err != nil {
 		t.Fatalf("runAgentLoop() error = %v", err)
 	}
-	if got, _ := provider.lastOpts["native_search"].(bool); !got {
-		t.Fatalf("native_search = %#v, want true", provider.lastOpts["native_search"])
+	if len(provider.tools) != 1 || provider.tools[0].Function.Name != "web_search" {
+		t.Fatalf("tools = %#v, want web_search", provider.tools)
 	}
 	if len(provider.messages) == 0 || provider.messages[0].Content != withRule(toolUseSystemPromptRule()) {
 		t.Fatalf("native-search-only prompt = %#v, want tool fallback", provider.messages)
 	}
 }
 
-func TestTurnProfile_BeforeLLMHookCannotReenableNativeSearchWhenToolsOff(t *testing.T) {
+func TestTurnProfile_BeforeLLMHookCannotAddSearchWhenToolsOff(t *testing.T) {
 	cfg := &config.Config{
 		Tools: config.ToolsConfig{
 			Web: config.WebToolsConfig{
@@ -1000,7 +1002,7 @@ func TestTurnProfile_BeforeLLMHookCannotReenableNativeSearchWhenToolsOff(t *test
 	}
 	provider := &nativeSearchCaptureProvider{}
 	al := NewAgentLoop(cfg, bus.NewMessageBus(), provider)
-	if err := al.MountHook(NamedHook("enable-native-search", turnProfileEnableNativeSearchHook{})); err != nil {
+	if err := al.MountHook(NamedHook("enable-native-search", turnProfileAddSearchHook{})); err != nil {
 		t.Fatalf("MountHook() error = %v", err)
 	}
 
@@ -1016,12 +1018,12 @@ func TestTurnProfile_BeforeLLMHookCannotReenableNativeSearchWhenToolsOff(t *test
 	if err != nil {
 		t.Fatalf("runAgentLoop() error = %v", err)
 	}
-	if provider.lastOpts["native_search"] == true {
-		t.Fatalf("native_search option enabled by hook despite tools.mode=off: %#v", provider.lastOpts)
+	if len(provider.tools) != 0 {
+		t.Fatalf("the model got tools that the profile does not allow: %#v", provider.tools)
 	}
 }
 
-func TestTurnProfile_BeforeLLMHookCannotReenableNativeSearchWhenCustomToolsResolveEmpty(
+func TestTurnProfile_BeforeLLMHookCannotAddSearchWhenCustomToolsResolveEmpty(
 	t *testing.T,
 ) {
 	cfg := &config.Config{
@@ -1050,7 +1052,7 @@ func TestTurnProfile_BeforeLLMHookCannotReenableNativeSearchWhenCustomToolsResol
 	}
 	provider := &nativeSearchCaptureProvider{}
 	al := NewAgentLoop(cfg, bus.NewMessageBus(), provider)
-	if err := al.MountHook(NamedHook("enable-native-search", turnProfileEnableNativeSearchHook{})); err != nil {
+	if err := al.MountHook(NamedHook("enable-native-search", turnProfileAddSearchHook{})); err != nil {
 		t.Fatalf("MountHook() error = %v", err)
 	}
 
@@ -1066,11 +1068,8 @@ func TestTurnProfile_BeforeLLMHookCannotReenableNativeSearchWhenCustomToolsResol
 	if err != nil {
 		t.Fatalf("runAgentLoop() error = %v", err)
 	}
-	if provider.lastOpts["native_search"] == true {
-		t.Fatalf(
-			"native_search option enabled by hook despite no resolved tools: %#v",
-			provider.lastOpts,
-		)
+	if len(provider.tools) != 0 {
+		t.Fatalf("the model got tools that the profile does not allow: %#v", provider.tools)
 	}
 }
 

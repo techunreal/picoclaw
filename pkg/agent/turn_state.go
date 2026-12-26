@@ -146,7 +146,8 @@ type turnExecution struct {
 	llmModelName        string
 	llmOpts             map[string]any
 	gracefulTerminal    bool
-	useNativeSearch     bool
+	calledProvider      providers.LLMProvider // the one that gave response, also after a fallback
+	calledModel         string
 	ownedProviders      []providers.LLMProvider
 
 	// Phase tracking

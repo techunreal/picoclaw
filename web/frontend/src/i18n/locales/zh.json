@@ -730,7 +730,7 @@
           "proxy": "HTTPS 代理",
           "proxy_description": "用于底层网页请求的可选全局代理配置。",
           "prefer_native": "优先使用模型搜索",
-          "prefer_native_hint": "启用后，模型在支持时可以直接使用自身搜索能力，而不必走已配置的搜索引擎列表。",
+          "prefer_native_hint": "web_search 会先请求模型的提供商（如果它自身支持联网搜索：OpenAI、Codex）。每次这样的搜索都是一次额外的、可能由提供商收费的请求，只包含搜索词，不包含对话内容。失败时使用已配置的搜索引擎。",
           "provider_hint": "启用该服务后，可继续填写所需的连接参数。",
           "max_results": "最大获取结果数",
           "min_interval_seconds": "请求间隔（秒）",

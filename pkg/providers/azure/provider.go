@@ -150,8 +150,7 @@ func (p *Provider) Chat(
 	}
 
 	if len(tools) > 0 {
-		enableWebSearch, _ := options["native_search"].(bool)
-		requestBody.Tools = orc.TranslateTools(tools, enableWebSearch)
+		requestBody.Tools = orc.TranslateTools(tools)
 		requestBody.ToolChoice = responses.ResponseNewParamsToolChoiceUnion{
 			OfToolChoiceMode: openai.Opt(responses.ToolChoiceOptionsAuto),
 		}

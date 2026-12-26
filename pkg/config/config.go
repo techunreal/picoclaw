@@ -1204,11 +1204,9 @@ type WebToolsConfig struct {
 	GLMSearch   GLMSearchConfig    `yaml:"glm_search,omitempty"                                   json:"glm_search"`
 	BaiduSearch BaiduSearchConfig  `yaml:"baidu_search,omitempty"                                 json:"baidu_search"`
 	Provider    string             `yaml:"-"                                                      json:"provider,omitempty" env:"PICOCLAW_TOOLS_WEB_PROVIDER"`
-	// PreferNative controls whether to use provider-native web search when
-	// the active LLM supports it (e.g. OpenAI web_search_preview). When true,
-	// the client-side web_search tool is hidden to avoid duplicate search surfaces,
-	// and the provider's built-in search is used instead. Falls back to client-side
-	// search when the provider does not support native search.
+	// PreferNative makes web_search ask the provider of the model first, when it can
+	// search the web itself (OpenAI, Codex). Every such search is an extra request that
+	// has only the query. When it fails, the other search engines are used.
 	PreferNative bool `yaml:"-" json:"prefer_native" env:"PICOCLAW_TOOLS_WEB_PREFER_NATIVE"`
 	// Proxy is an optional proxy URL for web tools (http/https/socks5/socks5h).
 	// For authenticated proxies, prefer HTTP_PROXY/HTTPS_PROXY env vars instead of embedding credentials in config.

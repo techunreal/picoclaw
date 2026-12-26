@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/providers/openai_compat"
+	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 )
 
 type HTTPProvider struct {
@@ -87,6 +88,12 @@ func (p *HTTPProvider) GetDefaultModel() string {
 
 func (p *HTTPProvider) SupportsNativeSearch() bool {
 	return p.delegate.SupportsNativeSearch()
+}
+
+func (p *HTTPProvider) NativeSearch(
+	ctx context.Context, search protocoltypes.NativeSearch,
+) (*protocoltypes.NativeSearchResult, error) {
+	return p.delegate.NativeSearch(ctx, search)
 }
 
 func (p *HTTPProvider) SupportsThinking() bool {

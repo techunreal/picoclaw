@@ -63,7 +63,7 @@ func (f *requestTest) expectRaw(t *testing.T, contains string) {
 		if err != nil {
 			return err
 		}
-		if strings.Contains(string(data), "untrusted_content") || strings.Contains(string(data), "Outside content") {
+		if strings.Contains(string(data), "<untrusted_content>") || strings.Contains(string(data), "Outside content") {
 			t.Errorf("%s has the tag or the rule", entry.Name())
 		}
 		return nil

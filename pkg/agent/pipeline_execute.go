@@ -564,6 +564,7 @@ toolLoop:
 			ts.opts.Dispatch.SessionScope,
 		)
 		execCtx = tools.WithToolIncognito(execCtx, ts.isIncognito())
+		execCtx = toolshared.WithToolModel(execCtx, exec.calledProvider, exec.calledModel)
 		toolResult := ts.agent.Tools.ExecuteWithContext(
 			execCtx,
 			toolName,
