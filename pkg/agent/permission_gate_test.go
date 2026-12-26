@@ -199,10 +199,14 @@ func TestWhatIsAskedFor(t *testing.T) {
 		outside bool
 		want    bool
 	}{
-		{permission.Normal, never, true, false}, {permission.Normal, restricted, true, false},
-		{permission.Normal, change, false, false}, {permission.Normal, change, true, true},
-		{permission.Restricted, never, true, false}, {permission.Restricted, restricted, false, true},
-		{permission.Restricted, change, false, true}, {permission.Unrestricted, change, true, false},
+		{permission.Normal, never, true, false},
+		{permission.Normal, restricted, true, false},
+		{permission.Normal, change, false, false},
+		{permission.Normal, change, true, true},
+		{permission.Restricted, never, true, false},
+		{permission.Restricted, restricted, false, true},
+		{permission.Restricted, change, false, true},
+		{permission.Unrestricted, change, true, false},
 	} {
 		if got := permission.Needed(row.mode, row.level, row.outside); got != row.want {
 			t.Errorf("%+v: %v", row, got)
