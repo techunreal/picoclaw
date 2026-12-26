@@ -27,8 +27,16 @@ func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipel
 	if ts != nil && ts.agent != nil {
 		modelMu := ts.agent.modelStateMutex()
 		modelMu.RLock()
-		defer modelMu.RUnlock()
+		ts.holdsModel.Store(true)
+		defer func() {
+			ts.holdsModel.Store(false)
+			modelMu.RUnlock()
+		}()
 	}
+	if ts.parentTurnState == nil {
+		al.startPermissions(ctx, ts)
+	}
+	defer ts.endPermissions()
 	turnCtx, turnCancel := context.WithCancel(ctx)
 	defer turnCancel()
 	ts.setTurnCancel(turnCancel)

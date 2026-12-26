@@ -243,6 +243,15 @@ func (r *ToolRegistry) Get(name string) (Tool, bool) {
 	return entry.Tool, true
 }
 
+// Validate reports whether a call has a known tool and the arguments that it needs.
+func (r *ToolRegistry) Validate(name string, args map[string]any) error {
+	tool, ok := r.Get(name)
+	if !ok {
+		return fmt.Errorf("tool %q not found", name)
+	}
+	return validateToolArgs(tool.Parameters(), args)
+}
+
 func (r *ToolRegistry) Execute(ctx context.Context, name string, args map[string]any) *ToolResult {
 	return r.ExecuteWithContext(ctx, name, args, "", "", nil)
 }

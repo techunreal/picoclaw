@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -536,6 +537,15 @@ func (al *AgentLoop) HardAbort(sessionKey string) error {
 	// where rollback happens while children are still writing.
 	// Use isHardAbort=true for hard abort to immediately cancel all children.
 	ts.Finish(true)
+	// Finish does not know the sub-agents of a chat's own turn. The ones that it waits for
+	// have to end, or the stop would wait for them, and for a question of theirs for good.
+	// Tasks in the background go on.
+	for _, child := range al.childTurns(ts) {
+		if !child.background {
+			_ = child.requestHardAbort()
+			child.Finish(true)
+		}
+	}
 
 	// Roll back session history to the state before the turn started. A turn that
 	// the user stopped keeps its history; the turn itself cleans it up.
@@ -547,6 +557,19 @@ func (al *AgentLoop) HardAbort(sessionKey string) error {
 	}
 
 	return nil
+}
+
+func (al *AgentLoop) childTurns(ts *turnState) []*turnState {
+	ts.mu.RLock()
+	ids := slices.Clone(ts.childTurnIDs)
+	ts.mu.RUnlock()
+	var children []*turnState
+	for _, id := range ids {
+		if child := al.getActiveTurnState(id); child != nil {
+			children = append(children, child)
+		}
+	}
+	return children
 }
 
 // ====================== Follow-Up Injection ======================

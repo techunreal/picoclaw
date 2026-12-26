@@ -22,6 +22,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/constants"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/permission"
 )
 
 var (
@@ -296,10 +297,19 @@ func (t *ExecTool) Execute(ctx context.Context, args map[string]any) *ToolResult
 	}
 }
 
-func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolResult {
+type readOnlyCommandKey struct{}
+
+// WithReadOnlyCommand makes exec run the safe form of a command that was not asked for.
+func WithReadOnlyCommand(ctx context.Context, command permission.ReadOnlyCommand) context.Context {
+	return context.WithValue(ctx, readOnlyCommandKey{}, command)
+}
+
+// CommandFolder returns the folder in which "run" would start the command, or the reason why
+// it would not start it at all.
+func (t *ExecTool) CommandFolder(ctx context.Context, args map[string]any) (folder string, refused *ToolResult) {
 	command, ok := args["command"].(string)
 	if !ok {
-		return ErrorResult("command is required")
+		return "", ErrorResult("command is required")
 	}
 
 	// GHSA-pv8c-p6jf-3fpp: block exec from external chat channels (e.g.
@@ -313,11 +323,62 @@ func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolRes
 		}
 		channel = strings.TrimSpace(channel)
 		if channel == "" || !constants.IsLocalCommandChannel(channel) {
-			return ErrorResult(
+			return "", ErrorResult(
 				"exec is restricted to local channels (WebUI/CLI); " +
 					"set tools.exec.allow_remote=true to allow external chat channels",
 			)
 		}
+	}
+
+	cwd := t.workingDir
+	if wd, ok := args["cwd"].(string); ok && wd != "" {
+		if t.restrictToWorkspace && t.workingDir != "" {
+			resolvedWD, err := validatePathWithAllowPaths(wd, t.workingDir, true, t.allowedPathPatterns)
+			if err != nil {
+				return "", ErrorResult("Command blocked by safety guard (" + err.Error() + ")")
+			}
+			cwd = resolvedWD
+		} else {
+			cwd = wd
+		}
+	}
+
+	if cwd == "" {
+		wd, err := os.Getwd()
+		if err == nil {
+			cwd = wd
+		}
+	}
+
+	if guardError := t.guardCommand(command, cwd); guardError != "" {
+		return "", ErrorResult(guardError)
+	}
+
+	// Re-resolve symlinks immediately before execution to shrink the TOCTOU window
+	// between validation and cmd.Dir assignment.
+	if t.restrictToWorkspace && t.workingDir != "" && cwd != t.workingDir {
+		resolved, err := resolveLinks(cwd)
+		if err != nil {
+			return "", ErrorResult(fmt.Sprintf("Command blocked by safety guard (path resolution failed: %v)", err))
+		}
+		if !t.newCommandPaths(resolved).insideWorkspace(resolved) {
+			return "", ErrorResult("Command blocked by safety guard (working directory escaped workspace)")
+		}
+		cwd = resolved
+	}
+
+	return cwd, nil
+}
+
+func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolResult {
+	cwd, refused := t.CommandFolder(ctx, args)
+	if refused != nil {
+		return refused
+	}
+	command, _ := args["command"].(string)
+	var env []string
+	if safe, ok := ctx.Value(readOnlyCommandKey{}).(permission.ReadOnlyCommand); ok {
+		command, env = safe.Run, safe.Env
 	}
 
 	getBoolArg := func(key string) bool {
@@ -338,51 +399,14 @@ func (t *ExecTool) executeRun(ctx context.Context, args map[string]any) *ToolRes
 		}
 	}
 
-	cwd := t.workingDir
-	if wd, ok := args["cwd"].(string); ok && wd != "" {
-		if t.restrictToWorkspace && t.workingDir != "" {
-			resolvedWD, err := validatePathWithAllowPaths(wd, t.workingDir, true, t.allowedPathPatterns)
-			if err != nil {
-				return ErrorResult("Command blocked by safety guard (" + err.Error() + ")")
-			}
-			cwd = resolvedWD
-		} else {
-			cwd = wd
-		}
-	}
-
-	if cwd == "" {
-		wd, err := os.Getwd()
-		if err == nil {
-			cwd = wd
-		}
-	}
-
-	if guardError := t.guardCommand(command, cwd); guardError != "" {
-		return ErrorResult(guardError)
-	}
-
-	// Re-resolve symlinks immediately before execution to shrink the TOCTOU window
-	// between validation and cmd.Dir assignment.
-	if t.restrictToWorkspace && t.workingDir != "" && cwd != t.workingDir {
-		resolved, err := resolveLinks(cwd)
-		if err != nil {
-			return ErrorResult(fmt.Sprintf("Command blocked by safety guard (path resolution failed: %v)", err))
-		}
-		if !t.newCommandPaths(resolved).insideWorkspace(resolved) {
-			return ErrorResult("Command blocked by safety guard (working directory escaped workspace)")
-		}
-		cwd = resolved
-	}
-
 	if isBackground {
-		return t.runBackground(ctx, command, cwd, isPty)
+		return t.runBackground(ctx, command, cwd, env, isPty)
 	}
 
-	return t.runSync(ctx, command, cwd)
+	return t.runSync(ctx, command, cwd, env)
 }
 
-func (t *ExecTool) runSync(ctx context.Context, command, cwd string) *ToolResult {
+func (t *ExecTool) runSync(ctx context.Context, command, cwd string, env []string) *ToolResult {
 	// timeout == 0 means no timeout
 	var cmdCtx context.Context
 	var cancel context.CancelFunc
@@ -401,6 +425,9 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string) *ToolResult
 	}
 	if cwd != "" {
 		cmd.Dir = cwd
+	}
+	if len(env) > 0 {
+		cmd.Env = append(os.Environ(), env...)
 	}
 
 	tree, err := newProcessTree()
@@ -529,7 +556,7 @@ func redactCommand(text, command string) string {
 	return text
 }
 
-func (t *ExecTool) runBackground(ctx context.Context, command, cwd string, ptyEnabled bool) *ToolResult {
+func (t *ExecTool) runBackground(ctx context.Context, command, cwd string, env []string, ptyEnabled bool) *ToolResult {
 	sessionID := generateSessionID()
 	session := &ProcessSession{
 		ID:         sessionID,
@@ -549,6 +576,9 @@ func (t *ExecTool) runBackground(ctx context.Context, command, cwd string, ptyEn
 	}
 	if cwd != "" {
 		cmd.Dir = cwd
+	}
+	if len(env) > 0 {
+		cmd.Env = append(os.Environ(), env...)
 	}
 
 	var stdoutReader io.ReadCloser

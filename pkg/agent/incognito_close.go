@@ -71,6 +71,7 @@ func (al *AgentLoop) CloseIncognitoChat(
 		chat.setClosed(false)
 		return false, err
 	}
+	al.permissions.chats.ForgetChat(channel, chatID)
 	for _, key := range keys {
 		al.ReleaseIncognitoSession(key)
 		al.subagentRuns.hideRunsOf(key)

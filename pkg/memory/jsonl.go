@@ -55,6 +55,9 @@ type SessionMeta struct {
 	// OutsideContent says whether the model has read text from the internet or an
 	// attached file in this session. Sessions from before 0.1.73 do not have it.
 	OutsideContent *bool `json:"outside_content,omitempty"`
+	// WaitingForUser is set while a turn waits for a permission. When it is still set at
+	// the start, PicoClaw was closed in between.
+	WaitingForUser bool `json:"waiting_for_user,omitempty"`
 }
 
 // JSONLStore implements Store using append-only JSONL files.
@@ -254,6 +257,40 @@ func (s *JSONLStore) SetSessionOutsideContent(_ context.Context, sessionKey stri
 	}
 	meta.OutsideContent = &seen
 	return s.writeMeta(sessionKey, meta)
+}
+
+// SetSessionWaiting stores whether a turn of the session waits for the user.
+func (s *JSONLStore) SetSessionWaiting(_ context.Context, sessionKey string, on bool) error {
+	l := s.sessionLock(sessionKey)
+	l.Lock()
+	defer l.Unlock()
+
+	meta, err := s.readMeta(sessionKey)
+	if err != nil {
+		return err
+	}
+	meta.WaitingForUser = on
+	return s.writeMeta(sessionKey, meta)
+}
+
+// WaitingSessions returns the keys of the sessions that have the mark.
+func (s *JSONLStore) WaitingSessions(_ context.Context) ([]string, error) {
+	files, err := filepath.Glob(filepath.Join(s.dir, "*.meta.json"))
+	if err != nil {
+		return nil, err
+	}
+	var keys []string
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			continue
+		}
+		var meta SessionMeta
+		if json.Unmarshal(data, &meta) == nil && meta.WaitingForUser && meta.Key != "" {
+			keys = append(keys, meta.Key)
+		}
+	}
+	return keys, nil
 }
 
 // UpsertSessionMeta stores structured session metadata while preserving

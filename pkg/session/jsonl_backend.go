@@ -96,6 +96,13 @@ type OutsideContentStore interface {
 	SetSessionOutsideContent(sessionKey string, seen bool) error
 }
 
+// WaitingStore remembers which sessions wait for the user, so that a chat can say what
+// happened when PicoClaw was closed meanwhile.
+type WaitingStore interface {
+	SetSessionWaiting(sessionKey string, on bool) error
+	WaitingSessions() ([]string, error)
+}
+
 // SessionMemoryPreferenceStore exposes per-session memory opt-out metadata.
 type SessionMemoryPreferenceStore interface {
 	GetSessionMemoryEnabled(sessionKey string) (enabled bool, found bool)
@@ -271,6 +278,29 @@ func (b *JSONLBackend) SetSessionOutsideContent(sessionKey string, seen bool) er
 		return nil
 	}
 	return store.SetSessionOutsideContent(context.Background(), sessionKey, seen)
+}
+
+type waitingMetaStore interface {
+	SetSessionWaiting(ctx context.Context, sessionKey string, on bool) error
+	WaitingSessions(ctx context.Context) ([]string, error)
+}
+
+// SetSessionWaiting implements WaitingStore. Nothing is stored for an incognito chat.
+func (b *JSONLBackend) SetSessionWaiting(sessionKey string, on bool) error {
+	sessionKey = b.resolveSessionKey(sessionKey)
+	store, ok := b.store.(waitingMetaStore)
+	if !ok || b.isEphemeralKey(sessionKey) || b.isForgotten(sessionKey) {
+		return nil
+	}
+	return store.SetSessionWaiting(context.Background(), sessionKey, on)
+}
+
+// WaitingSessions implements WaitingStore.
+func (b *JSONLBackend) WaitingSessions() ([]string, error) {
+	if store, ok := b.store.(waitingMetaStore); ok {
+		return store.WaitingSessions(context.Background())
+	}
+	return nil, nil
 }
 
 func (b *JSONLBackend) AddMessage(sessionKey, role, content string) {

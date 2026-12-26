@@ -28,6 +28,9 @@ func (al *AgentLoop) ForgetSessions(ctx context.Context, sessionKeys []string) e
 		}
 	}
 	err := al.stopTurns(ctx, func(sessionKey string, _, _ *turnState) bool { return keys[sessionKey] })
+	if err == nil {
+		al.permissions.chats.Forget(sessionKeys)
+	}
 	if err != nil {
 		for key := range keys {
 			al.setSessionForgotten(key, false)

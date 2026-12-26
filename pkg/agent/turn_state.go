@@ -13,6 +13,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/permission"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/session"
 	"github.com/sipeed/picoclaw/pkg/tools"
@@ -258,6 +259,18 @@ type turnState struct {
 
 	// outside is shared by the turn of the chat and its sub-agents.
 	outside *outsideState
+
+	// See standAside: what the turn holds while it works.
+	slot       *slot
+	workTime   *workTime
+	holdsModel atomic.Bool
+	background bool // a sub-agent whose result the parent does not wait for
+
+	// Permission for the turn of a chat; sub-agents use the one of their chat.
+	unattended   *permission.Unattended // nil when the user is there
+	allowedKinds map[permission.Kind]bool
+	allowAll     bool
+	answerOver   bool
 
 	// Token budget tracking
 	tokenBudget      *atomic.Int64        // Shared token budget counter

@@ -107,6 +107,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 
 	// Subagent monitor proxy
 	h.registerSubagentRoutes(mux)
+	h.registerPermissionRoutes(mux)
 
 	// Runtime token usage proxy
 	h.registerUsageRoutes(mux)

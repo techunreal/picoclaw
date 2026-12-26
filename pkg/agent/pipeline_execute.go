@@ -126,6 +126,60 @@ func (p *Pipeline) ExecuteTools(
 	messages := exec.messages
 	handledAttachments := make([]providers.Attachment, 0)
 
+	// skipRemaining leaves out the calls after i when the user wrote something new or the
+	// turn should end.
+	skipRemaining := func(i int) bool {
+		if steerMsgs := al.dequeueSteeringMessagesForScope(ts.sessionKey); len(steerMsgs) > 0 {
+			exec.pendingMessages = append(exec.pendingMessages, steerMsgs...)
+		}
+
+		skipReason := ""
+		skipMessage := ""
+		if len(exec.pendingMessages) > 0 {
+			skipReason = "queued user steering message"
+			skipMessage = toolshared.SkippedForUserMessage
+		} else if gracefulPending, _ := ts.gracefulInterruptRequested(); gracefulPending {
+			skipReason = "graceful interrupt requested"
+			skipMessage = toolshared.SkippedForInterrupt
+		}
+
+		if skipReason != "" {
+			remaining := len(normalizedToolCalls) - i - 1
+			if remaining > 0 {
+				logger.InfoCF("agent", "Turn checkpoint: skipping remaining tools",
+					map[string]any{
+						"agent_id":  ts.agent.ID,
+						"completed": i + 1,
+						"skipped":   remaining,
+						"reason":    skipReason,
+					})
+				for j := i + 1; j < len(normalizedToolCalls); j++ {
+					skippedTC := normalizedToolCalls[j]
+					al.emitEvent(
+						runtimeevents.KindAgentToolExecSkipped,
+						ts.eventMeta("runTurn", "turn.tool.skipped"),
+						ToolExecSkippedPayload{
+							Tool:   skippedTC.Name,
+							Reason: skipReason,
+						},
+					)
+					skippedMsg := providers.Message{
+						Role:       "tool",
+						Content:    skipMessage,
+						ToolCallID: skippedTC.ID,
+					}
+					messages = append(messages, skippedMsg)
+					if !ts.opts.NoHistory {
+						ts.agent.Sessions.AddFullMessage(ts.sessionKey, skippedMsg)
+						ts.recordPersistedMessage(skippedMsg)
+					}
+				}
+			}
+			return true
+		}
+		return false
+	}
+
 toolLoop:
 	for i, tc := range normalizedToolCalls {
 		if ts.hardAbortRequested() {
@@ -335,52 +389,7 @@ toolLoop:
 						ts.ingestMessage(turnCtx, al, toolResultMsg)
 					}
 
-					if steerMsgs := al.dequeueSteeringMessagesForScope(ts.sessionKey); len(steerMsgs) > 0 {
-						exec.pendingMessages = append(exec.pendingMessages, steerMsgs...)
-					}
-
-					skipReason := ""
-					skipMessage := ""
-					if len(exec.pendingMessages) > 0 {
-						skipReason = "queued user steering message"
-						skipMessage = toolshared.SkippedForUserMessage
-					} else if gracefulPending, _ := ts.gracefulInterruptRequested(); gracefulPending {
-						skipReason = "graceful interrupt requested"
-						skipMessage = toolshared.SkippedForInterrupt
-					}
-
-					if skipReason != "" {
-						remaining := len(normalizedToolCalls) - i - 1
-						if remaining > 0 {
-							logger.InfoCF("agent", "Turn checkpoint: skipping remaining tools after hook respond",
-								map[string]any{
-									"agent_id":  ts.agent.ID,
-									"completed": i + 1,
-									"skipped":   remaining,
-									"reason":    skipReason,
-								})
-							for j := i + 1; j < len(normalizedToolCalls); j++ {
-								skippedTC := normalizedToolCalls[j]
-								al.emitEvent(
-									runtimeevents.KindAgentToolExecSkipped,
-									ts.eventMeta("runTurn", "turn.tool.skipped"),
-									ToolExecSkippedPayload{
-										Tool:   skippedTC.Name,
-										Reason: skipReason,
-									},
-								)
-								skippedMsg := providers.Message{
-									Role:       "tool",
-									Content:    skipMessage,
-									ToolCallID: skippedTC.ID,
-								}
-								messages = append(messages, skippedMsg)
-								if !ts.opts.NoHistory {
-									ts.agent.Sessions.AddFullMessage(ts.sessionKey, skippedMsg)
-									ts.recordPersistedMessage(skippedMsg)
-								}
-							}
-						}
+					if skipRemaining(i) {
 						break toolLoop
 					}
 
@@ -475,6 +484,43 @@ toolLoop:
 			continue
 		}
 
+		execCtx := tools.WithToolInboundContext(
+			turnCtx,
+			ts.channel,
+			ts.chatID,
+			ts.opts.Dispatch.MessageID(),
+			ts.opts.Dispatch.ReplyToMessageID(),
+		)
+		permitted := al.permit(turnCtx, execCtx, ts, toolName, toolArgs)
+		if ts.hardAbortRequested() {
+			exec.abortedByHardAbort = true
+			return ToolControlBreak
+		}
+		if permitted.ended {
+			// PicoClaw is closing. The next model call ends the turn.
+			exec.allResponsesHandled = false
+			break toolLoop
+		}
+		if !permitted.allowed {
+			exec.allResponsesHandled = false
+			al.emitEvent(
+				runtimeevents.KindAgentToolExecSkipped,
+				ts.eventMeta("runTurn", "turn.tool.skipped"),
+				ToolExecSkippedPayload{Tool: toolName, Reason: permitted.message},
+			)
+			refusedMsg := providers.Message{Role: "tool", Content: permitted.message, ToolCallID: tc.ID}
+			messages = append(messages, refusedMsg)
+			if !ts.opts.NoHistory {
+				ts.agent.Sessions.AddFullMessage(ts.sessionKey, refusedMsg)
+				ts.recordPersistedMessage(refusedMsg)
+				ts.ingestMessage(turnCtx, al, refusedMsg)
+			}
+			if skipRemaining(i) {
+				break toolLoop
+			}
+			continue
+		}
+
 		argKeys := strings.Join(utils.SortedArgKeys(toolArgs), ",")
 		logger.InfoCF("agent", fmt.Sprintf("Tool call: %s(keys=%s)", toolName, argKeys),
 			map[string]any{
@@ -553,13 +599,9 @@ toolLoop:
 			ts.outside.mark()
 		}
 		toolStart := time.Now()
-		execCtx := tools.WithToolInboundContext(
-			turnCtx,
-			ts.channel,
-			ts.chatID,
-			ts.opts.Dispatch.MessageID(),
-			ts.opts.Dispatch.ReplyToMessageID(),
-		)
+		if permitted.readOnly != nil {
+			execCtx = tools.WithReadOnlyCommand(execCtx, *permitted.readOnly)
+		}
 		execCtx = tools.WithToolSessionContext(
 			execCtx,
 			ts.agent.ID,
@@ -568,7 +610,7 @@ toolLoop:
 		)
 		execCtx = tools.WithToolIncognito(execCtx, ts.isIncognito())
 		execCtx = toolshared.WithToolModel(execCtx, exec.calledProvider, exec.calledModel)
-		toolResult := ts.agent.Tools.ExecuteWithContext(
+		toolResult := al.toolsAfter(permitted, ts.agent).ExecuteWithContext(
 			execCtx,
 			toolName,
 			toolArgs,
@@ -721,52 +763,7 @@ toolLoop:
 			ts.ingestMessage(turnCtx, al, toolResultMsg)
 		}
 
-		if steerMsgs := al.dequeueSteeringMessagesForScope(ts.sessionKey); len(steerMsgs) > 0 {
-			exec.pendingMessages = append(exec.pendingMessages, steerMsgs...)
-		}
-
-		skipReason := ""
-		skipMessage := ""
-		if len(exec.pendingMessages) > 0 {
-			skipReason = "queued user steering message"
-			skipMessage = toolshared.SkippedForUserMessage
-		} else if gracefulPending, _ := ts.gracefulInterruptRequested(); gracefulPending {
-			skipReason = "graceful interrupt requested"
-			skipMessage = toolshared.SkippedForInterrupt
-		}
-
-		if skipReason != "" {
-			remaining := len(normalizedToolCalls) - i - 1
-			if remaining > 0 {
-				logger.InfoCF("agent", "Turn checkpoint: skipping remaining tools",
-					map[string]any{
-						"agent_id":  ts.agent.ID,
-						"completed": i + 1,
-						"skipped":   remaining,
-						"reason":    skipReason,
-					})
-				for j := i + 1; j < len(normalizedToolCalls); j++ {
-					skippedTC := normalizedToolCalls[j]
-					al.emitEvent(
-						runtimeevents.KindAgentToolExecSkipped,
-						ts.eventMeta("runTurn", "turn.tool.skipped"),
-						ToolExecSkippedPayload{
-							Tool:   skippedTC.Name,
-							Reason: skipReason,
-						},
-					)
-					skippedMsg := providers.Message{
-						Role:       "tool",
-						Content:    skipMessage,
-						ToolCallID: skippedTC.ID,
-					}
-					messages = append(messages, skippedMsg)
-					if !ts.opts.NoHistory {
-						ts.agent.Sessions.AddFullMessage(ts.sessionKey, skippedMsg)
-						ts.recordPersistedMessage(skippedMsg)
-					}
-				}
-			}
+		if skipRemaining(i) {
 			break toolLoop
 		}
 

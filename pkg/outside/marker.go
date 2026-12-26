@@ -188,6 +188,9 @@ func (m *Marker) markToolResult(msg protocoltypes.Message, call toolCall) string
 func isOwnStatus(content, tool string) bool {
 	return content == toolshared.SkippedForUserMessage ||
 		content == toolshared.SkippedForInterrupt ||
+		content == toolshared.PermissionDenied ||
+		content == toolshared.PermissionWithdrawn ||
+		content == toolshared.PermissionNobodyThere ||
 		(tool != "" && content == toolshared.NotAllowedByProfile(tool))
 }
 

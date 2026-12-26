@@ -87,6 +87,7 @@ type SubagentManager struct {
 
 	// outside marks text from outside in the same path.
 	outside *outside.Marker
+	permit  func(ctx context.Context, name string, args map[string]any) (allowed bool, message string)
 }
 
 func NewSubagentManager(
@@ -119,6 +120,15 @@ func (sm *SubagentManager) SetMediaResolver(
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
 	sm.mediaResolver = resolver
+}
+
+// SetPermit sets what the legacy loop asks before every call.
+func (sm *SubagentManager) SetPermit(
+	permit func(ctx context.Context, name string, args map[string]any) (allowed bool, message string),
+) {
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+	sm.permit = permit
 }
 
 // SetOutsideMarker marks text from outside in what the legacy RunToolLoop fallback path
@@ -294,6 +304,7 @@ func (sm *SubagentManager) runTask(
 	hasTemperature := sm.hasTemperature
 	mediaResolver := sm.mediaResolver
 	marker := sm.outside
+	permit := sm.permit
 	sm.mu.RUnlock()
 
 	var result *ToolResult
@@ -342,6 +353,7 @@ After completing the task, provide a clear summary of what was done.`
 			LLMOptions:    llmOptions,
 			MediaResolver: mediaResolver,
 			Outside:       marker,
+			Permit:        permit,
 		}, messages, task.OriginChannel, task.OriginChatID)
 
 		if err == nil {

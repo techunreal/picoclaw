@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -19,7 +20,7 @@ func (h *Handler) registerBrowserApprovalRoutes(mux *http.ServeMux) {
 }
 
 func (h *Handler) handleListBrowserApprovals(w http.ResponseWriter, r *http.Request) {
-	body, status, err := h.callGatewayApprovalAPI(http.MethodGet, "/browser/approvals", nil)
+	body, status, err := h.callGateway(http.MethodGet, "/browser/approvals", nil)
 	if err != nil {
 		writeBrowserSettingsError(w, status, "gateway_unavailable", err.Error())
 		return
@@ -52,7 +53,7 @@ func (h *Handler) handleResolveBrowserApproval(w http.ResponseWriter, r *http.Re
 	}
 
 	payload, _ := json.Marshal(map[string]string{"decision": string(decision)})
-	responseBody, status, err := h.callGatewayApprovalAPI(
+	responseBody, status, err := h.callGateway(
 		http.MethodPost,
 		"/browser/approvals/"+id,
 		payload,
@@ -78,7 +79,8 @@ func (h *Handler) handleResolveBrowserApproval(w http.ResponseWriter, r *http.Re
 	writeRawBrowserSettingsJSON(w, status, responseBody)
 }
 
-func (h *Handler) callGatewayApprovalAPI(method, path string, body []byte) ([]byte, int, error) {
+// callGateway sends a request to the internal API of the running gateway.
+func (h *Handler) callGateway(method, path string, body []byte) ([]byte, int, error) {
 	if !h.gatewayAvailableForProxy() {
 		return nil, http.StatusServiceUnavailable, errGatewayNotRunning
 	}
@@ -88,7 +90,11 @@ func (h *Handler) callGatewayApprovalAPI(method, path string, body []byte) ([]by
 	}
 
 	target := h.gatewayProxyURL()
-	target.Path = path
+	reference, err := url.Parse(path)
+	if err != nil {
+		return nil, http.StatusInternalServerError, err
+	}
+	target = target.ResolveReference(reference)
 	req, err := http.NewRequest(method, target.String(), bytes.NewReader(body))
 	if err != nil {
 		return nil, http.StatusInternalServerError, err

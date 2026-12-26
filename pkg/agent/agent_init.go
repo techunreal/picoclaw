@@ -75,6 +75,7 @@ func NewAgentLoop(
 		workerSem:         make(chan struct{}, workerPoolSize),
 		subagentRuns:      newSubagentMonitor(),
 		usage:             newUsageStore(),
+		permissions:       newPermissions(),
 		ownsRuntimeEvents: true,
 	}
 	for _, opt := range opts {
@@ -309,6 +310,7 @@ func registerSharedTools(
 			})
 
 			subagentManager.SetOutsideMarker(agent.Outside)
+			subagentManager.SetPermit(al.permitWithoutTurn(agent))
 
 			// Set the spawner that links into AgentLoop's turnState
 			subagentManager.SetSpawner(func(

@@ -17,6 +17,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/fileutil"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/permission"
 	"github.com/sipeed/picoclaw/web/backend/browsersession"
 )
 
@@ -114,6 +115,7 @@ func (h *Handler) handleBackupExport(w http.ResponseWriter, r *http.Request) {
 			{Path: "launcher-auth.db", Reason: "dashboard credentials"},
 			{Path: browsersession.FileName, Reason: "signed-in browsers"},
 			{Path: ".picoclaw.pid", Reason: "runtime state"},
+			{Path: permission.FileName, Reason: "permissions for this computer"},
 			{Path: "logs/", Reason: "logs"},
 			{Path: "backups/", Reason: "previous local backups"},
 		},
@@ -724,7 +726,7 @@ func isExcludedBackupEntry(name string) bool {
 		return true
 	case base == "launcher-auth.db", base == browsersession.FileName, base == browsersession.SharedKeyFileName:
 		return true
-	case base == ".picoclaw.pid":
+	case base == ".picoclaw.pid", base == permission.FileName:
 		return true
 	case strings.HasPrefix(name, "logs/"):
 		return true

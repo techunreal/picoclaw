@@ -74,6 +74,7 @@ type AgentLoop struct {
 	subTurnCounter atomic.Int64
 	subagentRuns   *subagentMonitor
 	usage          *usageStore
+	permissions    *permissions
 
 	turnSeq atomic.Uint64
 
@@ -220,11 +221,14 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 				msg = al.prepareInboundMessageForAgent(ctx, msg)
 
 				// Another turn is already active (or reserved) for this session — enqueue
-				if err := al.enqueueSteeringMessage(sessionKey, agentID, providers.Message{
+				err := al.enqueueSteeringMessage(sessionKey, agentID, providers.Message{
 					Role:    "user",
 					Content: msg.Content,
 					Media:   append([]string(nil), msg.Media...),
-				}); err != nil {
+				})
+				// The new message is the answer to a question that is open.
+				al.permissions.questions.Withdraw(sessionKey)
+				if err != nil {
 					logger.WarnCF("agent", "Failed to enqueue steering message",
 						map[string]any{
 							"error":       err.Error(),
@@ -249,10 +253,8 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 				// Deferred first, so the end is reported after all other cleanup.
 				defer al.reportTurn(channel, chatID)()
 				// Acquire semaphore slot (blocks if at capacity)
-				select {
-				case al.workerSem <- struct{}{}:
-					// Got slot, start worker
-				case <-ctx.Done():
+				place := newSlot(al.workerSem)
+				if err := place.acquire(ctx); err != nil {
 					// Context canceled while waiting for a slot — clean up the
 					// placeholder to prevent session-level deadlock.
 					al.releaseSessionTurnState(sessionKey, nil)
@@ -278,7 +280,8 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 							})
 					}
 				}()
-				defer func() { <-al.workerSem }() // Release slot
+				defer place.release()
+				ctx := withWorkerSlot(ctx, place)
 
 				if al.channelManager != nil {
 					defer al.channelManager.InvokeTypingStop(channel, chatID)

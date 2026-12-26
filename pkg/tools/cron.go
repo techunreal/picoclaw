@@ -465,6 +465,21 @@ func (t *CronTool) removeJob(ctx context.Context, args map[string]any) *ToolResu
 	return ErrorResult(fmt.Sprintf("Job %s not found", jobID))
 }
 
+// DescribeJob returns what a job is about, for the question whether it may be changed.
+func (t *CronTool) DescribeJob(jobID string) (name, message, command string, ok bool) {
+	if t.cronService == nil || jobID == "" {
+		return "", "", "", false
+	}
+	job, ok := t.cronService.GetJob(jobID)
+	if !ok {
+		return "", "", "", false
+	}
+	if job.Payload.Incognito {
+		return job.Name, "[incognito]", "", true
+	}
+	return job.Name, job.Payload.Message, job.Payload.Command, true
+}
+
 func requiredCronJobID(args map[string]any, action string) (string, *ToolResult) {
 	jobID, ok := args["job_id"].(string)
 	if !ok || jobID == "" {

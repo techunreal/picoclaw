@@ -50,6 +50,27 @@ func (t *EditFileTool) SetWriteGuard(guard WriteGuard) { t.fs = guardFs(t.fs, gu
 // SetWriteGuard makes the tool ask guard before it saves a file.
 func (t *AppendFileTool) SetWriteGuard(guard WriteGuard) { t.fs = guardFs(t.fs, guard) }
 
+// target is the file that a write to path would change, before links are resolved.
+func target(files fileSystem, args map[string]any) string {
+	path, _ := args["path"].(string)
+	if guarded, ok := files.(*guardedFs); ok && guarded.workspace != "" && !filepath.IsAbs(path) {
+		return filepath.Join(guarded.workspace, path)
+	}
+	if absolute, err := filepath.Abs(path); err == nil {
+		return absolute
+	}
+	return path
+}
+
+// Target returns the file that a call would change.
+func (t *WriteFileTool) Target(args map[string]any) string { return target(t.fs, args) }
+
+// Target returns the file that a call would change.
+func (t *EditFileTool) Target(args map[string]any) string { return target(t.fs, args) }
+
+// Target returns the file that a call would change.
+func (t *AppendFileTool) Target(args map[string]any) string { return target(t.fs, args) }
+
 // IsSameFile reports whether path names the file target, also through a link, a
 // short Windows name, other letter case or a trailing dot. Neither has to exist.
 func IsSameFile(path, target string) bool {

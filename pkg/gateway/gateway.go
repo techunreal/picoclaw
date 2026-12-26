@@ -49,6 +49,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/media"
 	"github.com/sipeed/picoclaw/pkg/netbind"
+	"github.com/sipeed/picoclaw/pkg/permission"
 	"github.com/sipeed/picoclaw/pkg/pid"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/state"
@@ -209,6 +210,7 @@ func Run(debug bool, homePath, configPath string, allowEmptyStartup bool) (runEr
 
 	msgBus := bus.NewMessageBus()
 	agentLoop := agent.NewAgentLoop(cfg, msgBus, provider)
+	agentLoop.AskInWebUI(filepath.Join(config.GetHome(), permission.FileName))
 	msgBus.SetEventPublisher(agentLoop.RuntimeEventBus())
 	publishGatewayEvent(agentLoop, runtimeevents.KindGatewayStart, startedAt, nil)
 
@@ -517,6 +519,7 @@ func setupAndStartServices(
 		cfg.Tools.IsToolEnabled("cron"),
 	)
 	registerBrowserApprovalAPI(runningServices.ChannelManager, authToken)
+	registerPermissionsAPI(runningServices.ChannelManager, agentLoop, authToken)
 	registerSubagentsAPI(runningServices.ChannelManager, agentLoop, authToken)
 	registerAgentsAPI(runningServices.ChannelManager, agentLoop, authToken)
 	registerTurnsAPI(runningServices.ChannelManager, agentLoop, authToken)
@@ -737,6 +740,7 @@ func restartServices(
 		cfg.Tools.IsToolEnabled("cron"),
 	)
 	registerBrowserApprovalAPI(runningServices.ChannelManager, runningServices.authToken)
+	registerPermissionsAPI(runningServices.ChannelManager, al, runningServices.authToken)
 	registerSubagentsAPI(runningServices.ChannelManager, al, runningServices.authToken)
 	registerAgentsAPI(runningServices.ChannelManager, al, runningServices.authToken)
 	registerTurnsAPI(runningServices.ChannelManager, al, runningServices.authToken)

@@ -288,21 +288,15 @@ func spawnSubTurn(
 	// a full pendingResults channel. Holding the semaphore through cleanup would allow the
 	// parent's goroutine to be blocked waiting for a semaphore slot while child turns are
 	// blocked delivering results — a deadlock.
-	var semAcquired bool
+	var place *slot
 	if parentTS.concurrencySem != nil {
 		// Create a timeout context for semaphore acquisition
 		timeoutCtx, cancel := context.WithTimeout(ctx, rtCfg.concurrencyTimeout)
 		defer cancel()
 
-		select {
-		case parentTS.concurrencySem <- struct{}{}:
-			semAcquired = true
-			defer func() {
-				if semAcquired {
-					<-parentTS.concurrencySem
-				}
-			}()
-		case <-timeoutCtx.Done():
+		place = newSlot(parentTS.concurrencySem)
+		defer place.release()
+		if err := place.acquire(timeoutCtx); err != nil {
 			// Check parent context first - if it was canceled, propagate that error
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
@@ -338,7 +332,7 @@ func spawnSubTurn(
 	// 4. Create INDEPENDENT child context (not derived from parent ctx).
 	// This allows the child to continue running after parent finishes gracefully.
 	// The child has its own timeout for self-protection.
-	childCtx, cancel := context.WithTimeout(context.Background(), timeout)
+	childCtx, cancel, workTime := withWorkTime(context.Background(), timeout)
 	defer cancel()
 
 	childID := al.generateSubTurnID()
@@ -412,6 +406,9 @@ func spawnSubTurn(
 	childTS.depth = parentTS.depth + 1
 	childTS.parentTurnID = parentTS.turnID
 	childTS.parentTurnState = parentTS
+	childTS.background = cfg.Async
+	childTS.slot = place
+	childTS.workTime = workTime
 	if parentTS.outside != nil {
 		childTS.outside = parentTS.outside
 	}
@@ -510,13 +507,13 @@ func spawnSubTurn(
 	// - Cleanup blocks on a full pendingResults channel
 	// - The parent goroutine is blocked waiting for a semaphore slot
 	// - The parent cannot consume pendingResults because it is blocked on the semaphore
-	if semAcquired {
-		<-parentTS.concurrencySem
-		semAcquired = false // prevent the defer from double-releasing
-	}
+	place.release()
 
 	// Convert turnResult to tools.ToolResult
 	if turnErr != nil {
+		if errors.Is(context.Cause(childCtx), context.DeadlineExceeded) {
+			turnErr = fmt.Errorf("%w after %v of work: %v", context.DeadlineExceeded, timeout, turnErr)
+		}
 		err = turnErr
 		result = failedSubTurnResult(turnErr)
 	} else {

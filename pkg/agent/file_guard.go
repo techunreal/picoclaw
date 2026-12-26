@@ -23,6 +23,9 @@ import (
 // The file with the scheduled tasks is closed: a task written there by hand could
 // hold a command and name any agent as its owner. The cron tool does not write
 // through the file tools and keeps working.
+//
+// The settings of PicoClaw, the keys and the stored chats are closed too: they decide what
+// the agent is asked for.
 func newFileWriteGuard(cfg *config.Config, workspace string) tools.WriteGuard {
 	mainWorkspace := resolveAgentWorkspace(nil, &cfg.Agents.Defaults)
 	workspaces := []string{workspace, mainWorkspace}
@@ -38,7 +41,14 @@ func newFileWriteGuard(cfg *config.Config, workspace string) tools.WriteGuard {
 			return errors.New("the scheduled tasks cannot be edited as a file. " +
 				"Use the cron tool to add, change or remove a task")
 		}
+		if isOwnFile(path) {
+			return errors.New("this file belongs to PicoClaw and cannot be changed with the file tools. " +
+				"Ask the user to change the setting in the Web UI; do not try another way")
+		}
 		for _, workspace := range workspaces {
+			if isInside(path, filepath.Join(workspace, "sessions")) {
+				return errors.New("the stored chats cannot be changed with the file tools")
+			}
 			if tools.IsSameFile(path, filepath.Join(workspace, string(AgentDefinitionSourceAgent))) {
 				return checkAgentFileChange(workspace, string(data))
 			}

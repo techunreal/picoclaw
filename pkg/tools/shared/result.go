@@ -19,6 +19,16 @@ const (
 	SkippedForInterrupt   = "Skipped due to graceful interrupt."
 )
 
+// What the model gets when an action needed the user's permission and did not get it.
+const (
+	PermissionDenied = "Not done: the user did not allow this. Do not try to reach the same in another way. " +
+		"Go on with the rest of the task, and say in your answer what was not done."
+	PermissionWithdrawn = "Not done: the user wrote a new message instead of answering the question about this step. " +
+		"Follow the new message."
+	PermissionNobodyThere = "Skipped: this step needs the user's permission, and nobody is there to ask. Do not try to reach the same " +
+		"in another way. Go on with the rest of the task, and say in your answer what was skipped."
+)
+
 // NotAllowedByProfile is the result of a tool that the active turn profile does not allow.
 func NotAllowedByProfile(tool string) string {
 	return fmt.Sprintf("Tool %q is not allowed by the active turn profile.", tool)

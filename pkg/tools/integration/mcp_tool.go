@@ -140,6 +140,14 @@ func sanitizeIdentifierComponent(s string) string {
 // A short hash of the original (unsanitized) server and tool names is appended
 // whenever sanitization is lossy or the name is truncated, ensuring that two
 // names which differ only in disallowed characters remain distinct after sanitization.
+// ReadOnly reports whether the server says that the tool changes nothing.
+func (t *MCPTool) ReadOnly() bool {
+	return t.tool.Annotations != nil && t.tool.Annotations.ReadOnlyHint
+}
+
+// Origin returns the names of the server and of the tool on it.
+func (t *MCPTool) Origin() (server, tool string) { return t.serverName, t.tool.Name }
+
 func (t *MCPTool) Name() string {
 	// Prefix with server name to avoid conflicts, and sanitize components
 	sanitizedServer := sanitizeIdentifierComponent(t.serverName)

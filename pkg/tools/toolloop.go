@@ -36,6 +36,10 @@ type ToolLoopConfig struct {
 
 	// Outside marks text from outside in what goes to the model. Nil when switched off.
 	Outside *outside.Marker
+
+	// Permit is asked before every call. A call that it refuses is not made, and the model
+	// gets the message instead. Nil allows everything.
+	Permit func(ctx context.Context, name string, args map[string]any) (allowed bool, message string)
 }
 
 // ToolLoopResult contains the result of running the tool loop.
@@ -193,8 +197,14 @@ func RunToolLoop(
 					})
 
 				var toolResult *ToolResult
-				if config.Tools != nil {
-					toolCtx := toolshared.WithToolModel(ctx, config.Provider, config.Model)
+				toolCtx := toolshared.WithToolModel(WithToolContext(ctx, channel, chatID), config.Provider, config.Model)
+				allowed, message := true, ""
+				if config.Permit != nil {
+					allowed, message = config.Permit(toolCtx, tc.Name, tc.Arguments)
+				}
+				if !allowed {
+					toolResult = ErrorResult(message)
+				} else if config.Tools != nil {
 					toolResult = config.Tools.ExecuteWithContext(toolCtx, tc.Name, tc.Arguments, channel, chatID, nil)
 				} else {
 					toolResult = ErrorResult("No tools available")

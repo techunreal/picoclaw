@@ -235,6 +235,15 @@ func (sm *SessionManager) Get(sessionID string) (*ProcessSession, error) {
 	return session, nil
 }
 
+// SessionCommand returns the command of a background session, or "".
+func (t *ExecTool) SessionCommand(sessionID string) string {
+	session, err := t.sessionManager.Get(sessionID)
+	if err != nil {
+		return ""
+	}
+	return session.Command
+}
+
 func (sm *SessionManager) Remove(sessionID string) {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()

@@ -14,7 +14,9 @@ import (
 	"github.com/sipeed/picoclaw/cmd/picoclaw/internal"
 	"github.com/sipeed/picoclaw/pkg/agent"
 	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/permission"
 	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
@@ -53,6 +55,8 @@ func agentCmd(message, sessionKey, model string, debug bool) error {
 	defer msgBus.Close()
 	agentLoop := agent.NewAgentLoop(cfg, msgBus, provider)
 	defer agentLoop.Close()
+	permissions := filepath.Join(config.GetHome(), permission.FileName)
+	agentLoop.AskWith(permissions, nil) // a single message (-m) skips what needs permission
 
 	// Print agent startup info (only for interactive mode)
 	startupInfo := agentLoop.GetStartupInfo()
@@ -85,12 +89,12 @@ func agentCmd(message, sessionKey, model string, debug bool) error {
 	}
 
 	fmt.Printf("%s Interactive mode (Ctrl+C to exit)\n\n", internal.Logo)
-	interactiveMode(agentLoop, sessionKey)
+	interactiveMode(agentLoop, sessionKey, permissions)
 
 	return nil
 }
 
-func interactiveMode(agentLoop *agent.AgentLoop, sessionKey string) {
+func interactiveMode(agentLoop *agent.AgentLoop, sessionKey, permissions string) {
 	prompt := fmt.Sprintf("%s You: ", internal.Logo)
 
 	rl, err := readline.NewEx(&readline.Config{
@@ -103,10 +107,15 @@ func interactiveMode(agentLoop *agent.AgentLoop, sessionKey string) {
 	if err != nil {
 		fmt.Printf("Error initializing readline: %v\n", err)
 		fmt.Println("Falling back to simple input mode...")
-		simpleInteractiveMode(agentLoop, sessionKey)
+		simpleInteractiveMode(agentLoop, sessionKey, permissions)
 		return
 	}
 	defer rl.Close()
+	agentLoop.AskWith(permissions, askInTerminal(os.Stdout, func(question string) (string, error) {
+		rl.SetPrompt(question)
+		defer rl.SetPrompt(prompt)
+		return rl.Readline()
+	}))
 
 	for {
 		line, err := rl.Readline()
@@ -140,8 +149,12 @@ func interactiveMode(agentLoop *agent.AgentLoop, sessionKey string) {
 	}
 }
 
-func simpleInteractiveMode(agentLoop *agent.AgentLoop, sessionKey string) {
+func simpleInteractiveMode(agentLoop *agent.AgentLoop, sessionKey, permissions string) {
 	reader := bufio.NewReader(os.Stdin)
+	agentLoop.AskWith(permissions, askInTerminal(os.Stdout, func(question string) (string, error) {
+		fmt.Print(question)
+		return reader.ReadString('\n')
+	}))
 	for {
 		fmt.Print(fmt.Sprintf("%s You: ", internal.Logo))
 		line, err := reader.ReadString('\n')
