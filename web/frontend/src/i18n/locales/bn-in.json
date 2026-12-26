@@ -75,13 +75,7 @@
     "disableCodeWrap": "র‍্যাপ নিষ্ক্রিয় করুন",
     "expandCode": "কোড প্রসারিত করুন",
     "collapseCode": "কোড সংকুচিত করুন",
-    "history": "ইতিহাস",
-    "noHistory": "এখনও কোনো চ্যাট ইতিহাস নেই",
-    "historyLoadFailed": "চ্যাট ইতিহাস লোড করতে ব্যর্থ",
     "historyOpenFailed": "এই চ্যাট ইতিহাস খুলতে ব্যর্থ",
-    "loadingMore": "আরও লোড হচ্ছে...",
-    "deleteSession": "সেশন মুছুন",
-    "messagesCount": "{{count}}টি বার্তা",
     "noModel": "মডেল নির্বাচন করুন",
     "inputDisabled": {
       "notConnected": "গেটওয়ে চলছে না। চ্যাট করতে এটি চালু করুন।",

@@ -75,13 +75,7 @@
     "disableCodeWrap": "Desativar quebra",
     "expandCode": "Expandir código",
     "collapseCode": "Recolher código",
-    "history": "Histórico",
-    "noHistory": "Nenhum histórico de chat ainda",
-    "historyLoadFailed": "Falha ao carregar histórico de chat",
     "historyOpenFailed": "Falha ao abrir este histórico de chat",
-    "loadingMore": "Carregando mais...",
-    "deleteSession": "Excluir sessão",
-    "messagesCount": "{{count}} mensagens",
     "noModel": "Selecionar modelo",
     "inputDisabled": {
       "notConnected": "O Gateway não está rodando. Inicie-o para conversar.",

@@ -73,13 +73,7 @@
     "copiedLabel": "Zkopírováno",
     "expandCode": "Rozbalit kód",
     "collapseCode": "Sbalit kód",
-    "history": "Historie",
-    "noHistory": "Zatím žádná historie chatu",
-    "historyLoadFailed": "Načtení historie chatu selhalo",
     "historyOpenFailed": "Otevření historie chatu selhalo",
-    "loadingMore": "Načítám další...",
-    "deleteSession": "Smazat relaci",
-    "messagesCount": "{{count}} zpráv",
     "noModel": "Vyberte model",
     "inputDisabled": {
       "notConnected": "Gateway není spuštěna. Spusťte ji pro zahájení chatu.",
