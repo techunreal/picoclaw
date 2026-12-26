@@ -53,14 +53,16 @@ type testBrowser struct {
 	address string
 	host    string
 	cookies map[string]string
+	// forwardedFor is set by a proxy or tunnel.
+	forwardedFor string
 }
 
 func (s *authServer) here() *testBrowser {
-	return &testBrowser{s, edgeAgent, "127.0.0.1:5000", "localhost:18800", map[string]string{}}
+	return &testBrowser{s, edgeAgent, "127.0.0.1:5000", "localhost:18800", map[string]string{}, ""}
 }
 
 func (s *authServer) phone(ip string) *testBrowser {
-	return &testBrowser{s, phoneAgent, ip + ":5000", "192.168.1.13:18800", map[string]string{}}
+	return &testBrowser{s, phoneAgent, ip + ":5000", "192.168.1.13:18800", map[string]string{}, ""}
 }
 
 func (b *testBrowser) send(method, path, body string) *httptest.ResponseRecorder {
@@ -69,6 +71,9 @@ func (b *testBrowser) send(method, path, body string) *httptest.ResponseRecorder
 	req.RemoteAddr, req.Host = b.address, b.host
 	req.Header.Set("User-Agent", b.agent)
 	req.Header.Set("Content-Type", "application/json")
+	if b.forwardedFor != "" {
+		req.Header.Set("X-Forwarded-For", b.forwardedFor)
+	}
 	for name, value := range b.cookies {
 		req.AddCookie(&http.Cookie{Name: name, Value: value})
 	}
@@ -334,5 +339,91 @@ func TestASignInWithTheOldPasswordDoesNotOutliveTheChange(t *testing.T) {
 	}
 	if !here.signedIn() {
 		t.Error("the browser that changed the password was signed out")
+	}
+}
+
+// The list keeps in mind that a browser was used here once. Where the page is open right
+// now is something else.
+func TestTheListTellsWhereItIsLookedAt(t *testing.T) {
+	server := newAuthServer(t)
+	here, phone := server.here().signIn(), server.phone("192.168.1.20").signIn()
+	if !here.list().OpenOnThisComputer {
+		t.Error("the page on this computer is taken for one on another device")
+	}
+	if phone.list().OpenOnThisComputer {
+		t.Error("the page on the phone is taken for one on this computer")
+	}
+	here.forwardedFor = "192.168.1.30"
+	list := here.list()
+	if list.OpenOnThisComputer {
+		t.Error("the page is open somewhere else now")
+	}
+	for _, session := range list.Sessions {
+		if session.Current && !session.ThisComputer {
+			t.Error("the browser was used here before")
+		}
+	}
+}
+
+// The page warns before "Sign out all others" exactly when it switches the automatic
+// sign-in off.
+func TestTheListTellsWhetherTheOthersIncludeThisComputer(t *testing.T) {
+	for name, test := range map[string]struct {
+		prepare func(home string)
+		caller  func(*authServer) *testBrowser
+		want    bool
+	}{
+		"only a phone besides this computer": {
+			caller: func(s *authServer) *testBrowser { s.phone("192.168.1.20").signIn(); return s.here().signIn() },
+		},
+		"on a phone, nobody signed in here": {
+			caller: func(s *authServer) *testBrowser { return s.phone("192.168.1.20").signIn() },
+			want:   true,
+		},
+		"on a phone": {
+			caller: func(s *authServer) *testBrowser { s.here().signIn(); return s.phone("192.168.1.20").signIn() },
+			want:   true,
+		},
+		"sign-ins from before the update": {
+			prepare: func(home string) {
+				key := strings.Repeat("A", 43)
+				if err := os.WriteFile(filepath.Join(home, browsersession.SharedKeyFileName), []byte(key), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			},
+			caller: func(s *authServer) *testBrowser { return s.here().signIn() },
+			want:   true,
+		},
+		"another browser on this computer": {
+			caller: func(s *authServer) *testBrowser { s.here().signIn(); return s.here().signIn() },
+			want:   true,
+		},
+		"used here before, now somewhere else": {
+			caller: func(s *authServer) *testBrowser {
+				browser := s.here().signIn()
+				browser.forwardedFor = "192.168.1.30"
+				return browser
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := newAuthServer(t)
+			if test.prepare != nil {
+				test.prepare(server.home)
+				server.restart()
+			}
+			caller := test.caller(server)
+			list := caller.list()
+			if !list.AutoSignIn {
+				t.Fatal("the automatic sign-in is already off")
+			}
+			if list.OthersIncludeThisComputer != test.want {
+				t.Errorf("the page is told %v, want %v", list.OthersIncludeThisComputer, test.want)
+			}
+			caller.want(http.StatusOK, http.MethodPost, "/api/auth/sessions/sign-out-others", "")
+			if off := !caller.list().AutoSignIn; off != test.want {
+				t.Errorf("switched off: %v, want %v", off, test.want)
+			}
+		})
 	}
 }

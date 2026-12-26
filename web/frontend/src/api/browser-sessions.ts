@@ -9,7 +9,7 @@ export interface BrowserSession {
   system: string
   device: "computer" | "phone" | "tablet"
   ip: string
-  /** Used on the computer that runs PicoClaw. */
+  /** Was used on the computer that runs PicoClaw. */
   this_computer: boolean
   created_at: string
   last_used_at: string
@@ -23,6 +23,10 @@ export interface BrowserSessions {
   /** Opening PicoClaw signs in the browser of its computer. */
   auto_sign_in: boolean
   max_name_length: number
+  /** This page is open on the computer that runs PicoClaw right now. */
+  open_on_this_computer: boolean
+  /** Signing out all others also ends the automatic sign-in on that computer. */
+  others_include_this_computer: boolean
 }
 
 const BASE = "/api/auth/sessions"
@@ -45,6 +49,18 @@ export const renameBrowserSession = (id: string, name: string) =>
 
 /** Which browsers to sign out: one ID, all but this one, or every one. */
 export type SignOutTarget = { id: string } | "others" | "all"
+
+/** Whether the computer that runs PicoClaw asks for the password afterwards. */
+export function includesPicoClawsComputer(
+  target: SignOutTarget,
+  list: BrowserSessions,
+): boolean {
+  if (target === "all") return true
+  if (target === "others") return list.others_include_this_computer
+  return list.sessions.some(
+    (session) => session.id === target.id && session.this_computer,
+  )
+}
 
 /** signed_out tells whether this browser was signed out too. */
 export const signOutBrowsers = (target: SignOutTarget) =>

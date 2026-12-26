@@ -11,6 +11,7 @@ let vite
 let controller
 let http
 let card
+let api
 const visited = []
 
 before(async () => {
@@ -26,6 +27,7 @@ before(async () => {
   card = await vite.ssrLoadModule(
     "/src/components/config/signed-in-browsers-card.tsx",
   )
+  api = await vite.ssrLoadModule("/src/api/browser-sessions.ts")
 })
 
 after(async () => {
@@ -65,6 +67,8 @@ const render = (list) => {
     older_sign_ins_until: null,
     auto_sign_in: true,
     max_name_length: 40,
+    open_on_this_computer: false,
+    others_include_this_computer: true,
     ...list,
   })
   return renderToStaticMarkup(
@@ -82,11 +86,42 @@ test("the list shows names as plain text and marks this browser", () => {
   assert.match(markup, /Edge, Windows/)
   assert.match(markup, /192\.168\.1\.20/)
   assert.equal(markup.match(/This browser/g).length, 1)
-  assert.equal(markup.match(/This computer/g).length, 1)
   assert.equal(markup.match(/aria-label="Sign out /g).length, 2)
   assert.match(markup, />Sign out all others</)
   assert.match(markup, />Sign out all</)
   assert.doesNotMatch(markup, /before the update/)
+})
+
+test("the label fits the place where the list is looked at", () => {
+  const onPhone = render({ open_on_this_computer: false })
+  assert.equal(onPhone.match(/PicoClaw&#x27;s computer</g)?.length, 1)
+  assert.doesNotMatch(onPhone, /This computer/)
+  // The entry of this page still says that it was used here before.
+  const here = render({
+    open_on_this_computer: true,
+    sessions: [{ ...computer, current: true }, phone],
+  })
+  assert.equal(here.match(/>This computer</g)?.length, 1)
+  assert.doesNotMatch(here, /PicoClaw&#x27;s computer</)
+  const moved = render({
+    open_on_this_computer: false,
+    sessions: [{ ...computer, current: true }],
+  })
+  assert.match(moved, />This browser</)
+  assert.match(moved, /PicoClaw&#x27;s computer</)
+})
+
+test("the question warns when the computer will ask for the password", () => {
+  const list = (others) => ({
+    sessions: [phone, computer],
+    others_include_this_computer: others,
+  })
+  const warns = api.includesPicoClawsComputer
+  assert.equal(warns("all", list(false)), true)
+  assert.equal(warns("others", list(true)), true)
+  assert.equal(warns("others", list(false)), false)
+  assert.equal(warns({ id: computer.id }, list(false)), true)
+  assert.equal(warns({ id: phone.id }, list(true)), false)
 })
 
 test("sign-ins from before the update are explained while they can exist", () => {

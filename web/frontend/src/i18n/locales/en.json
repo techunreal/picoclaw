@@ -1680,6 +1680,7 @@
         "hint": "Every browser that is signed in to PicoClaw. A browser stays signed in until you sign it out, change the password or do not use it for 400 days.",
         "this_browser": "This browser",
         "this_computer": "This computer",
+        "picoclaws_computer": "PicoClaw's computer",
         "name": "Name of the browser",
         "rename": "Rename {{name}}",
         "last_used": "Last used {{time}}",

@@ -107,13 +107,13 @@ func (s *SignIns) client(r *http.Request) browsersession.Client {
 	if ip != nil {
 		shown = ip.String()
 	}
-	return browsersession.NewClient(r, shown, fromThisComputer(r))
+	return browsersession.NewClient(r, shown, FromThisComputer(r))
 }
 
-// fromThisComputer reports whether the browser runs on the computer of the launcher. A
+// FromThisComputer reports whether the browser runs on the computer of the launcher. A
 // proxy or tunnel on this computer sends the requests of others from here too, so
 // anything that looks like one does not count.
-func fromThisComputer(r *http.Request) bool {
+func FromThisComputer(r *http.Request) bool {
 	for _, header := range []string{
 		"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Real-Ip", "Via",
 	} {

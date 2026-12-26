@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/web/backend/browsersession"
+	"github.com/sipeed/picoclaw/web/backend/middleware"
 )
 
 // The answers name a browser by an ID that is made only for this list. Neither the key
@@ -23,6 +24,10 @@ type browserSessionsJSON struct {
 	OlderSignInsUntil *time.Time `json:"older_sign_ins_until"`
 	AutoSignIn        bool       `json:"auto_sign_in"`
 	MaxNameLength     int        `json:"max_name_length"`
+	// OpenOnThisComputer is about this request, not about where the browser was used before.
+	OpenOnThisComputer bool `json:"open_on_this_computer"`
+	// OthersIncludeThisComputer tells what signing out all others does to AutoSignIn.
+	OthersIncludeThisComputer bool `json:"others_include_this_computer"`
 }
 
 func (h *launcherAuthHandlers) registerBrowserSessions(mux *http.ServeMux) {
@@ -53,6 +58,9 @@ func (h *launcherAuthHandlers) handleListSessions(w http.ResponseWriter, r *http
 		Sessions:      make([]browserSessionJSON, 0, len(list.Sessions)),
 		AutoSignIn:    list.AutoSignIn,
 		MaxNameLength: browsersession.MaxNameLength,
+
+		OpenOnThisComputer:        middleware.FromThisComputer(r),
+		OthersIncludeThisComputer: h.signIns.Store.OthersIncludeThisComputer(caller),
 	}
 	if !list.SharedKeyUntil.IsZero() {
 		answer.OlderSignInsUntil = &list.SharedKeyUntil

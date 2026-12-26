@@ -15,6 +15,7 @@ import {
   type BrowserSession,
   type SignOutTarget,
   getBrowserSessions,
+  includesPicoClawsComputer,
   renameBrowserSession,
   signOutBrowsers,
 } from "@/api/browser-sessions"
@@ -60,10 +61,12 @@ function Badge({ children }: { children: string }) {
 function BrowserRow({
   session,
   maxNameLength,
+  openOnThisComputer,
   onSignOut,
 }: {
   session: BrowserSession
   maxNameLength: number
+  openOnThisComputer: boolean
   onSignOut: () => void
 }) {
   const { t } = useTranslation()
@@ -91,7 +94,11 @@ function BrowserRow({
               <Badge>{t("pages.config.browsers.this_browser")}</Badge>
             )}
             {session.this_computer && (
-              <Badge>{t("pages.config.browsers.this_computer")}</Badge>
+              <Badge>
+                {openOnThisComputer
+                  ? t("pages.config.browsers.this_computer")
+                  : t("pages.config.browsers.picoclaws_computer")}
+              </Badge>
             )}
           </div>
         ) : (
@@ -183,7 +190,6 @@ export function SignedInBrowsersCard() {
   const [asked, setAsked] = useState<{
     target: SignOutTarget
     title: string
-    withThisComputer: boolean
   } | null>(null)
   const { data, error } = useQuery({
     queryKey: QUERY_KEY,
@@ -199,9 +205,6 @@ export function SignedInBrowsersCard() {
     onSettled: () => queryClient.invalidateQueries({ queryKey: QUERY_KEY }),
   })
   const sessions = data?.sessions ?? []
-  const isHere = sessions.some(
-    (session) => session.current && session.this_computer,
-  )
   const hasOthers = sessions.length > 1 || Boolean(data?.older_sign_ins_until)
 
   return (
@@ -224,13 +227,13 @@ export function SignedInBrowsersCard() {
                   key={session.id}
                   session={session}
                   maxNameLength={data.max_name_length}
+                  openOnThisComputer={data.open_on_this_computer}
                   onSignOut={() =>
                     setAsked({
                       target: { id: session.id },
                       title: t("pages.config.browsers.confirm_one", {
                         name: labelOf(session),
                       }),
-                      withThisComputer: session.this_computer,
                     })
                   }
                 />
@@ -264,7 +267,6 @@ export function SignedInBrowsersCard() {
                     setAsked({
                       target: "others",
                       title: t("pages.config.browsers.confirm_others"),
-                      withThisComputer: !isHere,
                     })
                   }
                 >
@@ -280,7 +282,6 @@ export function SignedInBrowsersCard() {
                   setAsked({
                     target: "all",
                     title: t("pages.config.browsers.confirm_all"),
-                    withThisComputer: true,
                   })
                 }
               >
@@ -304,7 +305,9 @@ export function SignedInBrowsersCard() {
             </AlertDialogTitle>
             <AlertDialogDescription>
               {t("pages.config.browsers.confirm_hint")}
-              {asked?.withThisComputer &&
+              {asked &&
+                data &&
+                includesPicoClawsComputer(asked.target, data) &&
                 ` ${t("pages.config.browsers.confirm_computer")}`}
             </AlertDialogDescription>
           </AlertDialogHeader>

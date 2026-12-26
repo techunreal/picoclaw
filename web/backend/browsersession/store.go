@@ -450,17 +450,28 @@ func (s *Store) SignOut(id string, caller Caller) error {
 func (s *Store) SignOutOthers(caller Caller) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	mayBeHere := !caller.ThisComputer || s.state.SharedKey != nil
-	for _, session := range s.removeLocked(caller.request, func(session storedSession) bool {
-		return session.ID != caller.ID
-	}) {
-		mayBeHere = mayBeHere || session.ThisComputer
-	}
+	mayBeHere := s.othersIncludeThisComputerLocked(caller)
+	s.removeLocked(caller.request, func(session storedSession) bool { return session.ID != caller.ID })
 	s.state.SharedKey = nil
 	if mayBeHere {
 		s.autoSignInOffLocked()
 	}
 	return s.saveLocked()
+}
+
+// OthersIncludeThisComputer tells whether SignOutOthers would switch the automatic sign-in
+// off, so that the page can say so before.
+func (s *Store) OthersIncludeThisComputer(caller Caller) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.othersIncludeThisComputerLocked(caller)
+}
+
+func (s *Store) othersIncludeThisComputerLocked(caller Caller) bool {
+	return !caller.ThisComputer || s.state.SharedKey != nil ||
+		s.findLocked(func(session storedSession) bool {
+			return session.ID != caller.ID && session.ThisComputer
+		}) >= 0
 }
 
 // SignOutAll ends every sign-in, also the one of the caller.

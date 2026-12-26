@@ -345,7 +345,7 @@ func TestFromThisComputer(t *testing.T) {
 		if test.header != "" {
 			r.Header.Set(test.header, "192.168.1.20")
 		}
-		if got := fromThisComputer(r); got != test.want {
+		if got := FromThisComputer(r); got != test.want {
 			t.Errorf("%s: %v, want %v", label, got, test.want)
 		}
 	}
