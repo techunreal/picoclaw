@@ -549,6 +549,9 @@ toolLoop:
 			al.publishBackgroundResult(ts, asyncToolName, label, content, !result.Silent && result.ForUser != "")
 		}
 
+		if toolBringsOutsideContent(toolName, toolArgs) {
+			ts.outside.mark()
+		}
 		toolStart := time.Now()
 		execCtx := tools.WithToolInboundContext(
 			turnCtx,

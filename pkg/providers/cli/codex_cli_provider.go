@@ -27,6 +27,9 @@ func NewCodexCliProvider(workspace string) *CodexCliProvider {
 }
 
 // Chat implements LLMProvider.Chat by executing the codex CLI in non-interactive mode.
+// RunsOwnTools implements providers.OwnToolRunner.
+func (p *CodexCliProvider) RunsOwnTools() bool { return true }
+
 func (p *CodexCliProvider) Chat(
 	ctx context.Context, messages []Message, tools []ToolDefinition, model string, options map[string]any,
 ) (*LLMResponse, error) {

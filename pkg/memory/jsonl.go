@@ -52,6 +52,9 @@ type SessionMeta struct {
 	Scope         json.RawMessage `json:"scope,omitempty"`
 	Aliases       []string        `json:"aliases,omitempty"`
 	MemoryEnabled *bool           `json:"memory_enabled,omitempty"`
+	// OutsideContent says whether the model has read text from the internet or an
+	// attached file in this session. Sessions from before 0.1.73 do not have it.
+	OutsideContent *bool `json:"outside_content,omitempty"`
 }
 
 // JSONLStore implements Store using append-only JSONL files.
@@ -236,6 +239,20 @@ func (s *JSONLStore) SetSessionMemoryEnabled(
 		return err
 	}
 	meta.MemoryEnabled = enabled
+	return s.writeMeta(sessionKey, meta)
+}
+
+// SetSessionOutsideContent stores whether the session has text from outside.
+func (s *JSONLStore) SetSessionOutsideContent(_ context.Context, sessionKey string, seen bool) error {
+	l := s.sessionLock(sessionKey)
+	l.Lock()
+	defer l.Unlock()
+
+	meta, err := s.readMeta(sessionKey)
+	if err != nil {
+		return err
+	}
+	meta.OutsideContent = &seen
 	return s.writeMeta(sessionKey, meta)
 }
 

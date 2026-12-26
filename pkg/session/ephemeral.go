@@ -17,6 +17,7 @@ type ephemeralSession struct {
 	scope         *SessionScope
 	aliases       []string
 	memoryEnabled *bool
+	outside       *bool
 	lastUsed      uint64 // value of ephemeralClock at the last access
 }
 
@@ -177,6 +178,26 @@ func (b *JSONLBackend) ephemeralSetMemoryEnabled(sessionKey string, enabled *boo
 	}
 	state.memoryEnabled = enabled
 	return true
+}
+
+func (b *JSONLBackend) ephemeralOutsideContent(sessionKey string) (seen *bool, ok bool) {
+	b.ephemeralMu.Lock()
+	defer b.ephemeralMu.Unlock()
+	state, ok := b.ephemeralStateLocked(sessionKey)
+	if !ok {
+		return nil, false
+	}
+	return state.outside, true
+}
+
+func (b *JSONLBackend) ephemeralSetOutsideContent(sessionKey string, seen bool) bool {
+	b.ephemeralMu.Lock()
+	defer b.ephemeralMu.Unlock()
+	state, ok := b.ephemeralStateLocked(sessionKey)
+	if ok {
+		state.outside = &seen
+	}
+	return ok
 }
 
 func (b *JSONLBackend) ephemeralSummary(sessionKey string) (string, bool) {

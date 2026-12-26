@@ -40,6 +40,10 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 		}
 	}
 	ts.captureRestorePoint(history, summary)
+	ts.outside.checkHistory()
+	if p.al.messageBringsOutsideContent(ts.userMessage, ts.media) {
+		ts.outside.mark()
+	}
 
 	contextualSkills := ts.activeSkills
 	if ts.agent.ContextBuilder != nil {

@@ -200,6 +200,9 @@ func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipel
 			for i, pm := range pendingMessages {
 				messages = append(messages, resolvedPending[i])
 				totalContentLen += len(pm.Content)
+				if al.messageBringsOutsideContent(pm.Content, pm.Media) {
+					ts.outside.mark()
+				}
 				if !ts.opts.NoHistory {
 					ts.agent.Sessions.AddFullMessage(ts.sessionKey, pm)
 					ts.recordPersistedMessage(pm)
@@ -249,6 +252,9 @@ func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipel
 		messages = exec.messages
 		pendingMessages = exec.pendingMessages
 		finalContent = exec.finalContent
+		if runner, ok := exec.calledProvider.(providers.OwnToolRunner); ok && runner.RunsOwnTools() {
+			ts.outside.mark()
+		}
 
 		if exec.response != nil && exec.response.Usage != nil && exec.response.Usage.TotalTokens > 0 {
 			totalTokens := ts.addLLMTokens(exec.response.Usage.TotalTokens)

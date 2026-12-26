@@ -25,6 +25,9 @@ func NewClaudeCliProvider(workspace string) *ClaudeCliProvider {
 	}
 }
 
+// RunsOwnTools implements providers.OwnToolRunner.
+func (p *ClaudeCliProvider) RunsOwnTools() bool { return true }
+
 // Chat implements LLMProvider.Chat by executing the claude CLI.
 func (p *ClaudeCliProvider) Chat(
 	ctx context.Context, messages []Message, tools []ToolDefinition, model string, options map[string]any,

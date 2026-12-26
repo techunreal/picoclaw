@@ -74,6 +74,13 @@ type ThinkingCapable interface {
 	SupportsThinking() bool
 }
 
+// OwnToolRunner is an optional interface for providers that run tools of their own, such
+// as the command line programs of other agents. PicoClaw does not see what these read, and
+// cannot ask before they change something.
+type OwnToolRunner interface {
+	RunsOwnTools() bool
+}
+
 // NativeSearcher is an optional interface for providers that can search the web
 // themselves. web_search uses it like its other search engines, with a request of its own.
 type NativeSearcher interface {

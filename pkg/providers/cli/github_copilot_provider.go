@@ -85,6 +85,9 @@ func copilotPrompt(messages []Message) (string, error) {
 	return string(data), err
 }
 
+// RunsOwnTools implements providers.OwnToolRunner.
+func (p *GitHubCopilotProvider) RunsOwnTools() bool { return true }
+
 func (p *GitHubCopilotProvider) Chat(
 	ctx context.Context,
 	messages []Message,

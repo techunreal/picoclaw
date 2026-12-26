@@ -1,0 +1,342 @@
+// Package permission decides which actions of an agent need the user's permission, asks
+// for it and keeps what the user allowed.
+package permission
+
+import (
+	"context"
+	"maps"
+	"os"
+	"os/exec"
+	"regexp"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+)
+
+// ReadOnlyCommand is a command from the short list that runs without a question.
+type ReadOnlyCommand struct {
+	// Run is the command with the options that keep git from starting programs which the
+	// repository names. Without git it is the command itself.
+	Run string
+	// Env has more of them, for the environment of the command.
+	Env []string
+}
+
+// ReadOnly reports whether a command only reads. Everything that is not certain counts as
+// a change: unknown programs and options, redirections, variables, expressions and script
+// blocks. dir is the folder in which the command would run.
+func ReadOnly(command, dir string) (ReadOnlyCommand, bool) {
+	return readOnly(command, dir, runtime.GOOS == "windows")
+}
+
+var (
+	// readCmdlets are the cmdlets with their built-in short names.
+	readCmdlets = []string{
+		"get-childitem", "gci", "ls", "dir",
+		"get-content", "gc", "cat", "type",
+		"select-string", "sls",
+		"get-location", "gl", "pwd",
+		"test-path",
+		"select-object", "select",
+		"sort-object", "sort",
+		"measure-object", "measure",
+	}
+	readPrograms = []string{"ls", "cat", "pwd", "head", "tail", "wc", "grep"}
+)
+
+func readOnly(command, dir string, windows bool) (ReadOnlyCommand, bool) {
+	stages, ok := splitCommand(command, windows)
+	if !ok {
+		return ReadOnlyCommand{}, false
+	}
+	names := readPrograms
+	if windows {
+		names = readCmdlets
+	}
+	result := ReadOnlyCommand{Run: command}
+	insertions := map[int]string{}
+	usesGit := false
+	for _, words := range stages {
+		name := words[0].text
+		if windows {
+			name = strings.ToLower(name)
+		}
+		switch {
+		case words[0].quoted:
+			return ReadOnlyCommand{}, false
+		case name == "git":
+			options, ok := gitReads(words[1:])
+			if !ok {
+				return ReadOnlyCommand{}, false
+			}
+			insertions[words[1].end] = options
+			usesGit = true
+		case slices.Contains(names, name):
+			if windows && slices.ContainsFunc(words[1:], hasDrivePrefix) {
+				return ReadOnlyCommand{}, false
+			}
+		default:
+			return ReadOnlyCommand{}, false
+		}
+	}
+	if usesGit {
+		result.Env = gitEnv()
+		if !gitConfigIsHarmless(dir, result.Env) {
+			return ReadOnlyCommand{}, false
+		}
+		for _, at := range slices.Backward(slices.Sorted(maps.Keys(insertions))) {
+			result.Run = result.Run[:at] + insertions[at] + result.Run[at:]
+		}
+	}
+	return result, true
+}
+
+var driveLetter = regexp.MustCompile(`^[A-Za-z]:([\\/][^:]*)?$`)
+
+// hasDrivePrefix finds PowerShell drives that are no disks, such as env: with the
+// environment variables, and options with a value after a colon.
+func hasDrivePrefix(w word) bool {
+	return strings.Contains(w.text, ":") && !driveLetter.MatchString(w.text)
+}
+
+type word struct {
+	text   string
+	quoted bool
+	end    int // offset of the first byte after it
+}
+
+// splitCommand divides a command into its programs with their arguments. It knows only
+// words, simple quotes, pipes and separators, and refuses all else.
+func splitCommand(command string, windows bool) ([][]word, bool) {
+	forbidden := "$(){}[]@%`#&<>!^~"
+	if !windows {
+		// && joins two commands in sh. In Windows PowerShell it is an error.
+		command = strings.ReplaceAll(command, "&&", ";;")
+		forbidden += `\`
+	}
+	if strings.ContainsAny(command, forbidden) && !onlyInGitRevision(command, forbidden) {
+		return nil, false
+	}
+	// Two slashes lead to another computer, which would also get the user's name.
+	slash := false
+	for _, r := range command {
+		isSlash := r == '/' || r == '\\'
+		if slash && isSlash {
+			return nil, false
+		}
+		slash = isSlash
+		// PowerShell also reads typographic quotes and dashes as quotes and dashes.
+		if r > unicode.MaxASCII && !unicode.In(r, unicode.L, unicode.M, unicode.N) ||
+			r < ' ' && r != '\n' && r != '\r' && r != '\t' || r == 0x7f {
+			return nil, false
+		}
+	}
+
+	var stages [][]word
+	var words []word
+	endStage := func() bool {
+		if len(words) == 0 {
+			return false
+		}
+		stages = append(stages, words)
+		words = nil
+		return true
+	}
+	afterPipe := false
+	for i := 0; i < len(command); {
+		switch c := command[i]; c {
+		case ' ', '\t', '\r':
+			i++
+		case '|':
+			if !endStage() {
+				return nil, false
+			}
+			afterPipe = true
+			i++
+		case ';', '\n':
+			if !endStage() && afterPipe {
+				return nil, false
+			}
+			afterPipe = false
+			i++
+		default:
+			w := word{}
+			var text strings.Builder
+		letters:
+			for i < len(command) {
+				switch c := command[i]; c {
+				case ' ', '\t', '\r', '\n', '|', ';':
+					break letters
+				case '"', '\'':
+					length := strings.IndexByte(command[i+1:], c)
+					if length < 0 {
+						return nil, false
+					}
+					inside := command[i+1 : i+1+length]
+					// Windows PowerShell passes a quote inside a word to programs as the
+					// end of the word.
+					if strings.ContainsAny(inside, "\"'") {
+						return nil, false
+					}
+					text.WriteString(inside)
+					w.quoted = true
+					i += length + 2
+				default:
+					text.WriteByte(c)
+					i++
+				}
+			}
+			w.text, w.end = text.String(), i
+			words = append(words, w)
+			afterPipe = false
+		}
+	}
+	if !endStage() && (afterPipe || len(stages) == 0) {
+		return nil, false
+	}
+	return stages, true
+}
+
+// gitRevision matches HEAD~2 and HEAD^, which both shells pass on unchanged.
+var gitRevision = regexp.MustCompile(`([A-Za-z0-9])[~^][0-9]*`)
+
+func onlyInGitRevision(command, forbidden string) bool {
+	return !strings.ContainsAny(gitRevision.ReplaceAllString(command, "$1"), forbidden)
+}
+
+const gitNumber = `[0-9]{1,6}`
+
+var (
+	gitStatusOption = regexp.MustCompile(`^(-s|--short|-b|--branch|-sb|--long|--porcelain(=v?[12])?|` +
+		`-u(no|normal|all)?|--untracked-files(=(no|normal|all))?)$`)
+	gitDiffOption = regexp.MustCompile(`^(-p|-u|--patch|-s|--no-patch|--stat|--shortstat|--numstat|--summary|` +
+		`--name-only|--name-status|-w|-b|--no-color|--word-diff|-U` + gitNumber + `|--unified=` + gitNumber + `)$`)
+	gitCachedOption = regexp.MustCompile(`^(--cached|--staged)$`)
+	gitLogOption    = regexp.MustCompile(`^(-n|-n?` + gitNumber + `|--max-count=` + gitNumber + `|--oneline|--graph|--all|` +
+		`--decorate|--abbrev-commit|--reverse|--follow|--merges|--no-merges|--first-parent|` +
+		`--(since|until|after|before|author|grep)=[^"']+)$`)
+)
+
+// gitReads checks a git command and returns the options that it needs to be safe. The
+// options are a list of what is allowed, because git accepts shortened names: --outp
+// writes a file.
+func gitReads(words []word) (string, bool) {
+	if len(words) == 0 {
+		return "", false
+	}
+	var allowed []*regexp.Regexp
+	// Submodules have a configuration of their own, so git must not look into them.
+	add := " --no-ext-diff --no-textconv"
+	switch words[0].text {
+	case "status":
+		allowed, add = []*regexp.Regexp{gitStatusOption}, " --ignore-submodules=dirty"
+	case "diff":
+		allowed, add = []*regexp.Regexp{gitDiffOption, gitCachedOption}, add+" --ignore-submodules=dirty"
+	case "show", "log":
+		allowed, add = []*regexp.Regexp{gitDiffOption, gitLogOption}, add+" --submodule=short"
+	default:
+		return "", false
+	}
+	for i, w := range words {
+		// Windows programs split their command line themselves. Only a word without
+		// spaces and quotes certainly stays one word.
+		if w.quoted || strings.ContainsAny(w.text, "*?") {
+			return "", false
+		}
+		if i == 0 || w.text == "--" || !strings.HasPrefix(w.text, "-") {
+			continue
+		}
+		if !slices.ContainsFunc(allowed, func(option *regexp.Regexp) bool { return option.MatchString(w.text) }) {
+			return "", false
+		}
+	}
+	return add, true
+}
+
+var gitOff = [][2]string{
+	{"core.fsmonitor", "false"},
+	{"core.hookspath", "/dev/null"},
+	{"safe.barerepository", "explicit"},
+	{"status.submodulesummary", "false"},
+	{"log.showsignature", "false"},
+}
+
+// gitEnv switches off what git would otherwise start by itself: the file system monitor,
+// hooks, downloads for a partial clone, and a bare repository that is part of the files.
+func gitEnv() []string {
+	count, _ := strconv.Atoi(os.Getenv("GIT_CONFIG_COUNT"))
+	env := []string{"GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "GIT_PAGER=cat", "GIT_TERMINAL_PROMPT=0"}
+	for _, entry := range gitOff {
+		n := strconv.Itoa(count)
+		env = append(env, "GIT_CONFIG_KEY_"+n+"="+entry[0], "GIT_CONFIG_VALUE_"+n+"="+entry[1])
+		count++
+	}
+	return append(env, "GIT_CONFIG_COUNT="+strconv.Itoa(count))
+}
+
+// harmlessGitConfig is what an ordinary repository has in its own configuration. Other
+// entries can name programs, and some of them, such as filters, have free names. The
+// first two are switched off by gitEnv.
+var harmlessGitConfig = regexp.MustCompile(`(?i)^(` +
+	`core\.(fsmonitor|hookspath)|` +
+	`core\.(repositoryformatversion|filemode|logallrefupdates|symlinks|ignorecase|precomposeunicode|autocrlf|eol|safecrlf|longpaths)|` +
+	`extensions\.(objectformat|refstorage)|` +
+	`user\.(name|email)|` +
+	`remote\..*\.(url|pushurl|fetch|gh-resolved)|` +
+	`branch\..*|` +
+	`pull\.(rebase|ff)|push\.(default|autosetupremote)|` +
+	`submodule\..*\.(url|active)|submodule\.active|` +
+	`lfs\.repositoryformatversion)$`)
+
+// gitConfigIsHarmless reads the configuration of the repository in dir, which starts
+// nothing. It also makes sure that this version of git knows the settings of gitEnv.
+func gitConfigIsHarmless(dir string, env []string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "config", "--null", "--show-scope", "--list")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), env...)
+	hideWindow(cmd)
+	output, err := cmd.Output()
+	if err != nil {
+		return false
+	}
+	fields := strings.Split(strings.TrimSuffix(string(output), "\x00"), "\x00")
+	switchedOff := 0
+	found := false // git leaves out a bare repository among the files, and there may be none at all
+	for i := 0; i+1 < len(fields); i += 2 {
+		key, value, _ := strings.Cut(fields[i+1], "\n")
+		switch fields[i] {
+		case "system", "global":
+			// The user chose these.
+		case "command":
+			if slices.Contains(gitOff, [2]string{strings.ToLower(key), value}) {
+				switchedOff++
+			}
+		default:
+			found = true
+			if strings.EqualFold(key, "core.bare") && value == "false" {
+				continue
+			}
+			if !harmlessGitConfig.MatchString(key) {
+				return false
+			}
+		}
+	}
+	return found && switchedOff >= len(gitOff)
+}
+
+// ReadsNetwork reports whether a command gets something from the internet, as far as its
+// text shows. Installing packages does not count: what the model sees of it is a list of
+// names, and most programming work starts with it.
+func ReadsNetwork(command string) bool { return networkCommand.MatchString(command) }
+
+var networkCommand = regexp.MustCompile(`(?i)(^|[^\w.-])(` +
+	`curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod|start-bitstransfer|bitsadmin|certutil|ftp|sftp|scp|` +
+	`git\s+(-\S+\s+(\S+\s+)?)*(clone|fetch|pull)|` +
+	`gh\s+(api|repo|pr|issue|release|gist|run|search)` +
+	`)(\.exe)?($|[\s;|&)"\x27])|` +
+	`net\.webclient|httpclient|downloadstring|downloadfile|webrequest\]|urllib|requests\.get`)

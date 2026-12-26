@@ -288,6 +288,12 @@ func markUserText(content string) string {
 	return attachedFile.ReplaceAllStringFunc(content, wrap)
 }
 
+// HasTextFromOthers reports whether a message with the role "user" has more than the
+// user's own words.
+func HasTextFromOthers(content string) bool {
+	return OmitFromUserText(content) != content
+}
+
 // Omitted stands for text from outside that is left out.
 const Omitted = "[text from outside omitted]"
 

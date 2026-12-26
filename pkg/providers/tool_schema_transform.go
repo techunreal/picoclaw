@@ -96,6 +96,11 @@ func (p *toolSchemaTransformProvider) SupportsThinking() bool {
 	return ok && tc.SupportsThinking()
 }
 
+func (p *toolSchemaTransformProvider) RunsOwnTools() bool {
+	runner, ok := p.delegate.(OwnToolRunner)
+	return ok && runner.RunsOwnTools()
+}
+
 func (p *toolSchemaTransformProvider) SupportsNativeSearch() bool {
 	ns, ok := p.delegate.(NativeSearcher)
 	return ok && ns.SupportsNativeSearch()

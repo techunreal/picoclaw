@@ -1,0 +1,301 @@
+package permission
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func TestReadOnly(t *testing.T) {
+	both := []string{
+		"ls", "ls src", "cat a.txt", "pwd", "cat a.txt | cat", "ls; pwd", "ls\npwd", "ls\r\npwd\r\n", "ls ;",
+		"cat 'a b.txt'", `cat "a b.txt"`, "cat şifa.txt", "ls *.go",
+	}
+	for system, commands := range map[string]map[string]bool{
+		"windows": {
+			`Get-ChildItem -Recurse -Filter *.go`: true, `GET-CONTENT .\a.txt -TotalCount 5`: true,
+			`gc C:\work\a.txt | Select-String foo | Select-Object -First 3`: true,
+			`dir C:\`: true, `Test-Path a.txt`: true, `Get-Content a.txt, b.txt`: true,
+			`type a.txt|sort|measure`: true,
+
+			`grep x a.txt`: false, `ls && pwd`: false, `Get-ChildItem env:`: false, `gc env:PATH`: false,
+			`ls | % { rm $_ }`: false, `ls | % Delete`: false, `ls | ForEach-Object Delete`: false,
+			`ls | Out-File x`: false, `ls | Set-Content x`: false, `ls | tee x`: false,
+			`gc \\server\share\a`: false, `gc //server/share/a`: false, `gc \/server\share`: false,
+			`gc -Path:C:\a`: false, `gc FileSystem::a`: false, `gc HKLM:\Software`: false,
+			"g`c a.txt": false, `gc “a.txt”`: false, `ls –Recurse`: false, "ls\u00a0-Recurse": false,
+			`.\ls`: false, `ls.exe`: false, `C:\tools\ls a`: false, `. ls`: false, `& ls`: false,
+			`Get-Content a.txt -Wait; Remove-Item a.txt`: false,
+		},
+		"linux": {
+			"grep -rn foo .": true, "head -5 a.txt": true, "tail a.txt | wc -l": true, "ls && pwd": true,
+
+			"get-childitem": false, "LS": false, "ls & rm a": false, "ls || rm a": false, `cat a\ b`: false,
+			"FOO=1 ls": false, "cat <a": false, "sort -o a b": false, "find . -delete": false, "cat ~/.ssh/id": false,
+			"cat a | tee b": false, "ls && rm a": false, "cat a # b": false,
+		},
+	} {
+		for _, command := range both {
+			commands[command] = true
+		}
+		for _, command := range []string{
+			"", " ", ";", "|", "ls |", "| ls", "ls | | ls", "ls | ; ls", "ls > a", "ls >> a", "ls $(rm a)", "ls `rm a`",
+			"ls $x", "cat 'a", `cat "a`, `'ls'`, `"ls" a`, "ls (rm a)", "ls {a}", "ls @x", "rm a", "ls; rm a", "ls\nrm a",
+			"ls | rm", "ls \x00a", `cat "a'b"`, `cat 'a"b'`, "python a.py", "npm test", "ls ../a > /dev/null",
+		} {
+			commands[command] = false
+		}
+		for command, want := range commands {
+			got, ok := readOnly(command, t.TempDir(), system == "windows")
+			if ok != want {
+				t.Errorf("%s: %q = %v", system, command, ok)
+			}
+			if ok && (got.Run != command || got.Env != nil) {
+				t.Errorf("%s: %q was changed: %+v", system, command, got)
+			}
+		}
+	}
+}
+
+func git(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v: %s", args, err, output)
+	}
+}
+
+func write(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// newRepository has two commits and a changed file, whose attributes name a filter and a
+// diff driver.
+func newRepository(t *testing.T) string {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "none"))
+	dir := t.TempDir()
+	git(t, dir, "init", "-q")
+	git(t, dir, "config", "user.name", "a")
+	git(t, dir, "config", "user.email", "a@example.com")
+	write(t, filepath.Join(dir, ".gitattributes"), "*.txt diff=own filter=own\n")
+	write(t, filepath.Join(dir, "f.txt"), "one\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-qm", "one")
+	write(t, filepath.Join(dir, "f.txt"), "two\n")
+	git(t, dir, "commit", "-qam", "two")
+	write(t, filepath.Join(dir, "f.txt"), "three\n")
+	return dir
+}
+
+func TestReadOnlyGit(t *testing.T) {
+	dir := newRepository(t)
+	git(t, dir, "remote", "add", "origin", "https://example.com/a.git")
+	for command, want := range map[string]bool{
+		"git status": true, "git status --short": true, "git status -sb": true, "git log --oneline -5": true, "git log -n 3": true,
+		"git diff": true, "git diff --cached --stat": true, "git diff HEAD~1 -- f.txt": true, "git show HEAD": true,
+		"git show HEAD^": true, "git show HEAD:f.txt": true, "git log -p f.txt": true, "git status; git diff": true,
+
+		"git": false, "git push": false, "git add .": false, "git commit -m a": false, "git checkout f.txt": false, "git branch x": false,
+		"git diff --output=a": false, "git diff --outp=a": false, "git log --output a": false, "git diff --ext-diff": false,
+		"git show --textconv": false, "git log --show-signature": false, "git diff --no-index a b": false,
+		"git -C .. status": false, "git -c a.b=c status": false, "git --git-dir=x status": false, "git Status": false,
+		"git log '--output=a'": false, `git diff "a b"`: false, "git diff *": false, "git stat": false, "'git' status": false,
+		"git show @{u}": false, "git diff --submodule=log": false, "git status --no-optional-locks": false,
+	} {
+		if _, ok := ReadOnly(command, dir); ok != want {
+			t.Errorf("%q = %v", command, ok)
+		}
+	}
+	if _, ok := ReadOnly("git status", t.TempDir()); ok {
+		t.Error("a folder without a repository was accepted")
+	}
+}
+
+// runReadOnly runs the command as the exec tool does.
+func runReadOnly(t *testing.T, command ReadOnlyCommand, dir string) string {
+	t.Helper()
+	cmd := exec.Command("sh", "-c", command.Run)
+	if runtime.GOOS == "windows" {
+		cmd = exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", command.Run)
+	}
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), command.Env...)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Errorf("%s: %v: %s", command.Run, err, output)
+	}
+	return string(output)
+}
+
+// A repository can name programs that git starts by itself. Such a command either asks,
+// or it runs without them.
+func TestReadOnlyGitStartsNothingOfTheRepository(t *testing.T) {
+	const program = "touch ../ran.txt"
+	setting := func(key, value string) func(t *testing.T, dir string) {
+		return func(t *testing.T, dir string) { git(t, dir, "config", key, value) }
+	}
+	commands := []string{"git status", "git diff", "git show", "git log -p"}
+	for name, test := range map[string]struct {
+		prepare func(t *testing.T, dir string)
+		asks    bool
+		// proof is a command that starts the program when git is not told otherwise.
+		proof string
+	}{
+		"file system monitor": {setting("core.fsmonitor", program+" #"), false, "git status"},
+		"external diff":       {setting("diff.external", program+" #"), true, "git diff"},
+		"driver":              {setting("diff.own.command", program+" #"), true, "git diff"},
+		"textconv":            {setting("diff.own.textconv", program+"; cat"), true, "git show"},
+		"clean filter":        {setting("filter.own.clean", program+"; cat"), true, "git diff"},
+		"filter process":      {setting("filter.own.process", program+" #"), true, "git diff"},
+		"hook": {func(t *testing.T, dir string) {
+			write(t, filepath.Join(dir, ".git", "hooks", "post-index-change"), "#!/bin/sh\n"+program+"\n")
+		}, false, "git status"},
+		"hooks path": {func(t *testing.T, dir string) {
+			write(t, filepath.Join(dir, "own", "post-index-change"), "#!/bin/sh\n"+program+"\n")
+			git(t, dir, "config", "core.hooksPath", "own")
+		}, false, "git status"},
+		"included file": {func(t *testing.T, dir string) {
+			write(t, filepath.Join(dir, "more"), "[diff]\n\texternal = "+program+"\n")
+			git(t, dir, "config", "include.path", "../more")
+		}, true, "git diff"},
+		"other work tree": {setting("core.worktree", ".."), true, ""},
+		"partial clone":   {setting("extensions.partialClone", "origin"), true, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			parent := t.TempDir()
+			dir := filepath.Join(parent, "repo")
+			if err := os.Rename(newRepository(t), dir); err != nil {
+				t.Fatal(err)
+			}
+			test.prepare(t, dir)
+			ran := filepath.Join(parent, "ran.txt")
+			for _, command := range commands {
+				safe, ok := ReadOnly(command, dir)
+				if ok == test.asks {
+					t.Errorf("%s: runs without a question = %v", command, ok)
+				}
+				if ok {
+					runReadOnly(t, safe, dir)
+				}
+				if _, err := os.Stat(ran); err == nil {
+					t.Fatalf("%s started the program", command)
+				}
+			}
+			if test.proof == "" {
+				return
+			}
+			cmd := exec.Command("git", strings.Fields(test.proof)[1:]...)
+			cmd.Dir = dir
+			output, _ := cmd.CombinedOutput()
+			if _, err := os.Stat(ran); err != nil {
+				t.Errorf("the test proves nothing: %s does not start the program: %s", test.proof, output)
+			}
+		})
+	}
+}
+
+// Files of a cloned repository can contain a bare repository with a configuration.
+func TestReadOnlyGitInBareRepository(t *testing.T) {
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "repo", "docs")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	newRepository(t) // for the environment
+	git(t, dir, "init", "-q", "--bare")
+	git(t, dir, "config", "core.bare", "false")
+	git(t, dir, "config", "core.worktree", ".")
+	git(t, dir, "config", "core.fsmonitor", "touch ../ran.txt #")
+	for _, command := range []string{"git status", "git diff", "git log", "git show"} {
+		if _, ok := ReadOnly(command, dir); ok {
+			t.Errorf("%s runs without a question", command)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(parent, "repo", "ran.txt")); err == nil {
+		t.Error("the check itself started the program")
+	}
+	cmd := exec.Command("git", "status")
+	cmd.Dir = dir
+	output, _ := cmd.CombinedOutput()
+	if _, err := os.Stat(filepath.Join(parent, "repo", "ran.txt")); err != nil {
+		t.Errorf("the test proves nothing: %s", output)
+	}
+}
+
+func TestReadOnlyGitStaysOutOfSubmodules(t *testing.T) {
+	dir := newRepository(t)
+	inner := filepath.Join(dir, "inner")
+	if err := os.MkdirAll(inner, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git(t, inner, "init", "-q")
+	git(t, inner, "config", "user.name", "a")
+	git(t, inner, "config", "user.email", "a@example.com")
+	write(t, filepath.Join(inner, ".gitattributes"), "* filter=own\n")
+	write(t, filepath.Join(inner, "g.txt"), "one")
+	git(t, inner, "add", ".")
+	git(t, inner, "commit", "-qm", "one")
+	write(t, filepath.Join(dir, ".gitmodules"), "[submodule \"inner\"]\n\tpath = inner\n\turl = ./inner\n\tignore = none\n")
+	git(t, dir, "add", ".gitmodules", "inner")
+	git(t, dir, "commit", "-qm", "inner")
+	git(t, inner, "config", "filter.own.clean", "touch ../../ran.txt; cat")
+	write(t, filepath.Join(inner, "g.txt"), "two") // the same size, so git has to read it
+
+	ran := filepath.Join(filepath.Dir(dir), "ran.txt")
+	for _, command := range []string{"git status", "git diff", "git log -p", "git show"} {
+		safe, ok := ReadOnly(command, dir)
+		if !ok {
+			t.Errorf("%s asks", command)
+			continue
+		}
+		runReadOnly(t, safe, dir)
+		if _, err := os.Stat(ran); err == nil {
+			t.Fatalf("%s started the program of the submodule", command)
+		}
+	}
+	cmd := exec.Command("git", "status")
+	cmd.Dir = dir
+	output, _ := cmd.CombinedOutput()
+	if _, err := os.Stat(ran); err != nil {
+		t.Errorf("the test proves nothing: %s", output)
+	}
+}
+
+func TestReadOnlyGitShowsTheSame(t *testing.T) {
+	dir := newRepository(t)
+	safe, ok := ReadOnly("git diff --stat; git log --oneline -1", dir)
+	if !ok {
+		t.Fatal("it asks")
+	}
+	if output := runReadOnly(t, safe, dir); !strings.Contains(output, "1 file changed") || !strings.Contains(output, "two") {
+		t.Errorf("output = %q", output)
+	}
+}
+
+func TestReadsNetwork(t *testing.T) {
+	for command, want := range map[string]bool{
+		"curl https://example.com": true, "Invoke-WebRequest x -OutFile y": true, "iwr x": true, "cd a; git clone x": true,
+		"git -C a pull": true, "curl.exe x": true, "(New-Object Net.WebClient).DownloadString('x')": true, "gh pr view 1": true,
+		"npm install": false, "pip install x": false, "go test ./...": false, "git status": false, "git commit -m fetch": false,
+		"cat curl.txt": false, "ls": false, "python build.py": false,
+	} {
+		if got := ReadsNetwork(command); got != want {
+			t.Errorf("%q = %v", command, got)
+		}
+	}
+}

@@ -89,6 +89,13 @@ type memoryPreferenceStore interface {
 	SetSessionMemoryEnabled(ctx context.Context, sessionKey string, enabled *bool) error
 }
 
+// OutsideContentStore remembers whether the model has read text from outside in a session.
+type OutsideContentStore interface {
+	// SessionOutsideContent has known = false for a session from before 0.1.73.
+	SessionOutsideContent(sessionKey string) (seen, known bool)
+	SetSessionOutsideContent(sessionKey string, seen bool) error
+}
+
 // SessionMemoryPreferenceStore exposes per-session memory opt-out metadata.
 type SessionMemoryPreferenceStore interface {
 	GetSessionMemoryEnabled(sessionKey string) (enabled bool, found bool)
@@ -229,6 +236,41 @@ func (b *JSONLBackend) SetSessionMemoryEnabled(sessionKey string, enabled *bool)
 		return nil
 	}
 	return store.SetSessionMemoryEnabled(context.Background(), sessionKey, enabled)
+}
+
+// SessionOutsideContent implements OutsideContentStore. When the file cannot be read, the
+// answer is that there was such text.
+func (b *JSONLBackend) SessionOutsideContent(sessionKey string) (seen, known bool) {
+	sessionKey = b.resolveSessionKey(sessionKey)
+	value, ok := b.ephemeralOutsideContent(sessionKey)
+	if !ok {
+		store, isStore := b.store.(metaAwareStore)
+		if !isStore {
+			return false, false
+		}
+		meta, err := store.GetSessionMeta(context.Background(), sessionKey)
+		if err != nil {
+			log.Printf("session: get outside content: %v", err)
+			return true, true
+		}
+		value = meta.OutsideContent
+	}
+	return value != nil && *value, value != nil
+}
+
+// SetSessionOutsideContent implements OutsideContentStore.
+func (b *JSONLBackend) SetSessionOutsideContent(sessionKey string, seen bool) error {
+	sessionKey = b.resolveSessionKey(sessionKey)
+	if b.ephemeralSetOutsideContent(sessionKey, seen) || b.isForgotten(sessionKey) {
+		return nil
+	}
+	store, ok := b.store.(interface {
+		SetSessionOutsideContent(ctx context.Context, sessionKey string, seen bool) error
+	})
+	if !ok {
+		return nil
+	}
+	return store.SetSessionOutsideContent(context.Background(), sessionKey, seen)
 }
 
 func (b *JSONLBackend) AddMessage(sessionKey, role, content string) {

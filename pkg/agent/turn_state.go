@@ -256,6 +256,9 @@ type turnState struct {
 	// queuedResults has the origin of every result that was sent to pendingResults.
 	queuedResults map[*tools.ToolResult]queuedResult
 
+	// outside is shared by the turn of the chat and its sub-agents.
+	outside *outsideState
+
 	// Token budget tracking
 	tokenBudget      *atomic.Int64        // Shared token budget counter
 	lastFinishReason string               // Last LLM finish_reason
@@ -297,6 +300,7 @@ func newTurnState(agent *AgentInstance, opts processOptions, scope turnEventScop
 		ts.restorePointHistory = append([]providers.Message(nil), history...)
 		ts.restorePointSummary = agent.Sessions.GetSummary(opts.Dispatch.SessionKey)
 	}
+	ts.outside = newOutsideState(ts)
 
 	return ts
 }
