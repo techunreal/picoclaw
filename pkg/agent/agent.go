@@ -245,7 +245,6 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 			// slot. The goroutine is spawned immediately so the main loop keeps
 			// draining the inbound channel. The goroutine blocks on the semaphore.
 			go func(m bus.InboundMessage, ph *turnState) {
-				var releaseSession bool
 				channel, chatID := messageOrigin(m)
 				// Deferred first, so the end is reported after all other cleanup.
 				defer al.reportTurn(channel, chatID)()
@@ -263,30 +262,12 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 				// Safety-net cleanup: if the placeholder was never replaced by a real
 				// turnState (e.g., error before runTurn), delete it here. When runTurn
 				// completes normally, clearActiveTurn deletes the real turnState and
-				// this becomes a no-op (the key is already gone).
-				defer func() {
-					if releaseSession {
-						// Conditional delete: only remove the entry if it still points
-						// to our placeholder. A new message may have claimed the slot
-						// between the panic and this defer.
-						if actual, ok := al.activeTurnStates.Load(sessionKey); ok {
-							if ts, ok := actual.(*turnState); ok && ts == ph {
-								al.releaseSessionTurnState(sessionKey, ts)
-							}
-						}
-						return
-					}
-					if actual, ok := al.activeTurnStates.Load(sessionKey); ok {
-						if ts, ok := actual.(*turnState); ok && strings.HasPrefix(ts.turnID, pendingTurnPrefix) {
-							// Placeholder still present — runTurn never replaced it.
-							al.releaseSessionTurnState(sessionKey, ts)
-						}
-					}
-				}()
+				// this becomes a no-op. The next message may already have put its own
+				// placeholder there, which has to stay.
+				defer al.releaseSessionTurnState(sessionKey, ph)
 
 				defer func() {
 					if r := recover(); r != nil {
-						releaseSession = true
 						logger.RecoverPanicNoExit(r)
 						logger.ErrorCF("agent", "Worker goroutine panicked",
 							map[string]any{
