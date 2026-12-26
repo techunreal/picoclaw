@@ -20,7 +20,9 @@ func computeContextUsage(agent *AgentInstance, sessionKey string) *bus.ContextUs
 	if agent == nil || agent.Sessions == nil {
 		return nil
 	}
-	contextWindow := agent.ContextWindow
+	// The model can be changed while an answer is being published.
+	model := agent.ModelSnapshot()
+	contextWindow := model.ContextWindow
 	if contextWindow <= 0 {
 		return nil
 	}
@@ -47,7 +49,7 @@ func computeContextUsage(agent *AgentInstance, sessionKey string) *bus.ContextUs
 	usedTokens := historyTokens + systemTokens + toolTokens
 
 	// Effective budget = contextWindow minus output reserve (maxTokens)
-	effectiveWindow := contextWindow - agent.MaxTokens
+	effectiveWindow := contextWindow - model.MaxTokens
 	if effectiveWindow < 0 {
 		effectiveWindow = contextWindow
 	}
@@ -62,7 +64,7 @@ func computeContextUsage(agent *AgentInstance, sessionKey string) *bus.ContextUs
 	// The engine compares this against history-message tokens ONLY (not
 	// UsedTokens).  HistoryTokens is exposed alongside UsedTokens so the
 	// UI can show both values and avoid user confusion.
-	summarizeAt := contextWindow * agent.SummarizeTokenPercent / 100
+	summarizeAt := contextWindow * model.SummarizeTokenPercent / 100
 	if summarizeAt <= 0 {
 		summarizeAt = compressAt
 	}

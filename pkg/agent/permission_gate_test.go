@@ -784,15 +784,10 @@ func TestUnattendedRuns(t *testing.T) {
 }
 
 func TestQuestionInAnotherChannelTellsTheChat(t *testing.T) {
-	f := newGateTest(t)
 	told := make(chan string, 8)
-	real := f.al.bus
-	f.al.bus = tapBus{MessageBus: real.(*bus.MessageBus), told: told}
-	key := f.sessionKey(t)
-	ts := &turnState{
-		agent: f.al.registry.GetDefaultAgent(), channel: "telegram", chatID: "1", sessionKey: key,
-	}
-	f.al.tellOtherChannel(ts)
+	al := &AgentLoop{bus: tapBus{MessageBus: bus.NewMessageBus(), told: told}}
+	ts := &turnState{agent: &AgentInstance{ID: "main"}, channel: "telegram", chatID: "1", sessionKey: "s"}
+	al.tellOtherChannel(ts)
 	select {
 	case text := <-told:
 		if text != waitingNotice {
@@ -802,7 +797,7 @@ func TestQuestionInAnotherChannelTellsTheChat(t *testing.T) {
 		t.Error("the chat was not told")
 	}
 	ts.channel = "pico"
-	f.al.tellOtherChannel(ts)
+	al.tellOtherChannel(ts)
 	if len(told) != 0 {
 		t.Error("the web chat was told, which shows the question itself")
 	}
