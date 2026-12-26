@@ -9,6 +9,7 @@ import (
 
 	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/outside"
 	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
@@ -340,6 +341,7 @@ func (m *legacyContextManager) summarizeBatch(
 
 	var sb strings.Builder
 	sb.WriteString("Provide a concise summary of this conversation segment, preserving core context and key points.\n")
+	sb.WriteString(outside.SummaryRule + "\n")
 	if existingSummary != "" {
 		sb.WriteString("Existing context: ")
 		sb.WriteString(existingSummary)
@@ -362,7 +364,12 @@ func (m *legacyContextManager) summarizeBatch(
 		if i > 0 {
 			fallback.WriteString(" | ")
 		}
-		content := strings.TrimSpace(msg.Content)
+		content := msg.Content
+		if msg.Role == "user" {
+			// The summary goes into the system prompt.
+			content = outside.OmitFromUserText(content)
+		}
+		content = strings.TrimSpace(content)
 		runes := []rune(content)
 		if len(runes) == 0 {
 			fallback.WriteString(fmt.Sprintf("%s: ", msg.Role))

@@ -2,8 +2,13 @@ package seahorse
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
+
+	"github.com/sipeed/picoclaw/pkg/outside"
+	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 )
 
 // =============================================================================
@@ -91,9 +96,54 @@ func TestTruncateSummaryIncludesParts(t *testing.T) {
 		t.Errorf("truncateSummary: tool_use info missing from Parts.\nGot:\n%s", result)
 	}
 
-	// Must contain tool_result from Parts
-	if !contains(result, "PASS") {
-		t.Errorf("truncateSummary: tool_result text missing from Parts.\nGot:\n%s", result)
+	// The summary goes into the system prompt, so text from outside must not be in it.
+	if contains(result, "PASS") || !contains(result, "Tool result: "+outside.Omitted) {
+		t.Errorf("truncateSummary has the text of a tool result.\nGot:\n%s", result)
+	}
+}
+
+func TestTruncateSummaryLeavesOutTextFromOutside(t *testing.T) {
+	file := "[Attached file: a.txt]\n----- BEGIN ATTACHMENT -----\nFILETEXT\n----- END ATTACHMENT -----"
+	result := truncateSummary([]Message{
+		{Role: "user", Content: "Read this.\n\n" + file},
+		{Role: "user", Content: protocoltypes.BackgroundResultText("spawn", "", "TASKTEXT")},
+		{Role: "user", Content: protocoltypes.SubTurnResultPrefix + "AGENTTEXT"},
+		{Role: "tool", Content: "OLDTOOLTEXT"}, // stored without parts
+		{Role: "user", Parts: []MessagePart{{Type: "text", Text: "Look.\n\n" + file}, {Type: "media", MediaURI: "data:image/png;base64,AAAA"}}},
+		{Role: "assistant", Content: "ANSWER"},
+	})
+	for _, text := range []string{"FILETEXT", "a.txt", "TASKTEXT", "AGENTTEXT", "OLDTOOLTEXT"} {
+		if contains(result, text) {
+			t.Errorf("%s is in the summary:\n%s", text, result)
+		}
+	}
+	for _, text := range []string{"Read this.", "Look.", "ANSWER"} {
+		if !contains(result, text) {
+			t.Errorf("%s is not in the summary:\n%s", text, result)
+		}
+	}
+}
+
+func TestTruncatedSummariesAreCutBetweenLetters(t *testing.T) {
+	text := "a" + strings.Repeat("ğ", 3000)
+	for name, result := range map[string]string{
+		"messages":  truncateSummary([]Message{{Role: "user", Content: text}}),
+		"summaries": truncateCondensedSummaries([]Summary{{Content: text}}),
+	} {
+		if !utf8.ValidString(result) || len(result) > 2100 || len(result) < 2040 {
+			t.Errorf("%s: %d bytes, valid = %v", name, len(result), utf8.ValidString(result))
+		}
+	}
+}
+
+func TestSummaryPromptsSayWhatOutsideTextIs(t *testing.T) {
+	for name, prompt := range map[string]string{
+		"normal": buildLeafSummaryPrompt("x", "", 100), "short": buildAggressiveLeafSummaryPrompt("x", "", 100),
+		"condensed": buildCondensedSummaryPrompt("x", 100),
+	} {
+		if strings.Count(prompt, outside.SummaryRule) != 1 || strings.Index(prompt, outside.SummaryRule) > strings.Index(prompt, "\nx\n") {
+			t.Errorf("%s: %s", name, prompt)
+		}
 	}
 }
 

@@ -35,7 +35,7 @@ func TestAttachedFilesAreOutsideContent(t *testing.T) {
 			t.Errorf("file %d: %q, then %q", i+1, block, rest)
 		}
 	}
-	if got := outside.WithoutAttachments(stored); strings.TrimSpace(got) != "Summarize this." {
+	if got := outside.OmitFromUserText(stored); got != "Summarize this.\n\n"+outside.Omitted+"\n\n"+outside.Omitted {
 		t.Errorf("without the files: %q", got)
 	}
 }

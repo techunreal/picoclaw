@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"sort"
 	"time"
+	"unicode/utf8"
 
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/outside"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/tokenizer"
 )
@@ -780,6 +782,7 @@ Normal summary policy:
 - Preserve key decisions, rationale, constraints, and active tasks.
 - Keep essential technical details needed to continue work safely.
 - Remove obvious repetition and conversational filler.
+- `+outside.SummaryRule+`
 
 Output requirements:
 - Plain text only.
@@ -802,6 +805,7 @@ func buildCondensedSummaryPrompt(sourceText string, targetTokens int) string {
 	return fmt.Sprintf(`You condense multiple summaries into a single higher-level summary.
 Preserve all important decisions, constraints, and outcomes.
 Merge overlapping topics. Keep technical details intact.
+`+outside.SummaryRule+`
 
 Output requirements:
 - Plain text only.
@@ -824,6 +828,7 @@ Aggressive summary policy:
 - Keep only durable facts and current task state.
 - Remove examples, repetition, and low-value narrative details.
 - Preserve explicit TODOs, blockers, decisions, and constraints.
+- `+outside.SummaryRule+`
 
 Output requirements:
 - Plain text only.
@@ -842,14 +847,26 @@ Output requirements:
 </conversation_segment>`, targetTokens, prev, sourceText)
 }
 
+// cutBytes returns at most limit bytes of text and does not cut through a letter.
+func cutBytes(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	for limit > 0 && !utf8.RuneStart(text[limit]) {
+		limit--
+	}
+	return text[:limit]
+}
+
+// truncateSummary is used when the model does not write a short enough summary. It takes
+// the chat as it is, and goes into the system prompt like every summary, so text from
+// outside is left out.
 func truncateSummary(messages []Message) string {
 	content := ""
 	for _, m := range messages {
-		content += m.readableText() + "\n"
+		content += m.withoutOutsideText().readableText() + "\n"
 	}
-	if len(content) > 2048 {
-		content = content[:2048]
-	}
+	content = cutBytes(content, 2048)
 	content += fmt.Sprintf("\n[Truncated from %d messages]", len(messages))
 	return content
 }
@@ -859,9 +876,7 @@ func truncateCondensedSummaries(summaries []Summary) string {
 	for _, s := range summaries {
 		content += s.Content + "\n"
 	}
-	if len(content) > 2048 {
-		content = content[:2048]
-	}
+	content = cutBytes(content, 2048)
 	content += fmt.Sprintf("\n[Condensed from %d summaries]", len(summaries))
 	return content
 }

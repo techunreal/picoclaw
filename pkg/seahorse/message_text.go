@@ -3,7 +3,10 @@ package seahorse
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
+
+	"github.com/sipeed/picoclaw/pkg/outside"
 )
 
 // A message with parts has two texts. The own text is what its author wrote; it is the
@@ -44,6 +47,30 @@ func (m *Message) readableText() string {
 		return m.Content
 	}
 	return partsToReadableContent(m.Parts)
+}
+
+// withoutOutsideText returns the message without the text of tool results, attached files
+// and other agents.
+func (m Message) withoutOutsideText() *Message {
+	if len(m.Parts) == 0 {
+		switch m.Role {
+		case "tool":
+			m.Content = "Tool result: " + outside.Omitted
+		case "user":
+			m.Content = outside.OmitFromUserText(m.Content)
+		}
+		return &m
+	}
+	m.Parts = slices.Clone(m.Parts)
+	for i := range m.Parts {
+		switch part := &m.Parts[i]; {
+		case part.Type == "tool_result":
+			part.Text = outside.Omitted
+		case m.Role == "user":
+			part.Text = outside.OmitFromUserText(part.Text)
+		}
+	}
+	return &m
 }
 
 // partsToReadableContent derives the readable text from message parts.
