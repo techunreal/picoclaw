@@ -48,6 +48,7 @@ type ProcessSession struct {
 	outputBuffer    *bytes.Buffer
 	outputTruncated bool
 	ptyMaster       *os.File
+	tree            *processTree
 
 	// ptyKeyMode tracks arrow key encoding mode (CSI vs SS3)
 	ptyKeyMode PtyKeyMode
@@ -103,14 +104,10 @@ func (s *ProcessSession) killProcess() error {
 		return ErrSessionDone
 	}
 
-	pid := s.PID
-	if pid <= 0 {
+	if s.tree == nil {
 		return ErrSessionNotFound
 	}
-
-	if err := killProcessGroup(pid); err != nil {
-		return err
-	}
+	s.tree.end()
 
 	s.Status = "done"
 	s.ExitCode = -1

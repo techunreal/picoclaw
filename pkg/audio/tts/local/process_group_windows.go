@@ -15,6 +15,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/sipeed/picoclaw/pkg/winproc"
 )
 
 var (
@@ -118,7 +120,7 @@ func (g *processGroup) start(cmd *exec.Cmd) error {
 	pid := uint32(cmd.Process.Pid)
 	err := g.add(pid)
 	if err == nil {
-		err = resumeProcess(pid)
+		err = winproc.Resume(pid)
 	}
 	if err != nil {
 		_ = cmd.Process.Kill()
@@ -138,32 +140,6 @@ func (g *processGroup) add(pid uint32) error {
 		return fmt.Errorf("assign: %w", err)
 	}
 	return nil
-}
-
-// resumeProcess lets a process run that was created suspended.
-func resumeProcess(pid uint32) error {
-	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPTHREAD, 0)
-	if err != nil {
-		return err
-	}
-	defer windows.CloseHandle(snapshot)
-	entry := windows.ThreadEntry32{}
-	entry.Size = uint32(unsafe.Sizeof(entry))
-	for err = windows.Thread32First(snapshot, &entry); err == nil; err = windows.Thread32Next(snapshot, &entry) {
-		if entry.OwnerProcessID != pid {
-			continue
-		}
-		thread, err := windows.OpenThread(windows.THREAD_SUSPEND_RESUME, false, entry.ThreadID)
-		if err != nil {
-			return fmt.Errorf("open thread: %w", err)
-		}
-		defer windows.CloseHandle(thread)
-		if _, err = windows.ResumeThread(thread); err != nil {
-			return fmt.Errorf("resume: %w", err)
-		}
-		return nil
-	}
-	return err
 }
 
 // contains reports whether the process belongs to the group.

@@ -4,29 +4,43 @@ package tools
 
 import (
 	"os/exec"
+	"sync/atomic"
 	"syscall"
+
+	"github.com/sipeed/picoclaw/pkg/isolation"
 )
 
-func prepareCommandForTermination(cmd *exec.Cmd) {
-	if cmd == nil {
-		return
-	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+// processTree is a shell command with everything it starts. The processes share the
+// process group of the shell.
+type processTree struct {
+	pid atomic.Int64
 }
 
-func terminateProcessTree(cmd *exec.Cmd) error {
-	if cmd == nil || cmd.Process == nil {
-		return nil
-	}
+func newProcessTree() (*processTree, error) { return &processTree{}, nil }
 
-	pid := cmd.Process.Pid
-	if pid <= 0 {
-		return nil
+func (p *processTree) start(cmd *exec.Cmd) error {
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
-
-	// Kill the entire process group spawned by the shell command.
-	_ = syscall.Kill(-pid, syscall.SIGKILL)
-	// Fallback kill on the shell process itself.
-	_ = cmd.Process.Kill()
+	if !cmd.SysProcAttr.Setsid { // a new session is a new process group as well
+		cmd.SysProcAttr.Setpgid = true
+	}
+	if err := isolation.Start(cmd); err != nil {
+		return err
+	}
+	p.pid.Store(int64(cmd.Process.Pid))
 	return nil
 }
+
+// end ends all processes at once.
+func (p *processTree) end() {
+	pid := int(p.pid.Load())
+	if pid <= 0 {
+		return
+	}
+	if err := syscall.Kill(-pid, syscall.SIGKILL); err != nil {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+	}
+}
+
+func (p *processTree) close() {}

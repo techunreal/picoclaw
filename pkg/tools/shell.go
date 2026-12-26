@@ -21,7 +21,6 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/constants"
-	"github.com/sipeed/picoclaw/pkg/isolation"
 	"github.com/sipeed/picoclaw/pkg/logger"
 )
 
@@ -404,10 +403,18 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string) *ToolResult
 		cmd.Dir = cwd
 	}
 
-	prepareCommandForTermination(cmd)
+	tree, err := newProcessTree()
+	if err != nil {
+		return ErrorResult(fmt.Sprintf("failed to start command: %v", err))
+	}
+	defer tree.close()
 	// By default only the shell is killed. On Windows its children could then no
 	// longer be found, and Wait blocked until they closed the output.
-	cmd.Cancel = func() error { return terminateProcessTree(cmd) }
+	cmd.Cancel = func() error {
+		tree.end()
+		_ = cmd.Process.Kill() // when it is not in the tree yet
+		return nil
+	}
 
 	stdout := newBoundedBuffer(maxForegroundOutputBytes)
 	stderr := newBoundedBuffer(maxForegroundOutputBytes)
@@ -416,7 +423,7 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string) *ToolResult
 
 	// Route shell execution through the shared isolation entry point so exec tool
 	// subprocesses receive the same isolation policy as other integrations.
-	if err := isolation.Start(cmd); err != nil {
+	if err := tree.start(cmd); err != nil {
 		return ErrorResult(fmt.Sprintf("failed to start command: %v", err))
 	}
 
@@ -435,7 +442,6 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string) *ToolResult
 		done <- cmd.Wait()
 	}()
 
-	var err error
 	select {
 	case err = <-done:
 	case <-cmdCtx.Done():
@@ -545,8 +551,6 @@ func (t *ExecTool) runBackground(ctx context.Context, command, cwd string, ptyEn
 		cmd.Dir = cwd
 	}
 
-	prepareCommandForTermination(cmd)
-
 	var stdoutReader io.ReadCloser
 	var stderrReader io.ReadCloser
 	var stdinWriter io.WriteCloser
@@ -586,7 +590,14 @@ func (t *ExecTool) runBackground(ctx context.Context, command, cwd string, ptyEn
 
 	// Background sessions use the same startup path so isolation stays consistent
 	// with synchronous exec runs.
-	if err := isolation.Start(cmd); err != nil {
+	tree, err := newProcessTree()
+	if err == nil {
+		session.tree = tree
+		if err = tree.start(cmd); err != nil {
+			tree.close()
+		}
+	}
+	if err != nil {
 		if session.ptyMaster != nil {
 			_ = session.ptyMaster.Close()
 		}
@@ -616,6 +627,7 @@ func (t *ExecTool) runBackground(ctx context.Context, command, cwd string, ptyEn
 				}
 			}()
 			cmd.Wait() // Wait for process to exit
+			tree.close()
 			session.mu.Lock()
 			if cmd.ProcessState != nil {
 				session.ExitCode = cmd.ProcessState.ExitCode()
@@ -720,6 +732,7 @@ func (t *ExecTool) runBackground(ctx context.Context, command, cwd string, ptyEn
 				_ = stdinWriter.Close()
 			}
 			cmd.Wait()
+			tree.close()
 
 			session.mu.Lock()
 			if cmd.ProcessState != nil {
