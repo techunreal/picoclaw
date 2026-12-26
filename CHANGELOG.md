@@ -6,6 +6,26 @@ All notable changes to this fork of PicoClaw. Versions use the
 Earlier versions up to `0.1.27` are recorded as git tags. This file starts
 with the first batch that was built locally before tagging.
 
+## [0.1.71] - 2026-12-26
+
+### Changed
+- **Config > Signed-in browsers says "PicoClaw's computer" when you look at the list on another
+  device.** "This computer" is only shown on the computer that runs PicoClaw. It depends on
+  where the page is open now, not on where it was used before.
+
+### Fixed
+- **"Last used" no longer depends on the clock of the device.** A phone whose clock was a
+  little behind showed "Last used in a few seconds". The time is now counted with the clock of
+  PicoClaw's computer and is never in the future.
+- "Sign out all others" did not always say that the computer that runs PicoClaw will ask for
+  the password: the warning was missing when another browser on that computer was signed in, or
+  when browsers from before 0.1.70 could still be.
+
+### Development
+- The tests no longer leave two firewall rules in Windows with every run. Tests that listen on
+  the whole network run in a copy of the test program that always has the same path
+  (`%TEMP%\picoclaw-tests\listen.test.exe`), one at a time. On CI and Linux they run as before.
+
 ## [0.1.70] - 2026-12-26
 
 ### Added
