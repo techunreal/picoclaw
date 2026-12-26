@@ -78,16 +78,18 @@ func DownloadAndExtractRelease(releaseURL, platform, arch string) (string, error
 		return "", err
 	}
 	tmpPath := tmpFile.Name()
-	defer tmpFile.Close()
+	// Windows does not delete an open file, so it is closed first.
+	defer func() {
+		_ = tmpFile.Close()
+		_ = os.Remove(tmpPath)
+	}()
 
 	resp, err := getWithRetry(assetURL)
 	if err != nil {
-		os.Remove(tmpPath)
 		return "", err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		os.Remove(tmpPath)
 		return "", fmt.Errorf("failed to download asset: status %d", resp.StatusCode)
 	}
 
@@ -97,7 +99,6 @@ func DownloadAndExtractRelease(releaseURL, platform, arch string) (string, error
 	pw := &progressWriter{total: resp.ContentLength}
 	mw := io.MultiWriter(tmpFile, h, pw)
 	if _, err = io.Copy(mw, resp.Body); err != nil {
-		_ = os.Remove(tmpPath)
 		return "", err
 	}
 	// ensure final progress line ends with newline
@@ -107,26 +108,24 @@ func DownloadAndExtractRelease(releaseURL, platform, arch string) (string, error
 	if checksum != "" {
 		got := hex.EncodeToString(h.Sum(nil))
 		if !strings.EqualFold(got, checksum) {
-			_ = os.Remove(tmpPath)
 			return "", fmt.Errorf("checksum mismatch: got %s expected %s", got, checksum)
 		}
+	}
+
+	if err := tmpFile.Close(); err != nil {
+		return "", err
 	}
 
 	// Extract
 	destDir, err := os.MkdirTemp("", "picoclaw-extract-*")
 	if err != nil {
-		os.Remove(tmpPath)
 		return "", err
 	}
 
 	if err := extractArchive(tmpPath, destDir); err != nil {
-		os.Remove(tmpPath)
 		os.RemoveAll(destDir)
 		return "", err
 	}
-
-	// cleanup archive file; keep extracted contents
-	_ = os.Remove(tmpPath)
 	return destDir, nil
 }
 
