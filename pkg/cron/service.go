@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/adhocore/gronx"
 
 	"github.com/sipeed/picoclaw/pkg/fileutil"
+	"github.com/sipeed/picoclaw/pkg/permission"
 	"github.com/sipeed/picoclaw/pkg/routing"
 )
 
@@ -39,6 +41,9 @@ type CronPayload struct {
 	// Incognito is set when an incognito chat wrote the job. Its runs stay in memory.
 	// The text has to be in the job file, or a restart would lose the job.
 	Incognito bool `json:"incognito,omitempty"`
+	// Allowed is what the task may do without a question, because nobody is there to
+	// answer one. Only the user sets it, in the Web UI.
+	Allowed []permission.Kind `json:"allowed,omitempty"`
 }
 
 // IncognitoJobName replaces the name of such a job, which would otherwise be the start
@@ -65,6 +70,8 @@ type CronJobState struct {
 	LastRunAtMS *int64 `json:"lastRunAtMs,omitempty"`
 	LastStatus  string `json:"lastStatus,omitempty"`
 	LastError   string `json:"lastError,omitempty"`
+	// Skipped are the steps of the last run that would have needed permission.
+	Skipped []permission.Skipped `json:"skipped,omitempty"`
 }
 
 type CronJob struct {
@@ -448,8 +455,9 @@ func (cs *CronService) executeJobByID(jobID string) {
 	// Compute next run time
 	var nextRunStr string
 	if job.Schedule.Kind == "at" {
-		if job.DeleteAfterRun && err != nil {
-			// Deleting it would hide that it failed or that the result reached nobody.
+		if job.DeleteAfterRun && (err != nil || len(job.State.Skipped) > 0) {
+			// Deleting it would hide that it failed, that it left something out or that
+			// the result reached nobody.
 			// Of an incognito job only the text goes.
 			if job.Payload.Incognito {
 				job.Payload.Message, job.Payload.Command = "", ""
@@ -670,6 +678,51 @@ func (cs *CronService) UpdateJob(job *CronJob) error {
 		}
 	}
 	return fmt.Errorf("job not found")
+}
+
+// SetAllowed changes what a task may do without a question.
+func (cs *CronService) SetAllowed(jobID string, allowed []permission.Kind) (*CronJob, error) {
+	return cs.changeJob(jobID, func(job *CronJob) {
+		job.Payload.Allowed = slices.Clone(allowed)
+		job.State.Skipped = slices.DeleteFunc(slices.Clone(job.State.Skipped), func(s permission.Skipped) bool {
+			return slices.Contains(allowed, s.Kind)
+		})
+	})
+}
+
+// ClearSkipped is called when a run starts.
+func (cs *CronService) ClearSkipped(jobID string) error {
+	_, err := cs.changeJob(jobID, func(job *CronJob) { job.State.Skipped = nil })
+	return err
+}
+
+// AddSkipped remembers a step that the run left out.
+func (cs *CronService) AddSkipped(jobID string, step permission.Skipped) error {
+	_, err := cs.changeJob(jobID, func(job *CronJob) {
+		if len(job.State.Skipped) < maxSkippedSteps {
+			job.State.Skipped = append(slices.Clone(job.State.Skipped), step)
+		}
+	})
+	return err
+}
+
+// maxSkippedSteps limits the list of a task that tries the same again and again.
+const maxSkippedSteps = 50
+
+func (cs *CronService) changeJob(jobID string, apply func(*CronJob)) (*CronJob, error) {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	for i := range cs.store.Jobs {
+		if job := &cs.store.Jobs[i]; job.ID == jobID {
+			apply(job)
+			if err := cs.saveStoreUnsafe(); err != nil {
+				return nil, err
+			}
+			changed := cloneCronJob(*job)
+			return &changed, nil
+		}
+	}
+	return nil, ErrJobNotFound
 }
 
 func cloneCronJob(job CronJob) CronJob {

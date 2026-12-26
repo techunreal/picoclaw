@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -265,5 +266,41 @@ func TestCronAPI_CommandJobsAreReadOnly(t *testing.T) {
 	})
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want 409, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCronAPIAllowed(t *testing.T) {
+	service := cron.NewCronService(filepath.Join(t.TempDir(), "jobs.json"), nil)
+	handler := newCronAPIHandler(service, "secret", true)
+	call := func(method, path, body string) (int, cron.CronJob) {
+		request := httptest.NewRequest(method, path, strings.NewReader(body))
+		request.Header.Set("Authorization", "Bearer secret")
+		answer := httptest.NewRecorder()
+		handler.ServeHTTP(answer, request)
+		var job cron.CronJob
+		_ = json.Unmarshal(answer.Body.Bytes(), &job)
+		return answer.Code, job
+	}
+	const rest = `"name":"a","message":"b","schedule":{"kind":"every","every_ms":3600000}`
+	status, job := call("POST", "/cron/jobs", `{`+rest+`,"allowed":["commands"]}`)
+	if status != http.StatusCreated || len(job.Payload.Allowed) != 1 {
+		t.Fatalf("created: %d, %+v", status, job.Payload)
+	}
+	if _, got := call("PUT", "/cron/jobs/"+job.ID, `{`+rest+`}`); len(got.Payload.Allowed) != 1 {
+		t.Errorf("a change without the field: %v", got.Payload.Allowed)
+	}
+	if _, got := call("PUT", "/cron/jobs/"+job.ID+"/allowed", `{"allowed":["messages","files"]}`); len(got.Payload.Allowed) != 2 {
+		t.Errorf("allowed = %v", got.Payload.Allowed)
+	}
+	for path, body := range map[string]string{
+		"/cron/jobs/" + job.ID + "/allowed": `{"allowed":["everything"]}`,
+		"/cron/jobs/" + job.ID:              `{` + rest + `,"allowed":["websites"]}`,
+	} {
+		if status, _ := call("PUT", path, body); status != http.StatusBadRequest {
+			t.Errorf("%s: %d", body, status)
+		}
+	}
+	if status, _ := call("PUT", "/cron/jobs/none/allowed", `{"allowed":[]}`); status != http.StatusNotFound {
+		t.Errorf("an unknown task: %d", status)
 	}
 }

@@ -14,6 +14,8 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/constants"
 	"github.com/sipeed/picoclaw/pkg/cron"
+	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/permission"
 	"github.com/sipeed/picoclaw/pkg/session"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
@@ -106,7 +108,8 @@ IMPORTANT: When user asks to be reminded or scheduled, you MUST call this tool.
 Use 'at_seconds' for one-time reminders (e.g., 'remind me in 10 minutes' → at_seconds=600). 
 Use 'every_seconds' ONLY for recurring tasks (e.g., 'every 2 hours' → every_seconds=7200). 
 Use 'cron_expr' for complex recurring schedules. 
-Use 'command' to execute shell commands directly.`
+Use 'command' to execute shell commands directly.
+A task runs while the user is away. Steps that need the user's permission are skipped then, unless the user allowed them for the task on the page Scheduled Tasks of the Web UI. You cannot allow them yourself; tell the user when a task needs it.`
 }
 
 // Parameters returns the tool parameters schema
@@ -373,6 +376,8 @@ func (t *CronTool) updateJob(ctx context.Context, args map[string]any) *ToolResu
 					"You can disable or remove it, or add a job of your own.", jobID, owner))
 		}
 		job.Payload.AgentID = agentID
+		// The user allowed something for the old text.
+		job.Payload.Allowed = nil
 	}
 	_, changesName := args["name"]
 	incognito := ToolIncognito(ctx) && (changesMessage || changesCommand || changesName)
@@ -836,6 +841,20 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) error {
 			return fmt.Errorf("the agent %q no longer exists", owner)
 		}
 	}
+
+	if err := t.cronService.ClearSkipped(job.ID); err != nil && !errors.Is(err, cron.ErrJobNotFound) {
+		logger.WarnCF("cron", "Could not clear the skipped steps of a task",
+			map[string]any{"job_id": job.ID, "error": err.Error()})
+	}
+	ctx = permission.WithUnattended(ctx, &permission.Unattended{
+		Allowed: job.Payload.Allowed,
+		Skip: func(step permission.Skipped) {
+			if err := t.cronService.AddSkipped(job.ID, step); err != nil && !errors.Is(err, cron.ErrJobNotFound) {
+				logger.WarnCF("cron", "Could not store a skipped step of a task",
+					map[string]any{"job_id": job.ID, "error": err.Error()})
+			}
+		},
+	})
 
 	sessionKey := session.CronRunPrefix(job.ID) + uuid.New().String()
 

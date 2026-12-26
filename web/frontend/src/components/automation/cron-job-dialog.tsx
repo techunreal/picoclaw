@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
 
-import type { CronJob, CronJobInput } from "@/api/cron"
+import { type CronJob, type CronJobInput, JOB_KINDS } from "@/api/cron"
+import type { PermissionKind } from "@/api/permissions"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -43,6 +44,7 @@ interface FormState {
   cronExpr: string
   channel: string
   to: string
+  allowed: PermissionKind[]
 }
 
 const SIMPLE_DAILY_CRON = /^(\d{1,2})\s+(\d{1,2})\s+\*\s+\*\s+\*$/
@@ -70,6 +72,7 @@ function buildInitialState(job: CronJob | null): FormState {
     cronExpr: "0 9 * * *",
     channel: job?.payload.channel ?? "",
     to: job?.payload.to ?? "",
+    allowed: job?.payload.allowed ?? [],
   }
   if (!job) {
     return state
@@ -210,6 +213,7 @@ export function CronJobDialog({
       channel: form.channel.trim() || undefined,
       to: form.to.trim() || undefined,
       enabled: job?.enabled ?? true,
+      allowed: form.allowed,
     })
   }
 
@@ -353,6 +357,36 @@ export function CronJobDialog({
           {scheduleHint && (
             <p className="text-muted-foreground text-xs">{scheduleHint}</p>
           )}
+
+          <fieldset className="grid gap-2">
+            <legend className="text-sm font-medium">
+              {t("cron.allowed.title")}
+            </legend>
+            <p className="text-muted-foreground text-xs">
+              {t("cron.allowed.hint")}
+            </p>
+            {JOB_KINDS.map((kind) => (
+              <label
+                key={kind}
+                className="touch:min-h-10 flex items-center gap-2 text-sm"
+              >
+                <input
+                  type="checkbox"
+                  className="size-4 shrink-0"
+                  checked={form.allowed.includes(kind)}
+                  onChange={(e) =>
+                    setField(
+                      "allowed",
+                      e.target.checked
+                        ? [...form.allowed, kind]
+                        : form.allowed.filter((other) => other !== kind),
+                    )
+                  }
+                />
+                {t(`permissions.kind.${kind}`)}
+              </label>
+            ))}
+          </fieldset>
 
           <details className="border-border/60 rounded-lg border p-3">
             <summary className="cursor-pointer text-sm font-medium">

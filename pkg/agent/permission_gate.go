@@ -264,6 +264,13 @@ func (ts *turnState) answerIsOver() bool {
 	return ts.answerOver
 }
 
+// forgetFinishedRun drops the permissions of an unattended run once nothing of it works.
+func (al *AgentLoop) forgetFinishedRun(sessionKey string) {
+	if !al.SessionHasWork(sessionKey) {
+		al.permissions.jobs.Delete(sessionKey)
+	}
+}
+
 // startPermissions prepares the turn of a chat.
 func (al *AgentLoop) startPermissions(ctx context.Context, ts *turnState) {
 	ts.slot = workerSlotFrom(ctx)

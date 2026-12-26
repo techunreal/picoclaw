@@ -82,6 +82,8 @@ export function CronPage() {
     handleDelete,
     handleRunNow,
     handleToggle,
+    isAllowing,
+    handleAllow,
   } = useCronPage()
 
   const listError = listQuery.error
@@ -264,6 +266,42 @@ export function CronPage() {
                   {dayjs(job.updatedAtMs).format("YYYY-MM-DD HH:mm")}
                 </span>
               </div>
+
+              {!!job.payload.allowed?.length && (
+                <p className="text-muted-foreground text-xs">
+                  {t("cron.allowed.label")}:{" "}
+                  {job.payload.allowed
+                    .map((kind) => t(`permissions.kind.${kind}`))
+                    .join(", ")}
+                </p>
+              )}
+
+              {!!job.state.skipped?.length && (
+                <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+                  <p className="min-w-56 flex-1">
+                    {t("cron.allowed.skipped", {
+                      count: job.state.skipped.length,
+                      kinds: [
+                        ...new Set(
+                          job.state.skipped.map(({ kind }) =>
+                            t(`permissions.kind.${kind}`),
+                          ),
+                        ),
+                      ].join(", "),
+                    })}
+                  </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="touch:h-11"
+                    disabled={isAllowing}
+                    onClick={() => handleAllow(job)}
+                  >
+                    {t("cron.allowed.allow")}
+                  </Button>
+                </div>
+              )}
 
               {job.state.lastStatus === "error" && job.state.lastError && (
                 <p className="text-destructive text-xs wrap-break-word">

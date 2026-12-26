@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/cron"
+	"github.com/sipeed/picoclaw/pkg/permission"
 )
 
 const (
@@ -77,6 +79,8 @@ func (h *cronAPIHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.handleJob(w, r, segments[1])
 	case len(segments) == 3 && segments[0] == "jobs" && segments[2] == "enable":
 		h.handleEnable(w, r, segments[1])
+	case len(segments) == 3 && segments[0] == "jobs" && segments[2] == "allowed":
+		h.handleAllowed(w, r, segments[1])
 	case len(segments) == 3 && segments[0] == "jobs" && segments[2] == "run":
 		h.handleRun(w, r, segments[1])
 	default:
@@ -122,13 +126,15 @@ func (h *cronAPIHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	job, err := h.svc.AddJob(
-		normalizeCronName(input.Name),
-		schedule,
-		input.Message,
-		normalizeCronChannel(input.Channel),
-		normalizeCronTarget(input.To),
-	)
+	payload := cron.CronPayload{
+		Message: input.Message,
+		Channel: normalizeCronChannel(input.Channel),
+		To:      normalizeCronTarget(input.To),
+	}
+	if input.Allowed != nil {
+		payload.Allowed = *input.Allowed
+	}
+	job, err := h.svc.AddJobWithPayload(normalizeCronName(input.Name), schedule, payload)
 	if err != nil {
 		writeCronAPIError(w, http.StatusInternalServerError, "save_failed", "Failed to save the scheduled task.")
 		return
@@ -195,6 +201,9 @@ func (h *cronAPIHandler) handleUpdate(w http.ResponseWriter, r *http.Request, jo
 	if input.Enabled != nil {
 		job.Enabled = *input.Enabled
 	}
+	if input.Allowed != nil {
+		job.Payload.Allowed = *input.Allowed
+	}
 
 	if err := h.svc.UpdateJob(job); err != nil {
 		writeCronAPIError(w, http.StatusInternalServerError, "save_failed", "Failed to save the scheduled task.")
@@ -250,6 +259,39 @@ func (h *cronAPIHandler) handleRun(w http.ResponseWriter, r *http.Request, jobID
 	}
 }
 
+// handleAllowed sets what a task may do without a question.
+func (h *cronAPIHandler) handleAllowed(w http.ResponseWriter, r *http.Request, jobID string) {
+	if r.Method != http.MethodPut {
+		writeCronAPIMethodNotAllowed(w)
+		return
+	}
+	var body struct {
+		Allowed []permission.Kind `json:"allowed"`
+	}
+	if !decodeCronJSON(w, r, &body) {
+		return
+	}
+	if !knownJobKinds(body.Allowed) {
+		writeCronAPIError(w, http.StatusBadRequest, "invalid_request", "Unknown permission.")
+		return
+	}
+	job, err := h.svc.SetAllowed(jobID, body.Allowed)
+	switch {
+	case errors.Is(err, cron.ErrJobNotFound):
+		writeCronAPIError(w, http.StatusNotFound, "not_found", "Scheduled task not found.")
+	case err != nil:
+		writeCronAPIError(w, http.StatusInternalServerError, "save_failed", "Failed to save the scheduled task.")
+	default:
+		writeCronAPIJSON(w, http.StatusOK, job)
+	}
+}
+
+func knownJobKinds(kinds []permission.Kind) bool {
+	return !slices.ContainsFunc(kinds, func(kind permission.Kind) bool {
+		return !slices.Contains(permission.JobKinds, kind)
+	})
+}
+
 type cronScheduleInput struct {
 	Kind    string `json:"kind"`
 	AtMS    *int64 `json:"at_ms"`
@@ -275,6 +317,8 @@ type cronJobInput struct {
 	Channel  string            `json:"channel"`
 	To       string            `json:"to"`
 	Enabled  *bool             `json:"enabled"`
+	// Allowed keeps its value when it is missing.
+	Allowed *[]permission.Kind `json:"allowed"`
 }
 
 func (h *cronAPIHandler) decodeInput(w http.ResponseWriter, r *http.Request) (cronJobInput, bool) {
@@ -291,6 +335,10 @@ func (h *cronAPIHandler) decodeInput(w http.ResponseWriter, r *http.Request) (cr
 	if utf8.RuneCountInString(input.Message) > maxCronMessageLen {
 		writeCronAPIError(w, http.StatusBadRequest, "invalid_request",
 			fmt.Sprintf("message must be at most %d characters.", maxCronMessageLen))
+		return cronJobInput{}, false
+	}
+	if input.Allowed != nil && !knownJobKinds(*input.Allowed) {
+		writeCronAPIError(w, http.StatusBadRequest, "invalid_request", "Unknown permission.")
 		return cronJobInput{}, false
 	}
 	return input, true

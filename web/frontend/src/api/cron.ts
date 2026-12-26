@@ -1,4 +1,5 @@
 import { launcherFetch } from "@/api/http"
+import type { PermissionKind } from "@/api/permissions"
 
 export type CronScheduleKind = "at" | "every" | "cron"
 
@@ -18,6 +19,8 @@ export interface CronJobPayload {
   to?: string
   /** Set by the server when an incognito chat wrote the task. */
   incognito?: boolean
+  /** What the task may do without a question. */
+  allowed?: PermissionKind[]
 }
 
 export interface CronJobState {
@@ -25,6 +28,8 @@ export interface CronJobState {
   lastRunAtMs?: number
   lastStatus?: string
   lastError?: string
+  /** Steps of the last run that would have needed permission. */
+  skipped?: { kind: PermissionKind; action: string }[]
 }
 
 export interface CronJob {
@@ -60,7 +65,17 @@ export interface CronJobInput {
   channel?: string
   to?: string
   enabled?: boolean
+  allowed?: PermissionKind[]
 }
+
+/** The permissions that a task can have. */
+export const JOB_KINDS: PermissionKind[] = [
+  "commands",
+  "messages",
+  "tasks",
+  "files",
+  "tools",
+]
 
 export interface CronJobList {
   jobs: CronJob[]
@@ -137,6 +152,17 @@ export function setCronJobEnabled(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ enabled }),
+  })
+}
+
+export function setCronJobAllowed(
+  id: string,
+  allowed: PermissionKind[],
+): Promise<CronJob> {
+  return request<CronJob>(`/api/cron/jobs/${encodeURIComponent(id)}/allowed`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ allowed }),
   })
 }
 

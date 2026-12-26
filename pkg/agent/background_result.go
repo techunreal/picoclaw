@@ -11,6 +11,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
+	"github.com/sipeed/picoclaw/pkg/session"
 )
 
 // rawResultShown marks a background result that the chat has already displayed.
@@ -121,6 +122,9 @@ func (al *AgentLoop) processBackgroundResult(ctx context.Context, msg bus.Inboun
 	})
 	if err != nil {
 		return "", err
+	}
+	if session.IsCronRun(msg.SessionKey) {
+		defer al.forgetFinishedRun(msg.SessionKey)
 	}
 	return al.runAgentLoop(ctx, agent, opts)
 }

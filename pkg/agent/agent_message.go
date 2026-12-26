@@ -12,6 +12,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/constants"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/permission"
 	"github.com/sipeed/picoclaw/pkg/routing"
 	"github.com/sipeed/picoclaw/pkg/session"
 	"github.com/sipeed/picoclaw/pkg/tools"
@@ -83,6 +84,12 @@ func (al *AgentLoop) ProcessAsAgent(
 	}
 	if tools.ToolIncognito(ctx) {
 		msg.Context.Raw = map[string]string{"incognito": "true"}
+	}
+
+	if run := permission.UnattendedFrom(ctx); run != nil {
+		// Results of its background tasks come after the run, without this context.
+		al.permissions.jobs.Store(sessionKey, run)
+		defer al.forgetFinishedRun(sessionKey)
 	}
 
 	response, err := al.processMessage(ctx, msg)
@@ -161,6 +168,10 @@ func (al *AgentLoop) ProcessHeartbeat(
 	if agent == nil {
 		return "", fmt.Errorf("no default agent for heartbeat")
 	}
+	ctx = permission.WithUnattended(ctx, &permission.Unattended{Skip: func(step permission.Skipped) {
+		logger.WarnCF("heartbeat", "A step was skipped, because it needs permission and nobody is there to ask",
+			map[string]any{"kind": string(step.Kind), "action": step.Action})
+	}})
 	dispatch := DispatchRequest{
 		SessionKey:  "heartbeat",
 		UserMessage: content,

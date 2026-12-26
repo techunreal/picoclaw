@@ -96,3 +96,17 @@ test("the window has no default button and the agreed order", () => {
     places,
   )
 })
+
+test("the kinds of a scheduled task are those of the gateway", () => {
+  const source = read("../../../pkg/permission/permission.go")
+  const kinds = Object.fromEntries(
+    [...source.matchAll(/^\t(\w+) +Kind = "(\w+)"/gm)].map((m) => [m[1], m[2]]),
+  )
+  const names = /JobKinds = \[\]Kind\{([^}]+)\}/.exec(source)[1].split(", ")
+  const page = read("../src/api/cron.ts")
+  const listed = /JOB_KINDS: PermissionKind\[\] = \[([^\]]+)\]/.exec(page)[1]
+  assert.deepEqual(
+    [...listed.matchAll(/"(\w+)"/g)].map((m) => m[1]),
+    names.map((name) => kinds[name]),
+  )
+})

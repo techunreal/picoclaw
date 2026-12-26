@@ -11,6 +11,7 @@ import {
   deleteCronJob,
   listCronJobs,
   runCronJobNow,
+  setCronJobAllowed,
   setCronJobEnabled,
   updateCronJob,
 } from "@/api/cron"
@@ -73,6 +74,23 @@ export function useCronPage() {
       toast.success(
         job.enabled ? t("cron.enabledToast") : t("cron.disabledToast"),
       )
+      invalidate()
+    },
+    onError: (error) =>
+      toast.error(cronErrorMessage(error, t("cron.updateFailed"))),
+  })
+
+  const allowMutation = useMutation({
+    // The skipped kinds are added to what the task may already do.
+    mutationFn: (job: CronJob) =>
+      setCronJobAllowed(job.id, [
+        ...new Set([
+          ...(job.payload.allowed ?? []),
+          ...(job.state.skipped ?? []).map(({ kind }) => kind),
+        ]),
+      ]),
+    onSuccess: () => {
+      toast.success(t("cron.allowed.saved"))
       invalidate()
     },
     onError: (error) =>
@@ -145,6 +163,8 @@ export function useCronPage() {
         deleteMutation.mutate(deleteTarget.id)
       }
     },
+    isAllowing: allowMutation.isPending,
+    handleAllow: (job: CronJob) => allowMutation.mutate(job),
     handleRunNow: (job: CronJob) => runMutation.mutate(job.id),
     handleToggle: (job: CronJob, enabled: boolean) =>
       toggleMutation.mutate({ id: job.id, enabled }),
