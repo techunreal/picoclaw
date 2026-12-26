@@ -238,7 +238,7 @@ inside PicoClaw that checks every connection.
 | Config              | Type   | Default | Description                                                        |
 |---------------------|--------|---------|--------------------------------------------------------------------|
 | `allowed_domains`   | array  | `[]`    | Hosts that open without asking. `*.example.com` includes subdomains |
-| `permission_policy` | string | `ask`   | Other public websites: `ask`, `allow` or `deny`                     |
+| `permission_policy` | string | `allow` | Other public websites: `ask`, `allow` or `deny`. A config without it asks |
 | `allow_all_domains` | bool   | `false` | Older form of `"permission_policy": "allow"`                        |
 
 A port in `allowed_domains` is ignored: `example.com:8080` allows every port of that host.
@@ -270,7 +270,8 @@ Every other name is a public website, wherever it leads.
 
 ## Exec Tool
 
-The exec tool is used to execute shell commands.
+The exec tool is used to execute shell commands. Which of them the user is asked for is in
+[permissions.md](../security/permissions.md).
 
 | Config                 | Type  | Default | Description                                |
 |------------------------|-------|---------|--------------------------------------------|

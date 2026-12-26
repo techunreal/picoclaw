@@ -6,6 +6,48 @@ All notable changes to this fork of PicoClaw. Versions use the
 Earlier versions up to `0.1.27` are recorded as git tags. This file starts
 with the first batch that was built locally before tagging.
 
+## [0.1.73] - 2026-12-27
+
+### Added
+- **PicoClaw asks before an agent changes something.** The mode is in the header of the chat:
+  - **Normal** (default) asks for commands, messages to other chats, scheduled tasks, new skills
+    and tools of MCP servers, but only once the chat has read a web page or an attached file.
+    Research and programming without the internet are never asked for.
+  - **Restricted** asks for every change and every command.
+  - **Unrestricted** never asks. A warning comes before it is switched on.
+- **A question waits as long as it takes.** It shows the whole command and opens on every
+  signed-in device; the first answer counts. Other chats go on, Stop works, and a new message
+  withdraws the question. The page title says how many questions wait, as in "(1) PicoClaw".
+- Permission can be given once, until the answer is finished, for the commands of a chat, for the
+  next answer, or for good for exactly one command. Config lists the commands that are always
+  allowed.
+- **Scheduled tasks skip what they may not do** and say so, with "Allow for this task". What a task
+  may do can be chosen when it is created. The heartbeat skips such steps too.
+- Telegram and other channels get a note when a question waits in the Web UI. `picoclaw agent`
+  asks in the terminal, and skips the step with `-m`.
+
+### Changed
+- **A new installation opens all public websites in the browser tool without asking.** Settings
+  that exist are kept. Devices at home and PicoClaw itself stay closed.
+- With "Ask for permission", a question about a website is no longer refused after 90 seconds.
+- The time limit of a sub-agent stands still while the user is asked.
+- The file tools cannot change PicoClaw's settings, its keys and the stored chats.
+- Going back to 0.1.72 ignores the permissions; it does not ask.
+
+### Fixed
+- **A stopped command no longer runs its next step on Windows.** With `a; b`, `b` could still start
+  after Stop, after the time limit or when a background command was ended.
+- Stop also ends the sub-agent that an answer waits for. Until now it went on for up to five minutes.
+- A message that came at the very end of an answer could leave the chat counted as idle, so that two
+  answers were written at the same time.
+- With process isolation switched on, no command started on Windows.
+
+### Security
+- git commands that run without a question do not start programs that the repository names, such as
+  `core.fsmonitor`, hooks, external diffs and filters.
+- **This is no complete protection.** An allowed command has all rights of the user, also to change
+  the permissions. What is not covered is in `docs/security/permissions.md`.
+
 ## [0.1.72] - 2026-12-26
 
 ### Added
