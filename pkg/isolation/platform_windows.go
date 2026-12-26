@@ -52,7 +52,9 @@ func applyPlatformIsolation(cmd *exec.Cmd, isolation config.IsolationConfig, roo
 	if err != nil {
 		return fmt.Errorf("create restricted primary token: %w", err)
 	}
-	cmd.SysProcAttr.CreationFlags |= windows.CREATE_NEW_PROCESS_GROUP | windows.CREATE_BREAKAWAY_FROM_JOB
+	// No CREATE_BREAKAWAY_FROM_JOB: job objects nest, and Windows refuses the start when
+	// PicoClaw itself runs in a job that does not allow it.
+	cmd.SysProcAttr.CreationFlags |= windows.CREATE_NEW_PROCESS_GROUP
 	cmd.SysProcAttr.Token = syscall.Token(restrictedToken)
 	windowsPendingResources.Store(cmd, windowsProcessResources{token: restrictedToken})
 	return nil
@@ -161,7 +163,6 @@ func createRestrictedPrimaryToken() (windows.Token, error) {
 	r1, _, e1 := procCreateRestrictedToken.Call(
 		uintptr(current),
 		uintptr(disableMaxPrivilege),
-		0,
 		0,
 		0,
 		0,
