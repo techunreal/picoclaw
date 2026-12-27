@@ -23,6 +23,8 @@ with the first batch that was built locally before tagging.
   model and its thoughts with the levels "info" and "debug".
 
 ### Changed
+- `Get-Date` and `Write-Output` or `echo` with plain text no longer need permission after reading web
+  pages. With options, variables, a redirection or a pipe they still do.
 - In ordinary chats the log says why a command failed, such as "exit code 3" or the rule that blocked
   it, and no longer repeats its output. Errors of MCP servers are shortened in the same way. The chat
   still shows everything.

@@ -99,6 +99,7 @@ func readOnly(command, dir string, windows bool) (ReadOnlyCommand, bool) {
 			}
 			insertions[words[1].end] = options
 			usesGit = true
+		case isClockOrText(name, stage, windows):
 		case slices.Contains(names, name):
 			if windows && (slices.ContainsFunc(words[1:], hasDrivePrefix) ||
 				stage.afterPipe && slices.Contains(pathsFromPipe, name)) {
@@ -120,6 +121,29 @@ func readOnly(command, dir string, windows bool) (ReadOnlyCommand, bool) {
 	return result, true
 }
 
+// isClockOrText reports whether a program only shows the date or plain text. What it shows
+// must not go into another program, which could take it for a path.
+func isClockOrText(name string, stage stage, windows bool) bool {
+	if stage.afterPipe || stage.beforePipe {
+		return false
+	}
+	arguments := stage.words[1:]
+	isOption := func(w word) bool { return strings.HasPrefix(w.text, "-") }
+	switch {
+	case name == "date" && !windows:
+		return len(arguments) == 0
+	case name == "get-date" && windows:
+		return len(arguments) == 0 || len(arguments) == 2 && !arguments[0].quoted &&
+			strings.EqualFold(arguments[0].text, "-format") && !isOption(arguments[1]) && !hasDrivePrefix(arguments[1])
+	case name == "echo", name == "write-output" && windows:
+		return len(arguments) > 0 && !slices.ContainsFunc(arguments, func(w word) bool {
+			// sh would replace * and ? with the names of files.
+			return isOption(w) || windows && hasDrivePrefix(w) || !windows && strings.ContainsAny(w.text, "*?")
+		})
+	}
+	return false
+}
+
 var driveLetter = regexp.MustCompile(`^[A-Za-z]:([\\/][^:]*)?$`)
 
 // hasDrivePrefix finds PowerShell drives that are no disks, such as env: with the
@@ -136,8 +160,9 @@ type word struct {
 
 // stage is one program of a command with its arguments.
 type stage struct {
-	words     []word
-	afterPipe bool // it gets the output of the stage before it
+	words      []word
+	afterPipe  bool // it gets the output of the stage before it
+	beforePipe bool // the next stage gets its output
 }
 
 // splitCommand divides a command into its programs with their arguments. It knows only
@@ -173,7 +198,7 @@ func splitCommand(command string, windows bool) ([]stage, bool) {
 		if len(words) == 0 {
 			return false
 		}
-		stages = append(stages, stage{words, piped})
+		stages = append(stages, stage{words: words, afterPipe: piped})
 		words, piped = nil, false
 		return true
 	}
@@ -186,6 +211,7 @@ func splitCommand(command string, windows bool) ([]stage, bool) {
 			if !endStage() {
 				return nil, false
 			}
+			stages[len(stages)-1].beforePipe = true
 			afterPipe, piped = true, true
 			i++
 		case ';', '\n':

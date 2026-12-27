@@ -27,6 +27,7 @@ after a summary and a restart, and for its sub-agents. A chat from before 0.1.73
 - Windows: `Get-ChildItem`, `Get-Content`, `Select-String`, `Get-Location`, `Test-Path`, `Select-Object`, `Sort-Object`,
   `Measure-Object` and their built-in short names such as `ls`, `cat`, `type` and `pwd`.
 - Other systems: `ls`, `cat`, `pwd`, `head`, `tail`, `wc`, `grep`.
+- The date (`Get-Date`, also with `-Format`; `date`) and plain text (`echo`, `Write-Output`), without a pipe.
 - `git status`, `git log`, `git diff`, `git show` with common options.
 
 Every part of a command has to be on the list. Redirections, variables, expressions, script blocks, network paths and

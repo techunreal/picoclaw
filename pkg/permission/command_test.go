@@ -104,6 +104,41 @@ func TestReadOnlyStaysOnThisComputer(t *testing.T) {
 	}
 }
 
+// Get-Date and plain text change nothing. What they write must not become the input of
+// another command.
+func TestReadOnlyClockAndText(t *testing.T) {
+	dir := t.TempDir()
+	for command, want := range map[string]bool{
+		"Get-Date": true, "get-date": true, "Get-Date -Format yyyy-MM-dd": true, `Get-Date -Format "dd.MM.yyyy HHmm"`: true,
+		"get-date -format o": true, "Get-Date; Get-ChildItem": true, "Get-Date\nGet-Location": true,
+		"Get-Date -Format": false, "Get-Date -Format a b": false, "Get-Date -Date 1.1.2026": false, "Get-Date 1.1.2026": false,
+		"Get-Date -DisplayHint Date": false, "Get-Date -Format HH:mm": false, "Get-Date -f o": false,
+		"Get-Date | Get-Content": false, "Get-Date | Select-Object Year": false, "Get-Date > a.txt": false, "Set-Date 1.1.2026": false,
+		"(Get-Date).Year": false, "Get-Date -Format $x": false, "Get-Date; rm a": false, "Get-ChildItem | Get-Date": false,
+
+		"Write-Output bir": true, "echo bir": true, "ECHO bir iki": true, `echo "bir, iki. Tamam"`: true, "echo 'ş ı 日本'": true,
+		"write-output bir; Get-Content a.txt": true, "echo a-b": true,
+		"echo": false, "Write-Output": false, "echo -n a": false, "Write-Output -InputObject a": false, "write a": false,
+		"echo a | Get-Content": false, "echo a | sort": false, "Get-Content a.txt | echo b": false,
+		"echo a > b.txt": false, "echo $env:PATH": false, `echo "$x"`: false, "echo $(rm a)": false, "echo (rm a)": false,
+		"echo a & rm b": false, "echo a; rm b": false, "echo a\nrm b": false, "echo env:PATH": false, `echo \\server\share`: false,
+		"echo `a": false, "echo @a": false, "Write-Host a": false, "'echo' a": false, "echo.exe a": false,
+	} {
+		if _, ok := readOnly(command, dir, true); ok != want {
+			t.Errorf("windows: %q = %v", command, ok)
+		}
+	}
+	for command, want := range map[string]bool{
+		"date": true, "echo bir": true, `echo "bir iki"`: true, "date && ls": true,
+		"date -s 1": false, "date 010100002026": false, "date | cat": false, "echo a | cat": false, "echo -e a": false,
+		"echo a > b": false, "echo $HOME": false, "echo *": false, "echo a && rm b": false, "Get-Date": false, "Write-Output a": false,
+	} {
+		if _, ok := readOnly(command, dir, false); ok != want {
+			t.Errorf("linux: %q = %v", command, ok)
+		}
+	}
+}
+
 // PowerShell does not take the text of a file for a path, unlike that of Get-ChildItem.
 // This is why Get-Content and Select-String may follow a pipe.
 func TestPipedTextIsNoPath(t *testing.T) {
