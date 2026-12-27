@@ -1089,7 +1089,7 @@
         "large_file_warning": "This file is larger than 32 KB and may consume a lot of context.",
         "history": "History",
         "history_title": "Version history",
-        "history_description": "Backups of \"{{name}}\" created before each save (up to 20).",
+        "history_description": "Backups of \"{{name}}\" created before each change (up to 20 of yours and 20 of the agents).",
         "history_empty": "No saved versions yet.",
         "history_load_error": "Failed to load version history.",
         "history_by_agent": "written by an agent",
