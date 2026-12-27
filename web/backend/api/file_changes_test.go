@@ -27,10 +27,14 @@ func TestChatShowsChangesBelowTheirAnswer(t *testing.T) {
 	start := time.Now().Add(-time.Hour).Truncate(time.Millisecond)
 	at := func(seconds int) time.Time { return start.Add(time.Duration(seconds) * time.Second) }
 	for i, msg := range []providers.Message{
-		{Role: "user", Content: "one"}, {Role: "assistant", Content: "1"},
-		{Role: "user", Content: "two"}, {Role: "user", Content: "two, more"}, {Role: "assistant", Content: "2"},
+		{Role: "user", Content: "one"},
+		{Role: "assistant", Content: "1"},
+		{Role: "user", Content: "two"},
+		{Role: "user", Content: "two, more"},
+		{Role: "assistant", Content: "2"},
 		{Role: "user", Content: "three"}, // the answer failed
-		{Role: "user", Content: "four"}, {Role: "assistant", Content: "4"},
+		{Role: "user", Content: "four"},
+		{Role: "assistant", Content: "4"},
 	} {
 		created := at(10 * i)
 		msg.CreatedAt = &created
