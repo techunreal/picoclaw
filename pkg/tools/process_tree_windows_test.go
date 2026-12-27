@@ -86,6 +86,27 @@ func openTree(t *testing.T, root uint32) []commandProcess {
 	return found
 }
 
+// openOrphan opens the ping that was started by a process that has ended.
+func openOrphan(t *testing.T, parent uint32) commandProcess {
+	t.Helper()
+	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(snapshot)
+	entry := windows.ProcessEntry32{}
+	entry.Size = uint32(unsafe.Sizeof(entry))
+	for err = windows.Process32First(snapshot, &entry); err == nil; err = windows.Process32Next(snapshot, &entry) {
+		if entry.ParentProcessID == parent && strings.EqualFold(windows.UTF16ToString(entry.ExeFile[:]), "ping.exe") {
+			if process, _ := openProcess(t, entry.ProcessID, "the orphan", 0); process != nil {
+				return *process
+			}
+		}
+	}
+	t.Fatal("the orphan does not run")
+	return commandProcess{}
+}
+
 // openProcess returns nil for a process that has ended or is older than notBefore.
 func openProcess(t *testing.T, pid uint32, name string, notBefore int64) (*commandProcess, int64) {
 	t.Helper()
@@ -287,28 +308,24 @@ func TestExec_KillEndsOrphans(t *testing.T) {
 				t.Fatal(err)
 			}
 			marker := filepath.Join(dir, "started.txt")
-			// cmd starts the orphan, which writes its process ID, and ends.
-			script := filepath.Join(dir, "orphan.ps1")
-			if err := os.WriteFile(script, []byte(`[IO.File]::WriteAllText('`+marker+`', $PID); Start-Sleep 60`), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			pid, id := startInBackground(t, tool, `cmd /c start /b powershell -NoProfile -ExecutionPolicy Bypass -File '`+
-				script+`'; ping -n 60 127.0.0.1`)
+			// cmd starts the orphan and ends. The orphan is not PowerShell: when that is ended
+			// while it starts, Windows sometimes never finishes one of its file requests, and
+			// the ended process stays until the computer restarts.
+			pid, id := startInBackground(t, tool, `$c = Start-Process cmd -NoNewWindow -PassThru `+
+				`-ArgumentList '/c','start /b ping -n 60 127.0.0.1'; $c.WaitForExit(); `+
+				`[IO.File]::WriteAllText('`+marker+`.tmp', $c.Id); Move-Item '`+marker+`.tmp' '`+marker+`'; `+
+				`ping -n 60 127.0.0.1`)
 			waitForFile(t, marker)
 			data, err := os.ReadFile(marker)
 			if err != nil {
 				t.Fatal(err)
 			}
-			orphan, err := strconv.Atoi(strings.TrimSpace(string(data)))
+			parent, err := strconv.Atoi(strings.TrimSpace(string(data)))
 			if err != nil {
 				t.Fatal(err)
 			}
 			processes := openTree(t, uint32(pid))
-			process, _ := openProcess(t, uint32(orphan), "orphan", 0)
-			if process == nil {
-				t.Fatal("the orphan has already ended")
-			}
-			processes = append(processes, *process)
+			processes = append(processes, openOrphan(t, uint32(parent)))
 			if result := tool.Execute(context.Background(), map[string]any{"action": "kill", "sessionId": id}); result.IsError {
 				t.Error(result.ForLLM)
 			}
