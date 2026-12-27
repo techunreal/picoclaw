@@ -435,3 +435,30 @@ func TestLongDiffsAreCut(t *testing.T) {
 		t.Errorf("only the line ends differ: %+v", lines)
 	}
 }
+
+func TestAnEmptyFileCanBeRestored(tt *testing.T) {
+	t := newTrackerTest(tt)
+	for _, chat := range []string{"chat", "ghost"} {
+		write(tt, t.path("memory"), "")
+		t.set(chat, t.answer(), "memory", "text")
+		if change := t.changes(chat)[0]; change.Created || lineText(change) != "+text" {
+			t.Errorf("%s: change = %+v", chat, change)
+		}
+		if err := t.undo(chat, 0); err != nil {
+			t.Errorf("%s: %v", chat, err)
+		}
+		t.expect("memory", "")
+	}
+}
+
+// A list that cannot be read at the moment is not replaced by a new one.
+func TestAnUnreadableListIsLeftAlone(tt *testing.T) {
+	t := newTrackerTest(tt)
+	path := t.chat("chat").Path
+	write(tt, path, "not JSON")
+	t.set("chat", t.answer(), "memory", "text")
+	t.expect("memory", "text")
+	if data, _ := os.ReadFile(path); string(data) != "not JSON" {
+		t.Errorf("the list is now %q", data)
+	}
+}

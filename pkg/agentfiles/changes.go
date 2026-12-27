@@ -231,7 +231,7 @@ func stateOf(path string) (state, error) {
 	case err != nil:
 		now.notKept = NotKeptNotText
 	default:
-		now.data = head.Bytes()
+		now.data = append([]byte{}, head.Bytes()...) // not nil, also for an empty file
 	}
 	return now, nil
 }
@@ -269,7 +269,7 @@ func (t *Tracker) Change(
 	changes, err := t.Changes(chat)
 	if err != nil {
 		logger.WarnCF("agent-files", "Could not read the changes of a chat", map[string]any{"error": err.Error()})
-		changes = nil
+		chat = Chat{Incognito: chat.Incognito} // the list stays as it is
 	}
 	open := lastOpen(changes, file, answer)
 	continues := open >= 0 && before.exists && changes[open].After == before.revision
