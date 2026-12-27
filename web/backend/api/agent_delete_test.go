@@ -171,3 +171,76 @@ func TestDeleteAgentWithARunningGateway(t *testing.T) {
 		t.Error("the launcher changed the task file of a running gateway")
 	}
 }
+
+func TestDeleteAgentRemovesItsEarlierVersions(t *testing.T) {
+	e := newDeletionEnv(t)
+	put := func(parts ...string) string {
+		path := filepath.Join(append([]string{e.home, "backups"}, parts...)...)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	gone := []string{
+		put("agent-files", "research", "memory", "1.md"),
+		put("agent-files", "research", "skill-workspace-x", "1.md"),
+		put("agent-imports", "research", "20261124-101010", "AGENT.md"),
+	}
+	kept := []string{
+		put("agent-files", "memory", "1.md"),
+		put("agent-files", "deleted-long-ago", "memory", "1.md"),
+		put("agent-files", "research-2", "memory", "1.md"),
+		put("agent-imports", "deleted-long-ago", "20261124-101010", "AGENT.md"),
+		put("skills", "workspace-x", "1.md"),
+	}
+	check := func(paths []string, want bool) {
+		t.Helper()
+		for _, path := range paths {
+			if _, err := os.Stat(path); (err == nil) != want {
+				t.Errorf("%s exists = %v, want %v", path, err == nil, want)
+			}
+		}
+	}
+	if rec := e.request(http.MethodDelete, "/api/agents/research", ""); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+	}
+	check(gone, false)
+	check(kept, true)
+	if _, err := os.Stat(filepath.Join(e.home, "backups", "agent-files", "research")); err == nil {
+		t.Error("the empty folder is still there")
+	}
+}
+
+// The main agent has the versions of its memory in a folder called "memory".
+func TestDeleteAgentWithTheNameOfAFile(t *testing.T) {
+	e := newDeletionEnv(t)
+	cfg, err := config.LoadConfig(e.configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Agents.List = append(cfg.Agents.List, config.AgentConfig{ID: "memory"})
+	if err := config.SaveConfig(e.configPath, cfg); err != nil {
+		t.Fatal(err)
+	}
+	versions := filepath.Join(e.home, "backups", "agent-files", "memory")
+	for _, path := range []string{"1.md", filepath.Join("soul", "1.md")} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(versions, path)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(versions, path), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rec := e.request(http.MethodDelete, "/api/agents/memory", ""); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+	}
+	if _, err := os.Stat(filepath.Join(versions, "1.md")); err != nil {
+		t.Error("a version of the main agent is gone")
+	}
+	if _, err := os.Stat(filepath.Join(versions, "soul")); err == nil {
+		t.Error("the versions of the agent are still there")
+	}
+}

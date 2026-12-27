@@ -82,6 +82,7 @@ func (h *Handler) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 
 	// The chats go before the config changes. If that fails, the agent is still in the
 	// list and can be deleted again.
+	layout := agentFileLayout(cfg)
 	deleted, err := h.deleteAgentRecords(r.Context(), cfg, id)
 	if err != nil {
 		logger.ErrorCF("agents", "Could not delete the chats of an agent",
@@ -105,6 +106,10 @@ func (h *Handler) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 			warning = "The agent was removed from config, but its files could not be deleted: " + err.Error()
 		} else {
 			filesDeleted = true
+			if err := layout.ForgetAgent(r.Context(), id); err != nil {
+				warning = "The agent was deleted, but earlier versions of its files are left in the folder backups: " +
+					err.Error()
+			}
 		}
 	} else {
 		warning = "The agent and its chats were deleted, but its other files were left on disk: " +

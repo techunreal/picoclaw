@@ -471,3 +471,32 @@ func (i index) save(dir string, file File) error {
 	}
 	return fileutil.WriteFileAtomic(filepath.Join(dir, indexName), data, 0o600)
 }
+
+// ForgetAgent deletes the versions of a deleted agent, and the copies that importing a
+// profile made of its files.
+func (l Layout) ForgetAgent(ctx context.Context, id string) error {
+	if strings.Trim(safeName(id), ". ") == "" {
+		return nil
+	}
+	unlock, err := l.Lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	failed := os.RemoveAll(filepath.Join(l.backups(), "agent-imports", safeName(id)))
+
+	// Files in this folder belong to the default workspace: an agent can have the name of
+	// one of its files, such as "memory".
+	dir := l.ownerDir(id)
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		failed = errors.Join(failed, err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			failed = errors.Join(failed, os.RemoveAll(filepath.Join(dir, entry.Name())))
+		}
+	}
+	_ = os.Remove(dir) // only when it is empty
+	return failed
+}
