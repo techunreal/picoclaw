@@ -2053,6 +2053,7 @@
       "hardware": "Write to this device?",
       "other_tool": "Use this tool?",
       "file": "Change this file?",
+      "network_file": "Open a file on another computer? Windows may sign in there with your account.",
       "program_file": "Change a file that another program runs later by itself?"
     },
     "reason": {

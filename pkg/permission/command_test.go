@@ -61,6 +61,76 @@ func TestReadOnly(t *testing.T) {
 	}
 }
 
+// Opening a path on another computer signs in there with the user's account. The tests only
+// look at the text; none of them opens such a path.
+func TestReadOnlyStaysOnThisComputer(t *testing.T) {
+	dir := t.TempDir()
+	for command, want := range map[string]bool{
+		// Quotes in the middle of a word are not part of it.
+		`Get-Content /""/server/share/x`: false, `Get-Content \''\server\share\x`: false,
+		`Get-Content "/"'/server/share'`: false, `Get-Content a,"/"/server/share`: false,
+		`Get-Content "\"\server\share`: false, `gc C:\a.txt,\''\server\share`: false,
+		`Select-String foo /""/server/share/x`: false, `Select-String -Pattern foo -Path \''\server\share\x`: false,
+		`Test-Path /""/server/share`: false, `Test-Path \''\server\share`: false, `ls /""/server/share`: false,
+		`Get-ChildItem C:\ -Filter \''\server\share\*`: false,
+		// Windows' own form of all paths.
+		`Get-Content -LiteralPath \??\UNC\server\share\x`: false, `gc /??/UNC/server/share/x`: false,
+		`gc C:\??\UNC\server\share\x`: false, `gc \?""?\UNC\server\share\x`: false,
+		// These take text from the pipe as paths.
+		`Get-Content paths.txt | Get-ChildItem`: false, `Get-Content paths.txt | Test-Path`: false,
+		`gc paths.txt | sort | dir`: false, `Get-ChildItem | gci`: false,
+		`Get-ChildItem | Select-Object -ExpandProperty Target | Get-ChildItem`: false,
+		// These do not.
+		`Get-ChildItem | Get-Content`: true, `Get-ChildItem -Recurse | Select-String foo`: true,
+		`Get-Content a.txt | Select-String foo`: true, `Get-Content a.txt; Get-ChildItem`: true,
+		`Get-Content "C:\work\a b.txt","c d.txt"`: true, `Get-Content 'a'/'b.txt'`: true, `dir a?.txt`: true,
+		`Select-String "a\d" b.txt`: true,
+	} {
+		if _, ok := readOnly(command, dir, true); ok != want {
+			t.Errorf("%q = %v", command, ok)
+		}
+	}
+	for folder, want := range map[string]bool{
+		`C:\work`: true, `\\?\C:\work`: true, `\\server\share`: false, `//server/share`: false, `\/server\share`: false,
+		`\\?\UNC\server\share`: false, `\\.\UNC\server\share`: false, `\??\UNC\server\share`: false,
+		`\\?\GLOBALROOT\Device\Mup\server\share`: false,
+	} {
+		if _, ok := readOnly("Get-ChildItem", folder, true); ok != want {
+			t.Errorf("in %q = %v", folder, ok)
+		}
+	}
+	if _, ok := readOnly("ls", "//work", false); !ok {
+		t.Error("two slashes mean another computer only on Windows")
+	}
+}
+
+// PowerShell does not take the text of a file for a path, unlike that of Get-ChildItem.
+// This is why Get-Content and Select-String may follow a pipe.
+func TestPipedTextIsNoPath(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("needs Windows PowerShell")
+	}
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "target.txt"), "SECRET")
+	write(t, filepath.Join(dir, "paths.txt"), filepath.Join(dir, "target.txt")+"\r\n")
+	for command, reads := range map[string]bool{
+		"Get-Content paths.txt | Get-Content":                                        false,
+		"Get-Content paths.txt | Sort-Object | Get-Content":                          false,
+		"Get-Content paths.txt | Select-Object -First 1 | Get-Content":               false,
+		"Get-Content paths.txt | Select-String SECRET":                               false,
+		"Get-Content paths.txt | Select-String target | Get-Content":                 false,
+		"Get-Content paths.txt | Select-Object -ExpandProperty Length | Get-Content": false,
+		"Get-ChildItem target.txt | Get-Content":                                     true, // the test can notice it
+	} {
+		cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", command)
+		cmd.Dir = dir
+		output, _ := cmd.CombinedOutput()
+		if strings.Contains(string(output), "SECRET\r\n") != reads {
+			t.Errorf("%s: %s", command, output)
+		}
+	}
+}
+
 func git(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", args...)

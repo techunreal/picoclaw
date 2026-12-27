@@ -137,6 +137,9 @@ func (t *MessageTool) ConfigureLocalMedia(
 	t.localMediaEnabled = true
 }
 
+// OpensAnyPath reports whether attachments are not limited to some folders.
+func (t *MessageTool) OpensAnyPath() bool { return t.localMediaEnabled && !t.restrict }
+
 func (t *MessageTool) SetMediaStore(store media.MediaStore) {
 	t.mediaStore = store
 }

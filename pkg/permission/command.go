@@ -26,8 +26,8 @@ type ReadOnlyCommand struct {
 }
 
 // ReadOnly reports whether a command only reads. Everything that is not certain counts as
-// a change: unknown programs and options, redirections, variables, expressions and script
-// blocks. dir is the folder in which the command would run.
+// a change: unknown programs and options, redirections, variables, expressions, script
+// blocks and other computers. dir is the folder in which the command would run.
 func ReadOnly(command, dir string) (ReadOnlyCommand, bool) {
 	return readOnly(command, dir, runtime.GOOS == "windows")
 }
@@ -44,12 +44,36 @@ var (
 		"sort-object", "sort",
 		"measure-object", "measure",
 	}
-	readPrograms = []string{"ls", "cat", "pwd", "head", "tail", "wc", "grep"}
+	// pathsFromPipe take text from the pipe as paths, so that the text of a file could name
+	// another computer. Get-Content and Select-String do not.
+	pathsFromPipe = []string{"get-childitem", "gci", "ls", "dir", "test-path"}
+	readPrograms  = []string{"ls", "cat", "pwd", "head", "tail", "wc", "grep"}
 )
+
+// IsNetworkPath reports whether a path can lead to another computer, only by its text:
+// Windows signs in to that computer as soon as the path is looked up. A link in the path is
+// not followed. The path \\?\C:\folder is one on this computer.
+func IsNetworkPath(path string) bool { return isNetworkPath(path, runtime.GOOS == "windows") }
+
+func isNetworkPath(path string, windows bool) bool {
+	return windows && (hasDoubleSlash(path) && !longLocalPath.MatchString(path) || objectPath.MatchString(path))
+}
+
+var (
+	longLocalPath = regexp.MustCompile(`^[\\/]{2}[?.][\\/][A-Za-z]:([\\/]|$)`)
+	// objectPath is the form \??\UNC\server, which Windows uses inside.
+	objectPath = regexp.MustCompile(`(^|[\\/])\?\?([\\/]|$)`)
+)
+
+func hasDoubleSlash(path string) bool {
+	return len(path) > 1 && isSlash(rune(path[0])) && isSlash(rune(path[1]))
+}
+
+func isSlash(r rune) bool { return r == '/' || r == '\\' }
 
 func readOnly(command, dir string, windows bool) (ReadOnlyCommand, bool) {
 	stages, ok := splitCommand(command, windows)
-	if !ok {
+	if !ok || isNetworkPath(dir, windows) {
 		return ReadOnlyCommand{}, false
 	}
 	names := readPrograms
@@ -59,7 +83,8 @@ func readOnly(command, dir string, windows bool) (ReadOnlyCommand, bool) {
 	result := ReadOnlyCommand{Run: command}
 	insertions := map[int]string{}
 	usesGit := false
-	for _, words := range stages {
+	for _, stage := range stages {
+		words := stage.words
 		name := words[0].text
 		if windows {
 			name = strings.ToLower(name)
@@ -75,7 +100,8 @@ func readOnly(command, dir string, windows bool) (ReadOnlyCommand, bool) {
 			insertions[words[1].end] = options
 			usesGit = true
 		case slices.Contains(names, name):
-			if windows && slices.ContainsFunc(words[1:], hasDrivePrefix) {
+			if windows && (slices.ContainsFunc(words[1:], hasDrivePrefix) ||
+				stage.afterPipe && slices.Contains(pathsFromPipe, name)) {
 				return ReadOnlyCommand{}, false
 			}
 		default:
@@ -108,9 +134,15 @@ type word struct {
 	end    int // offset of the first byte after it
 }
 
+// stage is one program of a command with its arguments.
+type stage struct {
+	words     []word
+	afterPipe bool // it gets the output of the stage before it
+}
+
 // splitCommand divides a command into its programs with their arguments. It knows only
 // words, simple quotes, pipes and separators, and refuses all else.
-func splitCommand(command string, windows bool) ([][]word, bool) {
+func splitCommand(command string, windows bool) ([]stage, bool) {
 	forbidden := "$(){}[]@%`#&<>!^~"
 	if !windows {
 		// && joins two commands in sh. In Windows PowerShell it is an error.
@@ -123,11 +155,10 @@ func splitCommand(command string, windows bool) ([][]word, bool) {
 	// Two slashes lead to another computer, which would also get the user's name.
 	slash := false
 	for _, r := range command {
-		isSlash := r == '/' || r == '\\'
-		if slash && isSlash {
+		if slash && isSlash(r) {
 			return nil, false
 		}
-		slash = isSlash
+		slash = isSlash(r)
 		// PowerShell also reads typographic quotes and dashes as quotes and dashes.
 		if r > unicode.MaxASCII && !unicode.In(r, unicode.L, unicode.M, unicode.N) ||
 			r < ' ' && r != '\n' && r != '\r' && r != '\t' || r == 0x7f {
@@ -135,14 +166,15 @@ func splitCommand(command string, windows bool) ([][]word, bool) {
 		}
 	}
 
-	var stages [][]word
+	var stages []stage
 	var words []word
+	piped := false // the current stage comes after a pipe
 	endStage := func() bool {
 		if len(words) == 0 {
 			return false
 		}
-		stages = append(stages, words)
-		words = nil
+		stages = append(stages, stage{words, piped})
+		words, piped = nil, false
 		return true
 	}
 	afterPipe := false
@@ -154,7 +186,7 @@ func splitCommand(command string, windows bool) ([][]word, bool) {
 			if !endStage() {
 				return nil, false
 			}
-			afterPipe = true
+			afterPipe, piped = true, true
 			i++
 		case ';', '\n':
 			if !endStage() && afterPipe {
@@ -190,6 +222,10 @@ func splitCommand(command string, windows bool) ([][]word, bool) {
 				}
 			}
 			w.text, w.end = text.String(), i
+			// Again without the quotes: /""/server is //server.
+			if twoSlashes.MatchString(w.text) || windows && objectPath.MatchString(w.text) {
+				return nil, false
+			}
 			words = append(words, w)
 			afterPipe = false
 		}
@@ -199,6 +235,8 @@ func splitCommand(command string, windows bool) ([][]word, bool) {
 	}
 	return stages, true
 }
+
+var twoSlashes = regexp.MustCompile(`[\\/]{2}`)
 
 // gitRevision matches HEAD~2 and HEAD^, which both shells pass on unchanged.
 var gitRevision = regexp.MustCompile(`([A-Za-z0-9])[~^][0-9]*`)

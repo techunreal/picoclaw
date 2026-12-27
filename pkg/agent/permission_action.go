@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/sipeed/picoclaw/pkg/config"
@@ -48,6 +49,10 @@ func textArg(args map[string]any, name string) string {
 // something, so that a new tool cannot be forgotten. ctx is the context of the call.
 func (ts *turnState) actionOf(ctx context.Context, name string, args map[string]any) action {
 	tool, _ := ts.agent.Tools.Get(name)
+	// First, because looking at such a path already connects to the other computer.
+	if a, ok := networkFileAction(tool, name, args); ok && name != "message" {
+		return a
+	}
 	switch tool := tool.(type) {
 	case *tools.ExecTool:
 		return execAction(ctx, tool, args)
@@ -158,6 +163,42 @@ func cronAction(tool *tools.CronTool, args map[string]any) action {
 	return a
 }
 
+// networkFileAction is the action of a file tool that would open a path on another
+// computer. Windows sends the user's name and a proof of the password there.
+func networkFileAction(tool tools.Tool, name string, args map[string]any) (action, bool) {
+	if tool, ok := tool.(interface{ OpensAnyPath() bool }); !ok || !tool.OpensAnyPath() {
+		return action{}, false
+	}
+	paths := append(attachedFiles(args), textArg(args, "path"))
+	paths = slices.DeleteFunc(paths, func(path string) bool {
+		return !permission.IsNetworkPath(strings.TrimSpace(path))
+	})
+	if len(paths) == 0 {
+		return action{}, false
+	}
+	a := action{level: permission.Change, kind: permission.Files, name: "network_file"}
+	if _, writes := tool.(interface{ Target(map[string]any) string }); writes {
+		a.kind = permission.ProgramFiles // it cannot be checked what the file is
+	}
+	a.add("tool", name)
+	a.add("file", strings.Join(paths, "\n"))
+	a.add("old_text", textArg(args, "old_text"))
+	a.add("new_text", textArg(args, "new_text"))
+	a.add("content", textArg(args, "content"))
+	return a, true
+}
+
+func attachedFiles(args map[string]any) []string {
+	files, _ := args["media"].([]any)
+	var paths []string
+	for _, file := range files {
+		if file, ok := file.(map[string]any); ok {
+			paths = append(paths, textArg(file, "path"))
+		}
+	}
+	return paths
+}
+
 func (ts *turnState) messageAction(name string, args map[string]any) action {
 	channel, chatID := textArg(args, "channel"), textArg(args, "chat_id")
 	if channel == "" {
@@ -167,19 +208,14 @@ func (ts *turnState) messageAction(name string, args map[string]any) action {
 		chatID = ts.chatID
 	}
 	if channel == ts.channel && chatID == ts.chatID {
-		return action{}
+		tool, _ := ts.agent.Tools.Get(name)
+		a, _ := networkFileAction(tool, name, args)
+		return a
 	}
 	a := action{level: permission.Change, kind: permission.Messages, name: name}
 	a.add("to", channel+": "+chatID)
 	a.add("text", textArg(args, "content"))
-	files, _ := args["media"].([]any)
-	var paths []string
-	for _, file := range files {
-		if file, ok := file.(map[string]any); ok {
-			paths = append(paths, textArg(file, "path"))
-		}
-	}
-	a.add("files", strings.Join(paths, "\n"))
+	a.add("files", strings.Join(attachedFiles(args), "\n"))
 	return a
 }
 

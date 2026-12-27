@@ -214,6 +214,57 @@ func TestWhatIsAskedFor(t *testing.T) {
 	}
 }
 
+// The connection to another computer is made when the path is opened, so the user is asked
+// before. The test looks only at the decision; it opens nothing.
+func TestFilesOnAnotherComputer(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("only Windows opens such paths")
+	}
+	f := newRequestTest(t)
+	workspace := f.al.registry.GetDefaultAgent().Workspace
+	ctx := tools.WithToolContext(context.Background(), "pico", "pico:chat")
+	for _, limited := range []bool{false, true} {
+		registry := tools.NewToolRegistry()
+		message := tools.NewMessageTool()
+		message.ConfigureLocalMedia(workspace, limited, 0, nil)
+		for _, tool := range []tools.Tool{
+			tools.NewReadFileTool(workspace, limited, 0), tools.NewListDirTool(workspace, limited),
+			tools.NewLoadImageTool(workspace, limited, 0, nil), tools.NewSendFileTool(workspace, limited, 0, nil),
+			tools.NewWriteFileTool(workspace, limited), tools.NewEditFileTool(workspace, limited),
+			tools.NewAppendFileTool(workspace, limited), message,
+		} {
+			registry.Register(tool)
+		}
+		lines := tools.NewToolRegistry()
+		lines.Register(tools.NewReadFileLinesTool(workspace, limited, 0))
+		for _, registry := range []*tools.ToolRegistry{registry, lines} {
+			agent := &AgentInstance{ID: "main", Workspace: workspace, Tools: registry}
+			ts := &turnState{agent: agent, channel: "pico", chatID: "pico:chat", workspace: workspace}
+			for _, name := range registry.List() {
+				for path, isOther := range map[string]bool{
+					`\\server\share\a.txt`: true, `//server/share/a.txt`: true, `\??\UNC\server\share\a.txt`: true,
+					`\\.\UNC\server\share\a.txt`: true, `a.txt`: false, `C:\work\a.txt`: false, ` \\server\share`: true, `\\?\C:\work\a.txt`: false,
+				} {
+					args := map[string]any{"path": path}
+					if name == "message" {
+						args = map[string]any{"content": "x", "media": []any{map[string]any{"path": path}}}
+					}
+					a := ts.actionOf(ctx, name, args)
+					// The folder limits already refuse the path, by its text.
+					want := isOther && !limited
+					kind := permission.Files
+					if slices.Contains([]string{"write_file", "edit_file", "append_file"}, name) {
+						kind = permission.ProgramFiles
+					}
+					if (a.name == "network_file") != want || want && (a.level != permission.Change || a.kind != kind) {
+						t.Errorf("%s %s, limited %v: %+v", name, path, limited, a)
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestProgramFilesThroughLinksAndShortNames(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, ".git", "hooks"), 0o755); err != nil {

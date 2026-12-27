@@ -12,6 +12,7 @@ for all chats and changes at once.
 | Scheduled task, `HEARTBEAT.md`, `install_skill` | asks after outside content | asks | no question |
 | Tool of an MCP server without `readOnlyHint`, writing to i2c, spi or serial | asks after outside content | asks | no question |
 | File in a `.git` folder, in Windows' Startup folder, PowerShell profile or module | asks after outside content | asks | no question |
+| Path on another computer (Windows), in a file tool without the workspace restriction | asks after outside content | asks | no question |
 | Other file, memory and agent files | no question | asks | no question |
 
 An answer in the same chat is never asked for. Blocked commands, the folder limits and the protection of `AGENT.md` count
@@ -29,7 +30,11 @@ after a summary and a restart, and for its sub-agents. A chat from before 0.1.73
 - `git status`, `git log`, `git diff`, `git show` with common options.
 
 Every part of a command has to be on the list. Redirections, variables, expressions, script blocks, network paths and
-everything unknown count as a change.
+everything unknown count as a change. So does a command whose folder is on another computer. `Get-ChildItem` and `Test-Path`
+behind a pipe are asked for, because they take the text of a file as a path. `Get-Content` and `Select-String` do not.
+
+Network paths are asked for because Windows signs in to the other computer as soon as such a path is opened: it learns the
+user's name and gets a proof of the password that can be attacked offline.
 
 git can start programs that a repository names. A git command from the list therefore runs with `core.fsmonitor`, hooks,
 external diffs, textconv, lazy downloads and embedded bare repositories switched off, and does not look into submodules. When
@@ -57,6 +62,8 @@ that was scheduled directly runs without a question.
   questions with it, or change `permissions.json`. The file tools, `web_fetch` and the browser cannot.
 - Files of the workspace do not count as outside content, also when a cloned repository or an unpacked archive brought them.
   Neither do results from other chats, nor installing packages.
+- PicoClaw recognizes a path on another computer by its text. A link in a folder, for example from an unpacked archive, or a
+  drive letter that leads to another computer is not recognized.
 - A script can change after the command that starts it was always allowed. The same goes for programs in `PATH`.
 - Websites are not asked for, so an agent that was tricked can send what it has read in an address.
 - Claude CLI, Codex CLI and GitHub Copilot run their own tools. PicoClaw cannot ask there; it only counts the chat as one with

@@ -50,6 +50,26 @@ func (t *EditFileTool) SetWriteGuard(guard WriteGuard) { t.fs = guardFs(t.fs, gu
 // SetWriteGuard makes the tool ask guard before it saves a file.
 func (t *AppendFileTool) SetWriteGuard(guard WriteGuard) { t.fs = guardFs(t.fs, guard) }
 
+// opensAnyPath reports whether files are not limited to some folders. The limits refuse
+// a path on another computer by its text, without looking it up.
+func opensAnyPath(files fileSystem) bool {
+	if guarded, ok := files.(*guardedFs); ok {
+		files = guarded.fileSystem
+	}
+	_, ok := files.(*hostFs)
+	return ok
+}
+
+// OpensAnyPath reports whether the tool is not limited to some folders.
+func (t *ReadFileTool) OpensAnyPath() bool      { return opensAnyPath(t.fs) }
+func (t *ReadFileLinesTool) OpensAnyPath() bool { return opensAnyPath(t.fs) }
+func (t *ListDirTool) OpensAnyPath() bool       { return opensAnyPath(t.fs) }
+func (t *WriteFileTool) OpensAnyPath() bool     { return opensAnyPath(t.fs) }
+func (t *EditFileTool) OpensAnyPath() bool      { return opensAnyPath(t.fs) }
+func (t *AppendFileTool) OpensAnyPath() bool    { return opensAnyPath(t.fs) }
+func (t *LoadImageTool) OpensAnyPath() bool     { return !t.restrict }
+func (t *SendFileTool) OpensAnyPath() bool      { return !t.restrict }
+
 // target is the file that a write to path would change, before links are resolved.
 func target(files fileSystem, args map[string]any) string {
 	path, _ := args["path"].(string)

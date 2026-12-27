@@ -6,6 +6,22 @@ All notable changes to this fork of PicoClaw. Versions use the
 Earlier versions up to `0.1.27` are recorded as git tags. This file starts
 with the first batch that was built locally before tagging.
 
+## [0.1.73.1] - 2026-12-27
+
+### Security
+- **Reading no longer reaches another computer without a question.** On Windows, opening a path such
+  as `\\server\share` signs in to that computer: it gets the user's name and a proof of the password
+  that can be attacked offline. In 0.1.73, text from a web page could trick an agent into that without
+  a question. PicoClaw now asks for:
+  - reading commands whose network path is split by quotes (`Get-Content /""/server/share/x`) or
+    written in Windows' inner form (`\??\UNC\server\share\x`)
+  - `Get-ChildItem` and `Test-Path` behind a pipe, because they take the text of a file as a path
+    (`Get-Content list.txt | Get-ChildItem`)
+  - every command in a folder on another computer
+  - `read_file`, `list_dir`, `load_image`, `send_file`, attachments of `message` and the tools that write
+    files, when the path is on another computer and the workspace restriction is off. With the
+    restriction such paths were and are refused.
+
 ## [0.1.73] - 2026-12-27
 
 ### Added
