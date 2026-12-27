@@ -7,10 +7,14 @@
 package agent
 
 import (
+	"context"
+	"errors"
+	"io/fs"
+	"os"
 	"strings"
-	"sync"
 	"time"
 
+	"github.com/sipeed/picoclaw/pkg/agentfiles"
 	"github.com/sipeed/picoclaw/pkg/constants"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/outside"
@@ -26,10 +30,6 @@ const (
 	// maxAutoDailyNoteBytes stops appending when today's note grows too large.
 	maxAutoDailyNoteBytes = 64 * 1024
 )
-
-// autoMemoryWriteMu serializes read-modify-write cycles on today's note so
-// concurrent sessions cannot lose entries.
-var autoMemoryWriteMu sync.Mutex
 
 // maybeAutoWriteMemory appends a compact summary of a completed turn to
 // today's daily note when all memory switches allow it.
@@ -70,7 +70,7 @@ func (al *AgentLoop) maybeAutoWriteMemory(
 	}
 
 	entry := formatAutoMemoryEntry(time.Now(), userMessage, assistantMessage)
-	if err := appendDailyMemoryEntry(agent.Workspace, entry); err != nil {
+	if err := appendDailyMemoryEntry(fileLayout(al.GetConfig(), agent.Workspace), agent.Workspace, entry); err != nil {
 		logger.WarnCF("agent", "Failed to append automatic daily memory",
 			map[string]any{
 				"agent_id": agent.ID,
@@ -120,16 +120,36 @@ func autoMemorySnippet(text string) string {
 // appendDailyMemoryEntry writes an entry to today's note, respecting the size
 // cap. A full note is skipped rather than truncated, so existing notes are
 // never lost.
-func appendDailyMemoryEntry(workspace, entry string) error {
+func appendDailyMemoryEntry(layout agentfiles.Layout, workspace, entry string) error {
 	store := NewMemoryStore(workspace)
 
-	autoMemoryWriteMu.Lock()
-	defer autoMemoryWriteMu.Unlock()
+	unlock, err := layout.Lock(context.Background())
+	if err != nil {
+		return err
+	}
+	defer unlock()
 
-	if len(store.ReadToday()) >= maxAutoDailyNoteBytes {
+	path := store.getTodayFile()
+	before, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if len(before) >= maxAutoDailyNoteBytes {
 		logger.DebugCF("agent", "Skipping automatic daily memory: note is full",
 			map[string]any{"limit_bytes": maxAutoDailyNoteBytes})
 		return nil
 	}
-	return store.AppendToday(entry)
+	if err := store.AppendToday(entry); err != nil {
+		return err
+	}
+	// The user can still undo what an agent wrote into the note before.
+	file, ok := layout.Find(path)
+	if !ok {
+		return nil
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	return layout.AddedLine(file, entry, before, after)
 }

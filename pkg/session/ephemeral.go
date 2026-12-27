@@ -2,6 +2,7 @@ package session
 
 import (
 	"strings"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/providers"
 )
@@ -109,7 +110,8 @@ func (b *JSONLBackend) ephemeralAddMessage(sessionKey, role, content string) boo
 	if !ok {
 		return false
 	}
-	state.messages = append(state.messages, providers.Message{Role: role, Content: content})
+	now := time.Now()
+	state.messages = append(state.messages, providers.Message{Role: role, Content: content, CreatedAt: &now})
 	return true
 }
 
@@ -119,6 +121,10 @@ func (b *JSONLBackend) ephemeralAddFullMessage(sessionKey string, msg providers.
 	state, ok := b.ephemeralStateLocked(sessionKey)
 	if !ok {
 		return false
+	}
+	if msg.CreatedAt == nil { // as in a stored session
+		now := time.Now()
+		msg.CreatedAt = &now
 	}
 	state.messages = append(state.messages, msg)
 	return true

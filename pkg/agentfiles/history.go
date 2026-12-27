@@ -101,13 +101,8 @@ type index struct {
 	AgentRevision string `json:"agent_revision,omitempty"`
 	// Sources has the file names of versions that an agent had written.
 	Sources map[string]string `json:"sources,omitempty"`
-	// Appended are the contents before and after the lines that PicoClaw itself added.
-	Appended []appended `json:"appended,omitempty"`
-}
-
-type appended struct {
-	Revision string `json:"revision"`
-	Size     int    `json:"size"`
+	// OwnLines are the revisions of the lines that PicoClaw itself added to a daily note.
+	OwnLines []string `json:"own_lines,omitempty"`
 }
 
 func (l Layout) backups() string { return filepath.Join(l.Home, "backups") }
@@ -362,13 +357,13 @@ func (l Layout) Forget(file File, revisions map[string]bool) error {
 func (l Layout) writtenBy(file File, agentRevision string) error {
 	dir := l.historyDir(file)
 	idx := readIndex(dir)
-	if idx.AgentRevision == agentRevision && len(idx.Appended) == 0 {
+	if idx.AgentRevision == agentRevision {
 		return nil
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	idx.AgentRevision, idx.Appended = agentRevision, nil
+	idx.AgentRevision = agentRevision
 	return idx.save(dir, file)
 }
 
@@ -376,23 +371,19 @@ func (l Layout) writtenBy(file File, agentRevision string) error {
 // version of the user when an agent replaces it.
 func (l Layout) SavedByUser(file File) error { return l.writtenBy(file, "") }
 
-// maxAppended limits the list for a daily note. It is as long as a note that is full.
-const maxAppended = 400
+// maxOwnLines is more than a full daily note has.
+const maxOwnLines = 1000
 
-// Appended is called after PicoClaw itself added lines to the end of a file. They do not
-// count as a change that keeps the user from undoing an earlier one.
-func (l Layout) Appended(file File, before, after []byte) error {
+// AddedLine is called after PicoClaw itself added a line to the end of a file. Such lines
+// do not keep the user from undoing an earlier change.
+func (l Layout) AddedLine(file File, line string, before, after []byte) error {
 	dir := l.historyDir(file)
 	idx := readIndex(dir)
-	first := appended{Revision(before), len(before)}
-	if len(idx.Appended) == 0 || idx.Appended[len(idx.Appended)-1] != first {
-		idx.Appended = []appended{first}
+	idx.OwnLines = append(idx.OwnLines, Revision([]byte(line)))
+	if extra := len(idx.OwnLines) - maxOwnLines; extra > 0 {
+		idx.OwnLines = idx.OwnLines[extra:]
 	}
-	idx.Appended = append(idx.Appended, appended{Revision(after), len(after)})
-	if extra := len(idx.Appended) - maxAppended; extra > 0 {
-		idx.Appended = idx.Appended[extra:]
-	}
-	if idx.AgentRevision == first.Revision && len(before) > 0 {
+	if len(before) > 0 && idx.AgentRevision == Revision(before) {
 		idx.AgentRevision = Revision(after)
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -401,19 +392,23 @@ func (l Layout) Appended(file File, before, after []byte) error {
 	return idx.save(dir, file)
 }
 
-// appendedTo returns what PicoClaw added to the content with this revision, when current
-// has nothing else.
-func (l Layout) appendedTo(file File, revision string, current []byte) ([]byte, bool) {
-	chain := readIndex(l.historyDir(file)).Appended
-	if len(chain) == 0 || chain[len(chain)-1].Revision != Revision(current) {
-		return nil, false
+// ownLinesAfter returns what follows the content with this revision, when that is nothing
+// but lines that PicoClaw added.
+func (l Layout) ownLinesAfter(file File, revision string, current []byte) ([]byte, bool) {
+	own := make(map[string]bool)
+	for _, line := range readIndex(l.historyDir(file)).OwnLines {
+		own[line] = true
 	}
-	for _, step := range chain {
-		if step.Revision == revision && step.Size <= len(current) && Revision(current[:step.Size]) == revision {
-			return current[step.Size:], true
+	rest := current
+	for {
+		at := bytes.LastIndexByte(rest, '\n')
+		if at < 0 || !own[Revision(rest[at+1:])] {
+			return nil, false
+		}
+		if rest = rest[:at]; Revision(rest) == revision {
+			return current[at:], true
 		}
 	}
-	return nil, false
 }
 
 // SkillFiles returns the files of skills, other than SKILL.md, that have a history.

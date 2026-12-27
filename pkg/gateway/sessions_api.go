@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/sipeed/picoclaw/pkg/agent"
+	"github.com/sipeed/picoclaw/pkg/agentfiles"
 	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/cron"
 )
@@ -20,6 +21,7 @@ type sessionForgetter interface {
 	ForgetSessions(ctx context.Context, sessionKeys []string) error
 	ForgetAgent(ctx context.Context, agentID string) error
 	CloseIncognitoChat(ctx context.Context, channel, chatID string, stopWork bool) (bool, error)
+	UndoFileChange(ctx context.Context, chatID string, sessionKeys []string, id string) (agentfiles.View, error)
 }
 
 type sessionsAPIHandler struct {
@@ -29,8 +31,8 @@ type sessionsAPIHandler struct {
 }
 
 // registerSessionsAPI mounts the internal API that the launcher calls before it deletes
-// a chat or an agent, so that the running gateway does not store it again, and when the
-// user leaves an incognito chat.
+// a chat or an agent, so that the running gateway does not store it again, when the user
+// leaves an incognito chat, and to undo what an answer changed.
 func registerSessionsAPI(manager *channels.Manager, loop sessionForgetter, cronService *cron.CronService, token string) {
 	if manager == nil || loop == nil {
 		return
@@ -44,7 +46,7 @@ func (h *sessionsAPIHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	action := strings.Trim(strings.TrimPrefix(r.URL.Path, "/sessions"), "/")
-	if action != "forget" && action != "forget-agent" && action != "close-incognito" {
+	if action != "forget" && action != "forget-agent" && action != "close-incognito" && action != "undo-change" {
 		writeSubagentsAPIError(w, http.StatusNotFound, "not_found", "Endpoint not found.")
 		return
 	}
@@ -55,9 +57,10 @@ func (h *sessionsAPIHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		Keys    []string `json:"keys"`
 		AgentID string   `json:"agent_id"`
-		// For close-incognito: the ID that the Web UI gave the chat.
+		// For close-incognito and undo-change: the ID that the Web UI gave the chat.
 		ChatID   string `json:"chat_id"`
 		StopWork bool   `json:"stop_work"`
+		ChangeID string `json:"change_id"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&request); err != nil {
 		writeSubagentsAPIError(w, http.StatusBadRequest, "invalid_json", "Invalid JSON request body.")
@@ -69,6 +72,10 @@ func (h *sessionsAPIHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if action == "close-incognito" {
 		h.closeIncognito(w, r, request.ChatID, request.StopWork)
+		return
+	}
+	if action == "undo-change" {
+		h.undoChange(w, r, request.ChatID, request.Keys, request.ChangeID)
 		return
 	}
 	if err := h.loop.ForgetSessions(r.Context(), request.Keys); err != nil {
@@ -89,6 +96,33 @@ func (h *sessionsAPIHandler) closeIncognito(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	writeSubagentsJSON(w, http.StatusOK, map[string]bool{"closed": closed})
+}
+
+func (h *sessionsAPIHandler) undoChange(
+	w http.ResponseWriter, r *http.Request, chatID string, keys []string, changeID string,
+) {
+	change, err := h.loop.UndoFileChange(r.Context(), "pico:"+chatID, keys, changeID)
+	for _, known := range []struct {
+		err    error
+		status int
+		code   string
+	}{
+		{agentfiles.ErrNoChange, http.StatusNotFound, "not_found"},
+		{agentfiles.ErrChangedSince, http.StatusConflict, "changed_since"},
+		{agentfiles.ErrNotKept, http.StatusConflict, "not_kept"},
+		{agentfiles.ErrNoVersion, http.StatusGone, "version_gone"},
+		{agentfiles.ErrBusy, http.StatusConflict, "busy"},
+	} {
+		if errors.Is(err, known.err) {
+			writeSubagentsAPIError(w, known.status, known.code, err.Error())
+			return
+		}
+	}
+	if err != nil {
+		writeSubagentsAPIError(w, http.StatusInternalServerError, "undo_failed", err.Error())
+		return
+	}
+	writeSubagentsJSON(w, http.StatusOK, change)
 }
 
 // forgetAgent also removes the tasks of the agent, because the running service would

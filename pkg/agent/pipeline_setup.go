@@ -29,6 +29,7 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 			if err := ts.rewind(ctx, p.ContextManager, replacement, useIncomingMedia); err != nil {
 				return nil, &rewindError{requestID: ts.opts.Dispatch.MessageID(), err: err}
 			}
+			p.al.takeOverFileChanges(ctx, ts)
 		}
 		if resp, err := p.ContextManager.Assemble(ctx, &AssembleRequest{
 			SessionKey: ts.sessionKey,
@@ -41,6 +42,7 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 	}
 	ts.captureRestorePoint(history, summary)
 	ts.outside.checkHistory()
+	ts.undoneFilesRef = p.al.undoneFiles(ts)
 	if p.al.messageBringsOutsideContent(ts.userMessage, ts.media) {
 		ts.outside.mark()
 	}

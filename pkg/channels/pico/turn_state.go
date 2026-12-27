@@ -4,6 +4,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/sipeed/picoclaw/pkg/agentfiles"
 )
 
 const turnInProgressMessage = "The current turn is still running. " +
@@ -59,6 +61,16 @@ func (c *PicoChannel) RejectTurnInProgress(chatID, requestID string) {
 func (c *PicoChannel) RejectRewind(chatID, requestID, message string) {
 	_ = c.broadcastToSession(chatID, newErrorWithPayload("rewind_failed", message, map[string]any{
 		"request_id": requestID,
+	}))
+}
+
+// FileChangesUpdated implements channels.FileChangesCapable.
+func (c *PicoChannel) FileChangesUpdated(chatID string, update agentfiles.Update) {
+	_ = c.broadcastToSession(chatID, newMessage(TypeFilesChanged, map[string]any{
+		"question_id": update.QuestionID,
+		"answered_at": update.AnsweredAt,
+		"changes":     update.Changes,
+		"gone":        update.Gone,
 	}))
 }
 

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/sipeed/picoclaw/pkg/agent"
+	"github.com/sipeed/picoclaw/pkg/agentfiles"
 	"github.com/sipeed/picoclaw/pkg/cron"
 )
 
@@ -31,6 +32,44 @@ func (f *fakeForgetter) ForgetAgent(_ context.Context, id string) error {
 func (f *fakeForgetter) CloseIncognitoChat(_ context.Context, channel, chatID string, stopWork bool) (bool, error) {
 	f.calls = append(f.calls, fmt.Sprintf("close %s %s %v", channel, chatID, stopWork))
 	return stopWork, f.err
+}
+
+func (f *fakeForgetter) UndoFileChange(
+	_ context.Context, chatID string, keys []string, id string,
+) (agentfiles.View, error) {
+	f.calls = append(f.calls, fmt.Sprintf("undo %s %v %s", chatID, keys, id))
+	return agentfiles.View{ID: id, Undone: true}, f.err
+}
+
+func TestUndoChangeAPI(t *testing.T) {
+	loop := &fakeForgetter{}
+	call := func(token string) *httptest.ResponseRecorder {
+		handler := &sessionsAPIHandler{loop: loop, token: "secret"}
+		req := httptest.NewRequest(http.MethodPost, "/sessions/undo-change",
+			strings.NewReader(`{"chat_id":"a","keys":["k"],"change_id":"c"}`))
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := call("wrong"); rec.Code != http.StatusUnauthorized || len(loop.calls) != 0 {
+		t.Errorf("without the token = %d, calls %v", rec.Code, loop.calls)
+	}
+	if rec := call("secret"); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"undone":true`) {
+		t.Errorf("undo = %d %s", rec.Code, rec.Body)
+	}
+	if loop.calls[0] != "undo pico:a [k] c" {
+		t.Errorf("call = %s", loop.calls[0])
+	}
+	for err, want := range map[error]string{
+		agentfiles.ErrNoChange: "not_found", agentfiles.ErrChangedSince: "changed_since", agentfiles.ErrNotKept: "not_kept",
+		agentfiles.ErrNoVersion: "version_gone", agentfiles.ErrBusy: "busy", context.Canceled: "undo_failed",
+	} {
+		loop.err = fmt.Errorf("wrapped: %w", err)
+		if rec := call("secret"); rec.Code < 400 || !strings.Contains(rec.Body.String(), `"code":"`+want+`"`) {
+			t.Errorf("%v = %d %s", err, rec.Code, rec.Body)
+		}
+	}
 }
 
 func TestCloseIncognitoAPI(t *testing.T) {

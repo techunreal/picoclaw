@@ -260,6 +260,13 @@ type turnState struct {
 	// outside is shared by the turn of the chat and its sub-agents.
 	outside *outsideState
 
+	// For the turn of a chat, see file_changes.go.
+	endedAt        time.Time
+	rewoundTo      *time.Time // when the user wrote the message that this turn answers again
+	replacedFiles  []string   // IDs of the changes that it took over
+	filesChanged   bool
+	undoneFilesRef []string
+
 	// See standAside: what the turn holds while it works.
 	slot       *slot
 	workTime   *workTime

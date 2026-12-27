@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
@@ -611,6 +612,7 @@ Updated content.`
 func TestGlobalSkillFileContentChange(t *testing.T) {
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
+	t.Setenv(config.EnvHome, "")
 	if runtime.GOOS == "windows" {
 		t.Setenv("USERPROFILE", tmpHome)
 	}
@@ -671,6 +673,7 @@ description: global-v2
 func TestBuiltinSkillFileContentChange(t *testing.T) {
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
+	t.Setenv(config.EnvHome, "")
 	if runtime.GOOS == "windows" {
 		t.Setenv("USERPROFILE", tmpHome)
 	}

@@ -7,12 +7,12 @@
 package agent
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/sipeed/picoclaw/pkg/agentfiles"
 	"github.com/sipeed/picoclaw/pkg/fileutil"
 )
 
@@ -119,8 +119,7 @@ func (ms *MemoryStore) AppendToday(content string) error {
 	var newContent string
 	if existingContent == "" {
 		// Add header for new day
-		header := fmt.Sprintf("# %s\n\n", time.Now().Format("2006-01-02"))
-		newContent = header + content
+		newContent = string(agentfiles.NoteHeader(time.Now())) + content
 	} else {
 		// Append to existing content
 		newContent = existingContent + "\n" + content

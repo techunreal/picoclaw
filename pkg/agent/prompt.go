@@ -129,6 +129,8 @@ type PromptBuildRequest struct {
 	MemoryEnabled *bool
 	// Incognito chats neither read nor write the memory.
 	Incognito bool
+	// UndoneFiles are files whose change in this chat the user took back.
+	UndoneFiles []string
 }
 
 type PromptContributor interface {

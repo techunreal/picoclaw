@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sipeed/picoclaw/pkg/agentfiles"
 	"github.com/sipeed/picoclaw/pkg/memory"
 	"github.com/sipeed/picoclaw/pkg/routing"
 	"github.com/sipeed/picoclaw/pkg/session"
@@ -107,12 +108,26 @@ func (l *Listing) add(dir string) {
 		return
 	}
 	index := make(map[string]int)
+	// The changes belong to a chat, but are none without it. A version before 0.1.74
+	// leaves them behind when it deletes the chat.
+	changes := make(map[string]string)
+	defer func() {
+		for base, path := range changes {
+			if at, ok := index[base]; ok {
+				l.Sessions[at].Files = append(l.Sessions[at].Files, path)
+			}
+		}
+	}()
 	for _, entry := range entries {
 		if entry.IsDir() {
 			continue
 		}
 		name := entry.Name()
 		path := filepath.Join(dir, name)
+		if base, ok := strings.CutSuffix(name, agentfiles.ChangesSuffix); ok {
+			changes[base] = path
+			continue
+		}
 		var base, suffix string
 		for _, candidate := range []string{metaSuffix, jsonlSuffix, migratedSuffix, legacySuffix} {
 			if trimmed, ok := strings.CutSuffix(name, candidate); ok {

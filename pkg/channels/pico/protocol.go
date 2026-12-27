@@ -22,8 +22,11 @@ const (
 	// TypeTurnState reports whether a turn is running for the session. It is sent
 	// on connect and on every change.
 	TypeTurnState = "turn.state"
-	TypeError     = "error"
-	TypePong      = "pong"
+	// TypeFilesChanged has the changes of an answer in memory, agent files and skills. It is
+	// sent when the answer ends, and when a change is undone.
+	TypeFilesChanged = "files.changed"
+	TypeError        = "error"
+	TypePong         = "pong"
 
 	PayloadKeyContent     = "content"
 	PayloadKeyThought     = "thought"

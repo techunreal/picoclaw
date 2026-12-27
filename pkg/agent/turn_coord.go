@@ -47,6 +47,7 @@ func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipel
 
 	al.registerActiveTurn(ts)
 	defer al.clearActiveTurn(ts)
+	defer al.endFileChanges(ts)
 	defer ts.endResultDelivery()
 	// Checked after registering: either this sees that the agent was deleted, or
 	// ForgetAgent sees the turn.

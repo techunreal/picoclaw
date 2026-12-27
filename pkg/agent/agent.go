@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/agent/interfaces"
+	"github.com/sipeed/picoclaw/pkg/agentfiles"
 	"github.com/sipeed/picoclaw/pkg/audio/asr"
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/commands"
@@ -76,6 +77,7 @@ type AgentLoop struct {
 	subagentRuns   *subagentMonitor
 	usage          *usageStore
 	permissions    *permissions
+	fileChanges    *agentfiles.Tracker
 
 	turnSeq atomic.Uint64
 

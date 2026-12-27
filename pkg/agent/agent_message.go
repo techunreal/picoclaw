@@ -128,6 +128,7 @@ func (al *AgentLoop) ChatIsOpen(channel, chatID string) bool {
 // ReleaseIncognitoSession drops the messages of a finished incognito run. The session
 // stays marked, so nothing that ends later can reach the disk.
 func (al *AgentLoop) ReleaseIncognitoSession(sessionKey string) {
+	al.fileChanges.ForgetIncognito(sessionKey)
 	registry := al.GetRegistry()
 	for _, id := range registry.ListAgentIDs() {
 		if agent, ok := registry.GetAgent(id); ok && isIncognitoSession(agent.Sessions, sessionKey) {

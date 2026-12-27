@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sipeed/picoclaw/pkg/agentfiles"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/memory"
@@ -32,6 +33,7 @@ func (h *Handler) registerSessionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/sessions/{id}", h.handleUpdateSession)
 	mux.HandleFunc("DELETE /api/sessions/{id}", h.handleDeleteSession)
 	mux.HandleFunc("POST /api/incognito/{id}/close", h.handleCloseIncognito)
+	mux.HandleFunc("POST /api/sessions/{id}/changes/{change}/undo", h.handleUndoChange)
 }
 
 // sessionFile mirrors the on-disk session JSON structure from pkg/session.
@@ -69,6 +71,8 @@ type sessionChatMessage struct {
 	Attachments []sessionChatAttachment `json:"attachments,omitempty"`
 	ToolCalls   []utils.VisibleToolCall `json:"tool_calls,omitempty"`
 	Stopped     bool                    `json:"stopped,omitempty"`
+	// FileChanges are what the answer to this message changed.
+	FileChanges []agentfiles.View `json:"file_changes,omitempty"`
 }
 
 type sessionChatAttachment struct {
@@ -1116,6 +1120,9 @@ func (h *Handler) handleGetSession(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	messages := detailSessionMessages(sess.Messages, toolFeedbackMaxArgsLength)
+	if key != "" {
+		addFileChanges(messages, agentfiles.ChangesPath(dir, sanitizeSessionKey(key)))
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{

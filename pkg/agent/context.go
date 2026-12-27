@@ -1127,6 +1127,17 @@ func (cb *ContextBuilder) BuildMessagesFromPrompt(req PromptBuildRequest) []prov
 		stringParts = append(stringParts, dynamicCtx)
 		contentBlocks = append(contentBlocks, promptContentBlock(runtimePart, nil))
 
+		if len(req.UndoneFiles) > 0 {
+			// It is only here, so it is neither in the chat nor in the history or a search.
+			undonePart := runtimePart
+			undonePart.ID = "context.undone_files"
+			undonePart.Title = "undone changes"
+			undonePart.Content = fmt.Sprintf("The user undid your change in this chat of: %s. It is not saved, "+
+				"whatever was said before. Do not repeat it unless the user asks.", strings.Join(req.UndoneFiles, ", "))
+			stringParts = append(stringParts, undonePart.Content)
+			contentBlocks = append(contentBlocks, promptContentBlock(undonePart, nil))
+		}
+
 		if req.Summary != "" {
 			summaryPart := PromptPart{
 				ID:     "context.summary",

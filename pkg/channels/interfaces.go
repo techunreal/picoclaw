@@ -3,6 +3,7 @@ package channels
 import (
 	"context"
 
+	"github.com/sipeed/picoclaw/pkg/agentfiles"
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/commands"
 )
@@ -18,6 +19,12 @@ type TypingCapable interface {
 // new one, and have to put it back when that failed.
 type RewindCapable interface {
 	RejectRewind(chatID, requestID, message string)
+}
+
+// FileChangesCapable — channels whose clients show what an answer changed in memory, agent
+// files and skills, and let the user undo it.
+type FileChangesCapable interface {
+	FileChangesUpdated(chatID string, update agentfiles.Update)
 }
 
 // OpenChatCapable — channels that know whether a chat is open at this moment.
