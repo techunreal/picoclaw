@@ -303,13 +303,17 @@ func getEvent(logger zerolog.Logger, level LogLevel) *zerolog.Event {
 }
 
 func logMessage(level LogLevel, component string, message string, fields map[string]any) {
-	if level < currentLevel {
+	// Both change when the settings are loaded again, while other goroutines write.
+	mu.RLock()
+	target, minimum := logger, currentLevel
+	mu.RUnlock()
+	if level < minimum {
 		return
 	}
 
 	skip, pkg := getCallerSkip()
 
-	event := getEvent(logger, level)
+	event := getEvent(target, level)
 
 	if component == "" {
 		component = pkg
