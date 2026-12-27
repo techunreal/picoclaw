@@ -32,14 +32,16 @@ func stepsCommand(dir string) string {
 		`ping -n 60 127.0.0.1; [IO.File]::WriteAllText('` + filepath.Join(dir, "late.txt") + `','x')`
 }
 
-func waitForFile(t *testing.T, path string) {
+// waitForFile returns the content. A file that was just written or moved can still be locked.
+func waitForFile(t *testing.T, path string) string {
 	t.Helper()
 	for deadline := time.Now().Add(60 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		if _, err := os.Stat(path); err == nil {
-			return
+		if data, err := os.ReadFile(path); err == nil && len(data) > 0 {
+			return string(data)
 		}
 	}
 	t.Errorf("%s was not written", filepath.Base(path))
+	return ""
 }
 
 // commandProcess is a process that the test may end. The handle keeps its ID from being
@@ -315,12 +317,7 @@ func TestExec_KillEndsOrphans(t *testing.T) {
 				`-ArgumentList '/c','start /b ping -n 60 127.0.0.1'; $c.WaitForExit(); `+
 				`[IO.File]::WriteAllText('`+marker+`.tmp', $c.Id); Move-Item '`+marker+`.tmp' '`+marker+`'; `+
 				`ping -n 60 127.0.0.1`)
-			waitForFile(t, marker)
-			data, err := os.ReadFile(marker)
-			if err != nil {
-				t.Fatal(err)
-			}
-			parent, err := strconv.Atoi(strings.TrimSpace(string(data)))
+			parent, err := strconv.Atoi(waitForFile(t, marker))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -411,11 +408,9 @@ func TestExec_StopAfterTheShellEnded(t *testing.T) {
 			program := make(chan *commandProcess, 1)
 			go func() {
 				defer close(program)
-				waitForFile(t, filepath.Join(dir, "pids.txt"))
-				data, _ := os.ReadFile(filepath.Join(dir, "pids.txt"))
-				ids := strings.Fields(string(data))
+				ids := strings.Fields(waitForFile(t, filepath.Join(dir, "pids.txt")))
 				if len(ids) != 2 {
-					t.Errorf("process IDs = %q", data)
+					t.Errorf("process IDs = %q", ids)
 					cancel()
 					return
 				}
@@ -470,11 +465,9 @@ func TestExec_StopDoesNotWaitForOutput(t *testing.T) {
 			var pipe windows.Handle
 			go func() {
 				defer cancel()
-				waitForFile(t, output)
-				data, _ := os.ReadFile(output)
-				ids := strings.Fields(string(data))
+				ids := strings.Fields(waitForFile(t, output))
 				if len(ids) != 2 {
-					t.Errorf("process ID and handle = %q", data)
+					t.Errorf("process ID and handle = %q", ids)
 					return
 				}
 				pid, _ := strconv.Atoi(ids[0])
