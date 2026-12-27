@@ -16,9 +16,11 @@ export const isQuestionOf = (question: PermissionQuestion, chatId: string) =>
 export const holdsUpChat = (question: PermissionQuestion, chatId: string) =>
   isQuestionOf(question, chatId) && !question.background
 
-/** The chat of the Web UI that a question belongs to. */
+/** The chat that a question belongs to, if any page of the Web UI can open it. */
 export const webChatOf = (question: PermissionQuestion) =>
-  question.channel === "pico" && question.chat_id.startsWith("pico:")
+  question.channel === "pico" &&
+  question.chat_id.startsWith("pico:") &&
+  !question.incognito
     ? question.chat_id.slice("pico:".length)
     : null
 

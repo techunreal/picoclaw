@@ -176,6 +176,7 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 				return nil
 			}
 
+			al.markIncognito(&msg)
 			// Resolve the session key for this message
 			sessionKey, agentID, ok := al.resolveSteeringTarget(msg)
 			if !ok {
@@ -591,8 +592,19 @@ func (al *AgentLoop) runAgentLoop(
 		return "", err
 	}
 
-	// Record last channel for heartbeat notifications (skip internal channels and cli)
-	if opts.Dispatch.Channel() != "" &&
+	// A turn for messages that were queued comes without the mark, and its sub-agents know
+	// only what the inbound context says.
+	incognito := isIncognitoSession(agent.Sessions, opts.Dispatch.SessionKey)
+	if inbound := opts.Dispatch.InboundContext; inbound != nil {
+		if incognito && !isIncognitoMessage(inbound.Raw) {
+			inbound.Raw = withIncognito(inbound.Raw)
+		}
+		incognito = isIncognitoMessage(inbound.Raw)
+	}
+
+	// Record last channel for heartbeat notifications (skip internal channels and cli).
+	// The address is saved, so an incognito chat is left out.
+	if !incognito && opts.Dispatch.Channel() != "" &&
 		opts.Dispatch.ChatID() != "" &&
 		!constants.IsInternalChannel(opts.Dispatch.Channel()) {
 		channelKey := fmt.Sprintf("%s:%s", opts.Dispatch.Channel(), opts.Dispatch.ChatID())

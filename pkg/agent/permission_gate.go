@@ -185,6 +185,7 @@ func (al *AgentLoop) questionFor(ts *turnState, a action, needed func() bool) pe
 		Kind: a.kind, Action: a.name, Fields: a.fields, Reason: "outside",
 		AgentID: ts.agent.ID, AgentName: ts.agent.Name,
 		Channel: root.channel, ChatID: root.chatID, SubAgent: ts != root,
+		Incognito:  root.isIncognito(),
 		Decisions:  []permission.Decision{permission.AllowOnce},
 		SessionKey: root.sessionKey, Background: !ts.holdsUpChat(), Needed: needed,
 	}

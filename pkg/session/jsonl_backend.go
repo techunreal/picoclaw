@@ -239,7 +239,7 @@ func (b *JSONLBackend) SetSessionMemoryEnabled(sessionKey string, enabled *bool)
 		return nil
 	}
 	sessionKey = b.resolveSessionKey(sessionKey)
-	if b.ephemeralSetMemoryEnabled(sessionKey, enabled) || b.isForgotten(sessionKey) {
+	if b.ephemeralSetMemoryEnabled(sessionKey) || b.isForgotten(sessionKey) {
 		return nil
 	}
 	return store.SetSessionMemoryEnabled(context.Background(), sessionKey, enabled)

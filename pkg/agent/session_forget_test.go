@@ -77,7 +77,11 @@ type forgetTest struct {
 
 func newForgetTest(t *testing.T) *forgetTest {
 	t.Helper()
-	home := t.TempDir()
+	return newForgetTestIn(t, t.TempDir())
+}
+
+func newForgetTestIn(t *testing.T, home string) *forgetTest {
+	t.Helper()
 	cfg := &config.Config{Session: config.SessionConfig{Dimensions: []string{"chat"}}, Agents: config.AgentsConfig{
 		Defaults: config.AgentDefaults{
 			Workspace: filepath.Join(home, "workspace"), ModelName: "test-model", MaxTokens: 4096,

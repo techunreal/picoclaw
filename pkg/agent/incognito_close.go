@@ -2,8 +2,11 @@ package agent
 
 import (
 	"context"
+	"maps"
 	"sync"
 
+	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/constants"
 	"github.com/sipeed/picoclaw/pkg/tools"
 )
 
@@ -46,6 +49,32 @@ func (c *incognitoChat) add(sessionKey string) bool {
 func (al *AgentLoop) incognitoChat(channel, chatID string) *incognitoChat {
 	chat, _ := al.incognitoChats.LoadOrStore(channel+" "+chatID, &incognitoChat{})
 	return chat.(*incognitoChat)
+}
+
+// markIncognito marks a message to an incognito chat that came without the mark, from a
+// page that takes it for an ordinary chat. Everything that the message starts then knows
+// it as well.
+func (al *AgentLoop) markIncognito(msg *bus.InboundMessage) {
+	if msg.Channel != "pico" || isIncognitoMessage(msg.Context.Raw) {
+		return
+	}
+	known := constants.IsIncognitoID(msg.ChatID)
+	if chat, ok := al.incognitoChats.Load(msg.Channel + " " + msg.ChatID); ok {
+		known = known || len(chat.(*incognitoChat).sessionKeys()) > 0
+	}
+	if known {
+		msg.Context.Raw = withIncognito(msg.Context.Raw)
+	}
+}
+
+// withIncognito returns a copy with the mark.
+func withIncognito(raw map[string]string) map[string]string {
+	marked := maps.Clone(raw)
+	if marked == nil {
+		marked = make(map[string]string, 1)
+	}
+	marked["incognito"] = "true"
+	return marked
 }
 
 // CloseIncognitoChat ends an incognito chat that the user leaves: its turns and sub-agents

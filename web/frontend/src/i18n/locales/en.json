@@ -2063,6 +2063,7 @@
     "agent": "Agent: {{agent}}",
     "sub_agent": "Sub-agent: {{agent}}",
     "other_chat": "From another chat",
+    "incognito_chat": "From an incognito chat",
     "open_chat": "Open the chat",
     "position": "{{position}} of {{count}}",
     "field": {

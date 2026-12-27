@@ -44,6 +44,8 @@ test("a question belongs to its chat", () => {
   assert.ok(!holdsUpChat(question("1", { background: true }), "a"))
   assert.equal(webChatOf(question("1")), "a")
   assert.equal(webChatOf(question("1", { channel: "telegram" })), null)
+  // Only the page that opened an incognito chat shows it.
+  assert.equal(webChatOf(question("1", { incognito: true })), null)
 })
 
 test("other kinds are offered without the kind of the question", () => {

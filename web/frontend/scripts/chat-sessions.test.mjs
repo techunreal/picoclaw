@@ -78,6 +78,39 @@ test("leaving an idle incognito chat closes it without a question", async () => 
   assert.equal(state().incognitoLeave, undefined)
 })
 
+test("an incognito chat is one by its ID and is never stored", async () => {
+  const key = "picoclaw:last-session-id"
+  const { id, socket } = await openIncognito()
+  assert.match(id, /^incognito-[0-9a-f-]{36}$/)
+  const params = new URL(socket.url).searchParams
+  assert.equal(params.get("incognito"), "1")
+  assert.equal(params.get("memory"), "off")
+  assert.equal(localStorage.getItem(key), null)
+
+  // The gateway restarts: the same chat goes on, still incognito.
+  socket.drop()
+  await controller.connectChat()
+  const again = socketOf(id)
+  assert.notEqual(again, socket)
+  assert.equal(new URL(again.url).searchParams.get("incognito"), "1")
+  again.open(false)
+  assert.ok(controller.sendChatMessage({ content: "more" }))
+  again.turnState(true)
+  again.receive("message.create", { message_id: "s2", content: "done" })
+  again.turnState(false)
+  assert.equal(localStorage.getItem(key), null)
+
+  // Another page cannot open it.
+  api = () => ({ closed: true })
+  await controller.newChatSession("main")
+  const here = state().activeSessionId
+  const count = sockets.length
+  assert.equal(await controller.switchChatSession(id), false)
+  assert.equal(state().activeSessionId, here)
+  assert.equal(sockets.length, count)
+  assert.equal(localStorage.getItem(key), here)
+})
+
 test("an unused incognito chat needs no request", async () => {
   await controller.newIncognitoChatSession()
   const socket = sockets.at(-1)

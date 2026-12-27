@@ -41,7 +41,9 @@ type Question struct {
 	Channel   string  `json:"channel"`
 	ChatID    string  `json:"chat_id"`
 	SubAgent  bool    `json:"sub_agent,omitempty"`
-	CreatedAt int64   `json:"created_at"`
+	// Incognito chats exist only on the page that opened them. No other page can open one.
+	Incognito bool  `json:"incognito,omitempty"`
+	CreatedAt int64 `json:"created_at"`
 	// Decisions that this question offers.
 	Decisions []Decision `json:"decisions"`
 

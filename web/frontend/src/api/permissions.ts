@@ -25,6 +25,8 @@ export interface PermissionQuestion {
   channel: string
   chat_id: string
   sub_agent?: boolean
+  /** The chat exists only on the page that opened it. */
+  incognito?: boolean
   /** Asked by a task in the background, which does not hold up the chat. */
   background?: boolean
   created_at: number

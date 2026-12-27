@@ -22,6 +22,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/constants"
 	"github.com/sipeed/picoclaw/pkg/identity"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/utils"
@@ -1122,8 +1123,8 @@ func (c *PicoChannel) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	switch strings.ToLower(strings.TrimSpace(r.URL.Query().Get("incognito"))) {
 	case "1", "on", "true", "yes":
 		pc.incognito = true
-		// Incognito sessions never use memory, regardless of the global switch.
-		pc.memoryEnabled = "false"
+	default:
+		pc.incognito = constants.IsIncognitoID(sessionID)
 	}
 	pc.agentID = strings.TrimSpace(r.URL.Query().Get("agent"))
 
@@ -1342,8 +1343,10 @@ func (c *PicoChannel) handleMessageSend(pc *picoConn, msg PicoMessage) {
 	if pc.memoryEnabled != "" {
 		metadata["memory_enabled"] = pc.memoryEnabled
 	}
-	if pc.incognito {
+	if pc.incognito || constants.IsIncognitoID(sessionID) {
 		metadata["incognito"] = "true"
+		// Incognito chats never use memory, regardless of the global switch.
+		metadata["memory_enabled"] = "false"
 	}
 	if regenerate {
 		metadata["regenerate"] = "true"

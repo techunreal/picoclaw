@@ -169,15 +169,11 @@ func (b *JSONLBackend) ephemeralMemoryEnabled(sessionKey string) (bool, bool, bo
 	return *state.memoryEnabled, true, true
 }
 
-func (b *JSONLBackend) ephemeralSetMemoryEnabled(sessionKey string, enabled *bool) bool {
+func (b *JSONLBackend) ephemeralSetMemoryEnabled(sessionKey string) bool {
 	b.ephemeralMu.Lock()
 	defer b.ephemeralMu.Unlock()
-	state, ok := b.ephemeralStateLocked(sessionKey)
-	if !ok {
-		return false
-	}
-	state.memoryEnabled = enabled
-	return true
+	_, ok := b.ephemeralStateLocked(sessionKey)
+	return ok // the memory of an incognito session stays off
 }
 
 func (b *JSONLBackend) ephemeralOutsideContent(sessionKey string) (seen *bool, ok bool) {

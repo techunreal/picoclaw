@@ -38,6 +38,18 @@ type incognitoCronTest struct {
 	tool    *tools.CronTool
 	channel *openChatChannel
 	results chan error
+	chat    string // the incognito chat
+}
+
+// withEachIncognitoID runs a test in chats with the ID of a new and of an old page.
+func withEachIncognitoID(t *testing.T, test func(t *testing.T, c *incognitoCronTest)) {
+	for _, chat := range []string{newGhost, oldGhost} {
+		t.Run(chat, func(t *testing.T) {
+			c := newIncognitoCronTest(t)
+			c.chat = chat
+			test(t, c)
+		})
+	}
 }
 
 func newIncognitoCronTest(t *testing.T) *incognitoCronTest {
@@ -67,7 +79,7 @@ func newIncognitoCronTest(t *testing.T) *incognitoCronTest {
 		t.Fatal(err)
 	}
 	t.Cleanup(logger.DisableFileLogging)
-	return &incognitoCronTest{f, service, tool, channel, results}
+	return &incognitoCronTest{f, service, tool, channel, results, oldGhost}
 }
 
 // schedule lets the model of a chat call the cron tool.
@@ -76,7 +88,7 @@ func (c *incognitoCronTest) schedule(t *testing.T, incognito bool, args map[stri
 	var raw map[string]string
 	chat := "normal"
 	if incognito {
-		chat = "ghost"
+		chat = c.chat
 		raw = map[string]string{"incognito": "true"}
 	}
 	c.provider.mu.Lock()
@@ -142,97 +154,102 @@ func remind(kind string) map[string]any {
 const inTaskFile = "workspace/cron/jobs.json: " + secretQuestion
 
 func TestReminderOfAnIncognitoChatStaysOffTheDisk(t *testing.T) {
-	c := newIncognitoCronTest(t)
-	answer := c.schedule(t, true, remind("every_seconds"))
-	if !strings.Contains(answer, "saved in the task file") {
-		t.Errorf("the model is not told that the text is saved: %q", answer)
-	}
-	job := c.onlyJob(t)
-	if !job.Payload.Incognito || job.Name != cron.IncognitoJobName {
-		t.Errorf("job = %+v", job)
-	}
-	c.expectOnDisk(t, "after adding", inTaskFile)
-	c.runJob(t, nil)
-	c.expectOnDisk(t, "after a run", inTaskFile)
-	if seen := c.lastRequest(); !strings.Contains(seen, secretQuestion) {
-		t.Errorf("the task did not run:\n%s", seen)
-	}
-	if !c.service.RemoveJob(job.ID) {
-		t.Fatal("not removed")
-	}
-	c.expectOnDisk(t, "after removing")
+	withEachIncognitoID(t, func(t *testing.T, c *incognitoCronTest) {
+		answer := c.schedule(t, true, remind("every_seconds"))
+		if !strings.Contains(answer, "saved in the task file") {
+			t.Errorf("the model is not told that the text is saved: %q", answer)
+		}
+		job := c.onlyJob(t)
+		if !job.Payload.Incognito || job.Name != cron.IncognitoJobName {
+			t.Errorf("job = %+v", job)
+		}
+		c.expectOnDisk(t, "after adding", inTaskFile)
+		c.runJob(t, nil)
+		c.expectOnDisk(t, "after a run", inTaskFile)
+		if seen := c.lastRequest(); !strings.Contains(seen, secretQuestion) {
+			t.Errorf("the task did not run:\n%s", seen)
+		}
+		if !c.service.RemoveJob(job.ID) {
+			t.Fatal("not removed")
+		}
+		c.expectOnDisk(t, "after removing")
+	})
 }
 
 func TestOneTimeReminderOfAnIncognitoChatLeavesNothing(t *testing.T) {
-	c := newIncognitoCronTest(t)
-	c.schedule(t, true, remind("at_seconds"))
-	c.runJob(t, nil)
-	if jobs := c.service.ListJobs(true); len(jobs) != 0 {
-		t.Errorf("jobs = %+v, want none", jobs)
-	}
-	c.expectOnDisk(t, "after the run")
+	withEachIncognitoID(t, func(t *testing.T, c *incognitoCronTest) {
+		c.schedule(t, true, remind("at_seconds"))
+		c.runJob(t, nil)
+		if jobs := c.service.ListJobs(true); len(jobs) != 0 {
+			t.Errorf("jobs = %+v, want none", jobs)
+		}
+		c.expectOnDisk(t, "after the run")
+	})
 }
 
 func TestReminderOfAClosedIncognitoChatIsDropped(t *testing.T) {
-	c := newIncognitoCronTest(t)
-	c.schedule(t, true, remind("at_seconds"))
-	c.channel.open.Store(false)
-	before := c.provider.requestCount()
-	c.runJob(t, cron.ErrChatClosed)
-	if c.provider.requestCount() != before {
-		t.Error("the model was called although nobody can read the answer")
-	}
-	job := c.onlyJob(t)
-	if job.State.LastStatus != cron.StatusChatClosed || job.Enabled || job.Payload.Message != "" || job.Name != cron.IncognitoJobName {
-		t.Errorf("job = %+v, want an empty one with its status", job)
-	}
-	c.expectOnDisk(t, "after the run")
-	if err := c.service.RunNow(job.ID); err == nil {
-		t.Error("a reminder without text can run")
-	}
-	if c.service.EnableJob(job.ID, true) != nil {
-		t.Error("a reminder without text can be enabled")
-	}
-	if !c.service.RemoveJob(job.ID) {
-		t.Error("the user cannot remove it")
-	}
+	withEachIncognitoID(t, func(t *testing.T, c *incognitoCronTest) {
+		c.schedule(t, true, remind("at_seconds"))
+		c.channel.open.Store(false)
+		before := c.provider.requestCount()
+		c.runJob(t, cron.ErrChatClosed)
+		if c.provider.requestCount() != before {
+			t.Error("the model was called although nobody can read the answer")
+		}
+		job := c.onlyJob(t)
+		if job.State.LastStatus != cron.StatusChatClosed || job.Enabled || job.Payload.Message != "" || job.Name != cron.IncognitoJobName {
+			t.Errorf("job = %+v, want an empty one with its status", job)
+		}
+		c.expectOnDisk(t, "after the run")
+		if err := c.service.RunNow(job.ID); err == nil {
+			t.Error("a reminder without text can run")
+		}
+		if c.service.EnableJob(job.ID, true) != nil {
+			t.Error("a reminder without text can be enabled")
+		}
+		if !c.service.RemoveJob(job.ID) {
+			t.Error("the user cannot remove it")
+		}
+	})
 }
 
 func TestRecurringReminderSurvivesAClosedChat(t *testing.T) {
-	c := newIncognitoCronTest(t)
-	c.schedule(t, true, remind("every_seconds"))
-	c.channel.open.Store(false)
-	c.runJob(t, cron.ErrChatClosed)
-	job := c.onlyJob(t)
-	if job.State.LastStatus != cron.StatusChatClosed || !job.Enabled || job.Payload.Message == "" {
-		t.Errorf("job = %+v, want it to go on", job)
-	}
-	c.channel.open.Store(true)
-	c.runJob(t, nil)
-	if status := c.onlyJob(t).State.LastStatus; status != "ok" {
-		t.Errorf("status = %q", status)
-	}
-	c.expectOnDisk(t, "at the end", inTaskFile)
+	withEachIncognitoID(t, func(t *testing.T, c *incognitoCronTest) {
+		c.schedule(t, true, remind("every_seconds"))
+		c.channel.open.Store(false)
+		c.runJob(t, cron.ErrChatClosed)
+		job := c.onlyJob(t)
+		if job.State.LastStatus != cron.StatusChatClosed || !job.Enabled || job.Payload.Message == "" {
+			t.Errorf("job = %+v, want it to go on", job)
+		}
+		c.channel.open.Store(true)
+		c.runJob(t, nil)
+		if status := c.onlyJob(t).State.LastStatus; status != "ok" {
+			t.Errorf("status = %q", status)
+		}
+		c.expectOnDisk(t, "at the end", inTaskFile)
+	})
 }
 
 func TestReminderChatThatClosesDuringTheRun(t *testing.T) {
-	c := newIncognitoCronTest(t)
-	args := remind("every_seconds")
-	args["message"] = "slow " + secretQuestion
-	c.schedule(t, true, args)
-	if err := c.service.RunNow(c.onlyJob(t).ID); err != nil {
-		t.Fatal(err)
-	}
-	<-c.provider.started
-	c.channel.open.Store(false)
-	close(c.provider.release)
-	if got := <-c.results; got != cron.ErrChatClosed {
-		t.Errorf("result = %v", got)
-	}
-	waitUntil(t, "the service did not save the state", func() bool {
-		return c.onlyJob(t).State.LastStatus == cron.StatusChatClosed
+	withEachIncognitoID(t, func(t *testing.T, c *incognitoCronTest) {
+		args := remind("every_seconds")
+		args["message"] = "slow " + secretQuestion
+		c.schedule(t, true, args)
+		if err := c.service.RunNow(c.onlyJob(t).ID); err != nil {
+			t.Fatal(err)
+		}
+		<-c.provider.started
+		c.channel.open.Store(false)
+		close(c.provider.release)
+		if got := <-c.results; got != cron.ErrChatClosed {
+			t.Errorf("result = %v", got)
+		}
+		waitUntil(t, "the service did not save the state", func() bool {
+			return c.onlyJob(t).State.LastStatus == cron.StatusChatClosed
+		})
+		c.expectOnDisk(t, "after the run", inTaskFile)
 	})
-	c.expectOnDisk(t, "after the run", inTaskFile)
 }
 
 func TestNormalChatDoesNotReadAnIncognitoReminder(t *testing.T) {

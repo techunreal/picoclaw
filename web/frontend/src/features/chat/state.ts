@@ -1,24 +1,25 @@
 const LAST_SESSION_STORAGE_KEY = "picoclaw:last-session-id"
 const UNIX_MS_THRESHOLD = 1e12
 
-// Incognito sessions live in memory only: their IDs are never written to
-// localStorage and disappear when the page is reloaded.
-const incognitoSessionIds = new Set<string>()
+// The gateway knows this prefix as well (IncognitoIDPrefix), so no page and no restart can
+// turn an incognito chat into an ordinary one.
+const INCOGNITO_ID_PREFIX = "incognito-"
 
-export function markIncognitoSession(sessionId: string) {
-  if (sessionId) {
-    incognitoSessionIds.add(sessionId)
-  }
-}
-
+/**
+ * Incognito chats live in memory only: their IDs are never written to localStorage, and
+ * the chat is gone when the page is loaded again.
+ */
 export function isIncognitoSession(sessionId: string): boolean {
-  return incognitoSessionIds.has(sessionId)
+  return sessionId.startsWith(INCOGNITO_ID_PREFIX)
 }
+
+export const generateIncognitoSessionId = () =>
+  INCOGNITO_ID_PREFIX + generateSessionId()
 
 function readStorageValue() {
-  return (
+  const id =
     globalThis.localStorage?.getItem(LAST_SESSION_STORAGE_KEY)?.trim() || ""
-  )
+  return isIncognitoSession(id) ? "" : id
 }
 
 export function readStoredSessionId(): string {
@@ -26,7 +27,7 @@ export function readStoredSessionId(): string {
 }
 
 export function writeStoredSessionId(sessionId: string) {
-  if (sessionId) {
+  if (sessionId && !isIncognitoSession(sessionId)) {
     globalThis.localStorage?.setItem(LAST_SESSION_STORAGE_KEY, sessionId)
     return
   }

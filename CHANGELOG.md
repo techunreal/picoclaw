@@ -8,6 +8,17 @@ with the first batch that was built locally before tagging.
 
 ## [0.1.73.1] - 2026-12-27
 
+### Fixed
+- **An incognito chat cannot be opened as an ordinary chat any more.** "Open the chat" in a question
+  did that on another page or after a reload: the chat could then use the memory, its ID was stored
+  in the browser, and it was not closed when the user left it. The question now says "From an
+  incognito chat" and can still be answered on every device.
+- A message to an incognito chat always counts as incognito, also without the mark of the page and
+  after a restart of the gateway. So do its sub-agents and scheduled tasks, also when the message was
+  written during an answer. The memory of such a chat cannot be switched on, and a chat that was
+  closed is not started again.
+- The heartbeat no longer takes an incognito chat for the last chat, whose address is saved.
+
 ### Security
 - **Reading no longer reaches another computer without a question.** On Windows, opening a path such
   as `\\server\share` signs in to that computer: it gets the user's name and a proof of the password

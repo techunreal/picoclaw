@@ -236,7 +236,12 @@ function Question({
                   agent,
                 },
               ),
-              !isHere && t("permissions.other_chat"),
+              !isHere &&
+                t(
+                  question.incognito
+                    ? "permissions.incognito_chat"
+                    : "permissions.other_chat",
+                ),
               count > 1 && t("permissions.position", { position, count }),
             ]
               .filter(Boolean)

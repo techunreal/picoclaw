@@ -18,6 +18,13 @@ var _ channels.TurnStateCapable = (*PicoChannel)(nil)
 
 func startTurnStateChannel(t *testing.T) (*bus.MessageBus, *PicoChannel, func() *websocket.Conn) {
 	t.Helper()
+	msgBus, ch, dialWith := startChannel(t)
+	return msgBus, ch, func() *websocket.Conn { return dialWith("session_id=s1") }
+}
+
+// startChannel returns a function that connects with the given query.
+func startChannel(t *testing.T) (*bus.MessageBus, *PicoChannel, func(query string) *websocket.Conn) {
+	t.Helper()
 	msgBus := bus.NewMessageBus()
 	cfg := &config.PicoSettings{}
 	cfg.SetToken("test-token")
@@ -33,9 +40,9 @@ func startTurnStateChannel(t *testing.T) (*bus.MessageBus, *PicoChannel, func() 
 		_ = ch.Stop(context.Background())
 		server.Close()
 	})
-	dial := func() *websocket.Conn {
+	dial := func(query string) *websocket.Conn {
 		t.Helper()
-		url := "ws" + strings.TrimPrefix(server.URL, "http") + "/pico/ws?session_id=s1"
+		url := "ws" + strings.TrimPrefix(server.URL, "http") + "/pico/ws?" + query
 		conn, resp, err := websocket.DefaultDialer.Dial(url, map[string][]string{
 			"Authorization": {"Bearer test-token"},
 		})

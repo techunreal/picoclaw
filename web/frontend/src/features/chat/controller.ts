@@ -20,9 +20,9 @@ import {
   handlePicoMessage,
 } from "@/features/chat/protocol"
 import {
+  generateIncognitoSessionId,
   generateSessionId,
   isIncognitoSession,
-  markIncognitoSession,
   readStoredSessionId,
   writeStoredSessionId,
 } from "@/features/chat/state"
@@ -1045,7 +1045,10 @@ export function editLastUserMessage(
   }
 }
 
-/** The result is false when the user stayed in an incognito chat. */
+/**
+ * The result is false when the user stayed in an incognito chat, or when the chat is an
+ * incognito chat of another page, which cannot be opened here.
+ */
 export async function switchChatSession(
   sessionId: string,
   agentId?: string,
@@ -1057,6 +1060,7 @@ export async function switchChatSession(
     }
     return true
   }
+  if (isIncognitoSession(sessionId)) return false
   if (!(await leaveIncognitoChat())) return false
 
   captureActiveSnapshot()
@@ -1131,9 +1135,7 @@ export async function newIncognitoChatSession(agentId?: string) {
   if (agentId !== undefined) {
     chatAgentIdRef = agentId.trim()
   }
-  const sessionId = generateSessionId()
-  markIncognitoSession(sessionId)
-  setActiveSessionId(sessionId)
+  setActiveSessionId(generateIncognitoSessionId())
   updateChatStore({
     messages: [],
     ...NO_ACTIVE_TURN,
