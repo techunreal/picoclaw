@@ -12,7 +12,8 @@ import (
 // EditFileTool edits a file by replacing old_text with new_text.
 // The old_text must exist exactly in the file.
 type EditFileTool struct {
-	fs fileSystem
+	fs   fileSystem
+	keep ChangeKeeper
 }
 
 // NewEditFileTool creates a new EditFileTool with optional directory restriction.
@@ -69,7 +70,11 @@ func (t *EditFileTool) Execute(ctx context.Context, args map[string]any) *ToolRe
 		return ErrorResult("new_text is required")
 	}
 
-	beforeContent, afterContent, err := editFile(t.fs, path, oldText, newText)
+	var beforeContent, afterContent []byte
+	err := t.keep.run(ctx, t.Target(args), func() (err error) {
+		beforeContent, afterContent, err = editFile(t.fs, path, oldText, newText)
+		return err
+	})
 	if err != nil {
 		return ErrorResult(err.Error())
 	}
@@ -77,7 +82,8 @@ func (t *EditFileTool) Execute(ctx context.Context, args map[string]any) *ToolRe
 }
 
 type AppendFileTool struct {
-	fs fileSystem
+	fs   fileSystem
+	keep ChangeKeeper
 }
 
 func NewAppendFileTool(workspace string, restrict bool, allowPaths ...[]*regexp.Regexp) *AppendFileTool {
@@ -124,7 +130,8 @@ func (t *AppendFileTool) Execute(ctx context.Context, args map[string]any) *Tool
 		return ErrorResult("content is required")
 	}
 
-	if err := appendFile(t.fs, path, content); err != nil {
+	err := t.keep.run(ctx, t.Target(args), func() error { return appendFile(t.fs, path, content) })
+	if err != nil {
 		return ErrorResult(err.Error())
 	}
 	return SilentResult(fmt.Sprintf("Appended to %s", path))

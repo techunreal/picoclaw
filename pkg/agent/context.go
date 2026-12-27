@@ -263,7 +263,32 @@ func (cb *ContextBuilder) promptRegistryOrDefault() *PromptRegistry {
 	return cb.promptRegistry
 }
 
-func (cb *ContextBuilder) getIdentity(includeToolUseRule bool) string {
+// memoryUse says what a chat may do with the memory.
+type memoryUse int
+
+const (
+	memoryOn        memoryUse = iota
+	memoryOff                 // it is not in the prompt, and written only when the user asks for it
+	memoryForbidden           // incognito
+)
+
+func (cb *ContextBuilder) memoryRule(use memoryUse, workspacePath string) string {
+	switch use {
+	case memoryForbidden:
+		return "**Incognito chat** - This chat is private and nothing can be saved to memory or daily notes, " +
+			"of no agent. If the user asks you to remember something, say that an incognito chat cannot do that. " +
+			"Do not save it in another file instead."
+	case memoryOff:
+		return fmt.Sprintf("**Memory** - The memory is switched off for this chat. Change %s/memory/MEMORY.md "+
+			"or the daily notes only when the user explicitly asks for it.", workspacePath)
+	default:
+		return fmt.Sprintf(
+			"**Memory** - When interacting with me if something seems memorable, update %s/memory/MEMORY.md",
+			workspacePath)
+	}
+}
+
+func (cb *ContextBuilder) getIdentity(includeToolUseRule bool, memory memoryUse) string {
 	workspacePath, _ := filepath.Abs(filepath.Join(cb.workspace))
 	version := config.FormatVersion()
 	rules := []string{}
@@ -279,14 +304,13 @@ func (cb *ContextBuilder) getIdentity(includeToolUseRule bool) string {
 		accuracyRule,
 		"**Context summaries** - Conversation summaries provided as context are approximate references only. They may be incomplete or outdated. Always defer to explicit user instructions over summary content.",
 	)
-	if includeToolUseRule {
-		rules = append(
-			rules,
-			fmt.Sprintf(
-				"**Memory** - When interacting with me if something seems memorable, update %s/memory/MEMORY.md",
-				workspacePath,
-			),
-		)
+	if includeToolUseRule || memory == memoryForbidden {
+		rules = append(rules, cb.memoryRule(memory, workspacePath))
+	}
+	memoryLines := fmt.Sprintf(
+		"- Memory: %s/memory/MEMORY.md\n- Daily Notes: %s/memory/YYYYMM/YYYYMMDD.md\n", workspacePath, workspacePath)
+	if memory == memoryForbidden {
+		memoryLines = ""
 	}
 	sharedSkills := strings.TrimSpace(cb.sharedSkills)
 	if sharedSkills != "" {
@@ -319,9 +343,7 @@ func (cb *ContextBuilder) getIdentity(includeToolUseRule bool) string {
 
 ## Workspace
 Your workspace is at: %s
-- Memory: %s/memory/MEMORY.md
-- Daily Notes: %s/memory/YYYYMM/YYYYMMDD.md
-- Skills: %s/skills/{skill-name}/SKILL.md
+%s- Skills: %s/skills/{skill-name}/SKILL.md
 %s
 ## Important Rules
 
@@ -330,8 +352,7 @@ Your workspace is at: %s
 		version,
 		identityLine,
 		workspacePath,
-		workspacePath,
-		workspacePath,
+		memoryLines,
 		workspacePath,
 		sharedLine,
 		strings.Join(rules, "\n\n"),
@@ -372,8 +393,20 @@ type systemPromptBuildOptions struct {
 	IncludeSkillCatalog bool
 	IncludeToolUseRule  bool
 	SuppressMemory      bool
+	Incognito           bool
 	AllowedSkills       []string
 	AllowedTools        []string
+}
+
+func (opts systemPromptBuildOptions) memory() memoryUse {
+	switch {
+	case opts.Incognito:
+		return memoryForbidden
+	case opts.SuppressMemory || !MemoryEnabled():
+		return memoryOff
+	default:
+		return memoryOn
+	}
 }
 
 func (cb *ContextBuilder) buildSystemPromptParts(opts systemPromptBuildOptions) []PromptPart {
@@ -397,7 +430,7 @@ func (cb *ContextBuilder) buildSystemPromptParts(opts systemPromptBuildOptions) 
 		Slot:    PromptSlotIdentity,
 		Source:  PromptSource{ID: PromptSourceKernel, Name: "identity"},
 		Title:   "picoclaw identity",
-		Content: cb.getIdentity(opts.IncludeToolUseRule),
+		Content: cb.getIdentity(opts.IncludeToolUseRule, opts.memory()),
 		Stable:  true,
 		Cache:   PromptCacheEphemeral,
 	})
@@ -454,7 +487,7 @@ func (cb *ContextBuilder) buildSystemPromptParts(opts systemPromptBuildOptions) 
 	}
 
 	// Memory context (global master switch, default enabled)
-	if !opts.SuppressMemory && MemoryEnabled() && cb.memory != nil {
+	if opts.memory() == memoryOn && cb.memory != nil {
 		memoryContext := cb.memory.GetMemoryContext()
 		if memoryContext != "" {
 			add(PromptPart{
@@ -546,6 +579,7 @@ func (cb *ContextBuilder) buildSystemPromptForRequest(
 		!req.SuppressToolUseRule &&
 		len(req.AllowedSkills) == 0 &&
 		len(req.AllowedTools) == 0 &&
+		!req.Incognito &&
 		(req.MemoryEnabled == nil || *req.MemoryEnabled)
 	if useDefaultCache {
 		staticPrompt := cb.BuildSystemPromptWithCache()
@@ -564,6 +598,7 @@ func (cb *ContextBuilder) buildSystemPromptForRequest(
 		IncludeSkillCatalog: !req.SuppressSkillContext,
 		IncludeToolUseRule:  !req.SuppressToolUseRule,
 		SuppressMemory:      req.MemoryEnabled != nil && !*req.MemoryEnabled,
+		Incognito:           req.Incognito,
 		AllowedSkills:       req.AllowedSkills,
 		AllowedTools:        req.AllowedTools,
 	})

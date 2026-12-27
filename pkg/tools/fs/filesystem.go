@@ -817,6 +817,7 @@ func getInt64Arg(args map[string]any, key string, defaultVal int64) (int64, erro
 
 type WriteFileTool struct {
 	fs       fileSystem
+	keep     ChangeKeeper
 	altTools []string
 }
 
@@ -937,7 +938,8 @@ func (t *WriteFileTool) Execute(ctx context.Context, args map[string]any) *ToolR
 		}
 	}
 
-	if err := t.fs.WriteFile(path, []byte(content)); err != nil {
+	err := t.keep.run(ctx, t.Target(args), func() error { return t.fs.WriteFile(path, []byte(content)) })
+	if err != nil {
 		return ErrorResult(err.Error())
 	}
 

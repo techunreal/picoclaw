@@ -127,6 +127,8 @@ type PromptBuildRequest struct {
 	// MemoryEnabled is optional per-session override. nil follows the global
 	// memory master switch.
 	MemoryEnabled *bool
+	// Incognito chats neither read nor write the memory.
+	Incognito bool
 }
 
 type PromptContributor interface {

@@ -170,14 +170,17 @@ func NewAgentInstance(
 	}
 	// Every tool that saves a file the model chooses gets the guard.
 	writeGuard := newFileWriteGuard(cfg, workspace)
+	changeKeeper := newChangeKeeper(cfg, workspace)
 	if cfg.Tools.IsToolEnabled("edit_file") {
 		editTool := tools.NewEditFileTool(workspace, restrict, allowWritePaths)
 		editTool.SetWriteGuard(writeGuard)
+		editTool.SetChangeKeeper(changeKeeper)
 		toolsRegistry.Register(editTool)
 	}
 	if cfg.Tools.IsToolEnabled("append_file") {
 		appendTool := tools.NewAppendFileTool(workspace, restrict, allowWritePaths)
 		appendTool.SetWriteGuard(writeGuard)
+		appendTool.SetChangeKeeper(changeKeeper)
 		toolsRegistry.Register(appendTool)
 	}
 	// Build write_file's copy from the registered editors so it steers the agent
@@ -185,6 +188,7 @@ func NewAgentInstance(
 	if cfg.Tools.IsToolEnabled("write_file") {
 		writeTool := tools.NewWriteFileTool(workspace, restrict, allowWritePaths)
 		writeTool.SetWriteGuard(writeGuard)
+		writeTool.SetChangeKeeper(changeKeeper)
 		var altTools []string
 		if toolsRegistry.HasRegistered("append_file") {
 			altTools = append(altTools, "append_file")

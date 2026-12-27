@@ -27,14 +27,8 @@ import (
 // The settings of PicoClaw, the keys and the stored chats are closed too: they decide what
 // the agent is asked for.
 func newFileWriteGuard(cfg *config.Config, workspace string) tools.WriteGuard {
-	mainWorkspace := resolveAgentWorkspace(nil, &cfg.Agents.Defaults)
-	workspaces := []string{workspace, mainWorkspace}
-	for i := range cfg.Agents.List {
-		workspaces = append(workspaces, resolveAgentWorkspace(&cfg.Agents.List[i], &cfg.Agents.Defaults))
-	}
-	workspaces = uniquePaths(workspaces)
-
-	scheduledTasks := cron.StorePath(mainWorkspace)
+	workspaces := allWorkspaces(cfg, workspace)
+	scheduledTasks := cron.StorePath(resolveAgentWorkspace(nil, &cfg.Agents.Defaults))
 
 	return func(path string, data []byte) error {
 		if tools.IsSameFile(path, scheduledTasks) {
@@ -55,6 +49,15 @@ func newFileWriteGuard(cfg *config.Config, workspace string) tools.WriteGuard {
 		}
 		return nil
 	}
+}
+
+// allWorkspaces returns the given workspace, that of the main agent and those of all others.
+func allWorkspaces(cfg *config.Config, workspace string) []string {
+	workspaces := []string{workspace, resolveAgentWorkspace(nil, &cfg.Agents.Defaults)}
+	for i := range cfg.Agents.List {
+		workspaces = append(workspaces, resolveAgentWorkspace(&cfg.Agents.List[i], &cfg.Agents.Defaults))
+	}
+	return uniquePaths(workspaces)
 }
 
 // checkAgentFileChange compares the permissions of a new AGENT.md with the current

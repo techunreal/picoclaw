@@ -17,6 +17,7 @@ type (
 	LoadImageTool     = fstools.LoadImageTool
 	SendFileTool      = fstools.SendFileTool
 	WriteGuard        = fstools.WriteGuard
+	ChangeKeeper      = fstools.ChangeKeeper
 )
 
 const MaxReadFileSize = fstools.MaxReadFileSize

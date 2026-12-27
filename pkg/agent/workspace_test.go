@@ -75,7 +75,7 @@ func TestSharedSkillsAreVisibleAndWritable(t *testing.T) {
 	if summary := cb.buildSkillsSummary(nil); !strings.Contains(summary, "shared-skill") {
 		t.Fatalf("shared skill missing from summary: %q", summary)
 	}
-	if prompt := cb.getIdentity(false); !strings.Contains(prompt, sharedSkills) {
+	if prompt := cb.getIdentity(false, memoryOn); !strings.Contains(prompt, sharedSkills) {
 		t.Fatalf("prompt does not mention the shared skills directory: %q", prompt)
 	}
 

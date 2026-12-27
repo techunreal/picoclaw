@@ -71,9 +71,11 @@ func promptBuildRequestForTurn(
 	if ts.profile.Enabled && ts.profile.ToolsMode == config.TurnProfileModeCustom {
 		req.AllowedTools = append([]string(nil), ts.profile.AllowedTools...)
 	}
-	if ts.agent != nil {
-		applySessionMemoryPreference(&req, ts.agent.Sessions, ts.sessionKey)
+	// A sub-agent has a session of its own, which knows nothing of the choice in the chat.
+	if root := ts.root(); root.agent != nil {
+		applySessionMemoryPreference(&req, root.agent.Sessions, root.sessionKey)
 	}
+	req.Incognito = ts.isIncognito()
 	return req
 }
 
@@ -198,6 +200,7 @@ func promptBuildRequestForProcessOptions(
 			sessionKey = opts.SessionKey
 		}
 		applySessionMemoryPreference(&req, agent.Sessions, sessionKey)
+		req.Incognito = isIncognitoSession(agent.Sessions, sessionKey)
 	}
 	return req
 }
