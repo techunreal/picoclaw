@@ -135,11 +135,6 @@ func sanitizeIdentifierComponent(s string) string {
 	return result
 }
 
-// Name returns the tool name, prefixed with the server name.
-// The total length is capped at 64 characters (OpenAI-compatible API limit).
-// A short hash of the original (unsanitized) server and tool names is appended
-// whenever sanitization is lossy or the name is truncated, ensuring that two
-// names which differ only in disallowed characters remain distinct after sanitization.
 // ReadOnly reports whether the server says that the tool changes nothing.
 func (t *MCPTool) ReadOnly() bool {
 	return t.tool.Annotations != nil && t.tool.Annotations.ReadOnlyHint
@@ -148,6 +143,11 @@ func (t *MCPTool) ReadOnly() bool {
 // Origin returns the names of the server and of the tool on it.
 func (t *MCPTool) Origin() (server, tool string) { return t.serverName, t.tool.Name }
 
+// Name returns the tool name, prefixed with the server name.
+// The total length is capped at 64 characters (OpenAI-compatible API limit).
+// A short hash of the original (unsanitized) server and tool names is appended
+// whenever sanitization is lossy or the name is truncated, ensuring that two
+// names which differ only in disallowed characters remain distinct after sanitization.
 func (t *MCPTool) Name() string {
 	// Prefix with server name to avoid conflicts, and sanitize components
 	sanitizedServer := sanitizeIdentifierComponent(t.serverName)
