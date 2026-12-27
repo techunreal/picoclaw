@@ -88,6 +88,18 @@ func ToolIncognito(ctx context.Context) bool {
 	return v
 }
 
+// IncognitoLogText stands in the log for the text of an incognito chat.
+const IncognitoLogText = "[incognito]"
+
+// TextForLog returns text, or a placeholder when the call comes from an incognito chat.
+// Everything goes through it that the user, the model or a tool wrote.
+func TextForLog(ctx context.Context, text string) string {
+	if ToolIncognito(ctx) {
+		return IncognitoLogText
+	}
+	return text
+}
+
 // WithToolContext returns a child context carrying channel and chatID.
 func WithToolContext(ctx context.Context, channel, chatID string) context.Context {
 	ctx = context.WithValue(ctx, ctxKeyChannel, channel)

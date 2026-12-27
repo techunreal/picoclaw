@@ -11,6 +11,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/tools"
 )
 
 const (
@@ -146,7 +147,13 @@ func (l *runtimeEventLogger) handle(_ context.Context, evt runtimeevents.Event) 
 	}
 
 	fields := runtimeEventLogFields(evt)
-	if l.configSnapshot().IncludePayload && evt.Payload != nil {
+	if evt.Attrs[attrIncognito] == true {
+		for _, name := range []string{"error", "reason"} {
+			if _, ok := fields[name]; ok {
+				fields[name] = tools.IncognitoLogText
+			}
+		}
+	} else if l.configSnapshot().IncludePayload && evt.Payload != nil {
 		fields["payload"] = evt.Payload
 	}
 

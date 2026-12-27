@@ -237,7 +237,7 @@ toolLoop:
 				if toolReq != nil && toolReq.HookResult != nil {
 					hookResult := toolReq.HookResult
 
-					argKeys := strings.Join(utils.SortedArgKeys(toolArgs), ",")
+					argKeys := ts.textForLog(strings.Join(utils.SortedArgKeys(toolArgs), ","))
 					logger.InfoCF("agent", fmt.Sprintf("Tool call (hook respond): %s(keys=%s)", toolName, argKeys),
 						map[string]any{
 							"agent_id":  ts.agent.ID,
@@ -521,7 +521,7 @@ toolLoop:
 			continue
 		}
 
-		argKeys := strings.Join(utils.SortedArgKeys(toolArgs), ",")
+		argKeys := ts.textForLog(strings.Join(utils.SortedArgKeys(toolArgs), ","))
 		logger.InfoCF("agent", fmt.Sprintf("Tool call: %s(keys=%s)", toolName, argKeys),
 			map[string]any{
 				"agent_id":  ts.agent.ID,

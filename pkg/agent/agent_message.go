@@ -219,7 +219,7 @@ func (al *AgentLoop) processMessage(ctx context.Context, msg bus.InboundMessage)
 	// Add message preview to log (show full content for error messages)
 	var logContent string
 	if isIncognitoMessage(msg.Context.Raw) {
-		logContent = "[incognito]"
+		logContent = tools.IncognitoLogText
 	} else if strings.Contains(msg.Content, "Error:") || strings.Contains(msg.Content, "error") {
 		logContent = msg.Content // Full content for errors
 	} else {

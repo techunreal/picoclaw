@@ -1,13 +1,25 @@
 package pico
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/sipeed/picoclaw/pkg/logger"
 )
 
 // The ID says that a chat is incognito, also when the page or the message does not.
 func TestIncognitoIDMarksTheMessage(t *testing.T) {
 	msgBus, _, dial := startChannel(t)
+	logFile := filepath.Join(t.TempDir(), "gateway.log")
+	level := logger.GetLevel()
+	logger.SetLevel(logger.DEBUG)
+	if err := logger.EnableFileLogging(logFile); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { logger.DisableFileLogging(); logger.SetLevel(level) })
 	for _, test := range []struct {
 		query, session    string
 		incognito, memory string
@@ -21,7 +33,7 @@ func TestIncognitoIDMarksTheMessage(t *testing.T) {
 	} {
 		conn := dial(test.query)
 		if err := conn.WriteJSON(PicoMessage{
-			Type: TypeMessageSend, ID: "m", SessionID: test.session, Payload: map[string]any{"content": "hello"},
+			Type: TypeMessageSend, ID: "m", SessionID: test.session, Payload: map[string]any{"content": "TEXTOFTHECHAT"},
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -34,5 +46,12 @@ func TestIncognitoIDMarksTheMessage(t *testing.T) {
 			t.Fatal("no message")
 		}
 		conn.Close()
+		data, err := os.ReadFile(logFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if logged := strings.Contains(string(data), "TEXTOFTHECHAT"); logged && test.incognito != "" {
+			t.Errorf("%+v: the text is in the log", test)
+		}
 	}
 }

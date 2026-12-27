@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/logger"
-	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
 // ElevenLabsTranscriber uses the ElevenLabs Scribe API for speech-to-text.
@@ -137,9 +136,8 @@ func (t *ElevenLabsTranscriber) Transcribe(ctx context.Context, audioFilePath st
 	}
 
 	logger.InfoCF("voice", "ElevenLabs transcription completed successfully", map[string]any{
-		"text_length":           len(result.Text),
-		"language":              result.Language,
-		"transcription_preview": utils.Truncate(result.Text, 50),
+		"text_length": len(result.Text),
+		"language":    result.Language,
 	})
 
 	return &result, nil

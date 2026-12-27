@@ -17,6 +17,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/media"
 	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
+	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
 // MCPManager defines the interface for MCP manager operations
@@ -266,8 +267,10 @@ func (t *MCPTool) Execute(ctx context.Context, args map[string]any) *ToolResult 
 
 	result, err := t.manager.CallTool(ctx, t.serverName, t.tool.Name, args)
 	if err != nil {
-		t.publishRuntimeEvent(ctx, runtimeevents.KindMCPToolCallEnd, startedAt, true, err.Error())
-		return ErrorResult(fmt.Sprintf("MCP tool execution failed: %v", err)).WithError(err)
+		t.publishRuntimeEvent(ctx, runtimeevents.KindMCPToolCallEnd, startedAt, true, toolshared.TextForLog(ctx, err.Error()))
+		failed := ErrorResult(fmt.Sprintf("MCP tool execution failed: %v", err)).WithError(err)
+		failed.LogError = "the call to the MCP server failed: " + utils.ErrorForLog(err)
+		return failed
 	}
 
 	if result == nil {
@@ -279,9 +282,11 @@ func (t *MCPTool) Execute(ctx context.Context, args map[string]any) *ToolResult 
 	// Handle error result from server
 	if result.IsError {
 		errMsg := extractContentText(result.Content)
-		t.publishRuntimeEvent(ctx, runtimeevents.KindMCPToolCallEnd, startedAt, true, errMsg)
-		return ErrorResult(fmt.Sprintf("MCP tool returned error: %s", errMsg)).
+		t.publishRuntimeEvent(ctx, runtimeevents.KindMCPToolCallEnd, startedAt, true, toolshared.TextForLog(ctx, errMsg))
+		failed := ErrorResult(fmt.Sprintf("MCP tool returned error: %s", errMsg)).
 			WithError(fmt.Errorf("MCP tool error: %s", errMsg))
+		failed.LogError = "the MCP server returned an error"
+		return failed
 	}
 
 	t.publishRuntimeEvent(ctx, runtimeevents.KindMCPToolCallEnd, startedAt, false, "")

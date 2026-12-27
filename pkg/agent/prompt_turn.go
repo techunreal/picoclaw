@@ -7,6 +7,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 	"github.com/sipeed/picoclaw/pkg/session"
+	"github.com/sipeed/picoclaw/pkg/tools"
 )
 
 func applySessionMemoryPreference(
@@ -120,11 +121,14 @@ func (ts *turnState) isIncognito() bool {
 }
 
 // errorForLog hides the errors of incognito turns. A provider can repeat the request in them.
-func (ts *turnState) errorForLog(err error) string {
+func (ts *turnState) errorForLog(err error) string { return ts.textForLog(err.Error()) }
+
+// textForLog hides what the user, the model or a tool wrote in an incognito chat.
+func (ts *turnState) textForLog(text string) string {
 	if ts.isIncognito() {
-		return "[incognito]"
+		return tools.IncognitoLogText
 	}
-	return err.Error()
+	return text
 }
 
 func applyInboundIncognito(

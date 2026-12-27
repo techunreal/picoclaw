@@ -28,6 +28,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/routing"
 	"github.com/sipeed/picoclaw/pkg/session"
 	"github.com/sipeed/picoclaw/pkg/state"
+	"github.com/sipeed/picoclaw/pkg/tools"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
@@ -271,13 +272,17 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 
 				defer func() {
 					if r := recover(); r != nil {
-						logger.RecoverPanicNoExit(r)
+						problem := fmt.Sprint(r)
+						if isIncognitoMessage(m.Context.Raw) {
+							problem = tools.IncognitoLogText
+						}
+						logger.RecoverPanicNoExit(problem)
 						logger.ErrorCF("agent", "Worker goroutine panicked",
 							map[string]any{
 								"session_key": sessionKey,
 								"channel":     m.Channel,
 								"chat_id":     m.ChatID,
-								"panic":       fmt.Sprintf("%v", r),
+								"panic":       problem,
 							})
 					}
 				}()
@@ -695,7 +700,7 @@ func (al *AgentLoop) runAgentLoop(
 	if result.finalContent != "" {
 		responsePreview := utils.Truncate(result.finalContent, 120)
 		if ts.isIncognito() {
-			responsePreview = "[incognito]"
+			responsePreview = tools.IncognitoLogText
 		}
 		logger.InfoCF("agent", fmt.Sprintf("Response: %s", responsePreview),
 			map[string]any{

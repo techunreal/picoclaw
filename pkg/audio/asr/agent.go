@@ -206,7 +206,7 @@ func (a *Agent) processUtterance(ctx context.Context, acc *speechAccumulator) {
 		return
 	}
 
-	logger.InfoCF("voice-agent", "Transcription result", map[string]any{"text": res.Text, "duration": res.Duration})
+	logger.InfoCF("voice-agent", "Transcription result", map[string]any{"text_length": len(res.Text), "duration": res.Duration})
 
 	channelType := acc.channel
 	if channelType == "" {

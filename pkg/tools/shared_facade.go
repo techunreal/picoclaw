@@ -69,6 +69,10 @@ func ToolIncognito(ctx context.Context) bool {
 	return toolshared.ToolIncognito(ctx)
 }
 
+const IncognitoLogText = toolshared.IncognitoLogText
+
+func TextForLog(ctx context.Context, text string) string { return toolshared.TextForLog(ctx, text) }
+
 func ToolChannel(ctx context.Context) string {
 	return toolshared.ToolChannel(ctx)
 }

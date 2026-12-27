@@ -20,6 +20,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/media"
+	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
 const (
@@ -227,10 +228,8 @@ func (h *Handler) respondWithPDFText(w http.ResponseWriter, name string, data []
 		return
 	}
 	if err != nil {
-		logger.WarnCF("chat", "Failed to extract PDF text", map[string]any{
-			"filename": name,
-			"error":    err.Error(),
-		})
+		// The file can belong to an incognito chat, so nothing of it is logged.
+		logger.WarnCF("chat", "Failed to extract PDF text", map[string]any{"size": len(data)})
 		writeChatAttachmentError(w, http.StatusUnprocessableEntity, "pdf_unreadable",
 			"Could not read this PDF. It may be encrypted or damaged.")
 		return
@@ -279,10 +278,7 @@ func (h *Handler) respondWithTranscript(
 
 	result, err := transcriber.Transcribe(transcribeCtx, audioPath)
 	if err != nil {
-		logger.WarnCF("chat", "Audio transcription failed", map[string]any{
-			"filename": name,
-			"error":    err.Error(),
-		})
+		logger.WarnCF("chat", "Audio transcription failed", map[string]any{"error": utils.ErrorForLog(err)})
 		writeChatAttachmentError(w, http.StatusUnprocessableEntity, "transcription_failed",
 			"Could not transcribe this audio file.")
 		return

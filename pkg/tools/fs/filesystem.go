@@ -20,6 +20,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/fileutil"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	toolshared "github.com/sipeed/picoclaw/pkg/tools/shared"
 )
 
 const MaxReadFileSize = 64 * 1024 // 64KB limit to avoid context overflow
@@ -478,7 +479,7 @@ func (t *ReadFileTool) Execute(ctx context.Context, args map[string]any) *ToolRe
 
 	logger.DebugCF("tool", "ReadFileTool execution completed successfully",
 		map[string]any{
-			"path":       path,
+			"path":       toolshared.TextForLog(ctx, path),
 			"bytes_read": len(data),
 			"has_more":   hasMore,
 		})
@@ -649,7 +650,7 @@ func (t *ReadFileLinesTool) Execute(ctx context.Context, args map[string]any) *T
 
 	logger.DebugCF("tool", "ReadFileTool execution completed successfully",
 		map[string]any{
-			"path":              path,
+			"path":              toolshared.TextForLog(ctx, path),
 			"lines_read":        linesRead,
 			"file_bytes_read":   fileBytesRead,
 			"output_bytes_read": outputBytesRead,

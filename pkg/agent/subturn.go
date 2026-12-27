@@ -459,13 +459,14 @@ func spawnSubTurn(
 	// 7. Defer cleanup: deliver result (for async), emit End event, and recover from panics
 	defer func() {
 		if r := recover(); r != nil {
-			logger.RecoverPanicNoExit(r)
+			problem := parentTS.textForLog(fmt.Sprint(r))
+			logger.RecoverPanicNoExit(problem)
 			err = fmt.Errorf("subturn panicked: %v", r)
 			result = nil
 			logger.ErrorCF("subturn", "SubTurn panicked", map[string]any{
 				"child_id":  childID,
 				"parent_id": parentTS.turnID,
-				"panic":     r,
+				"panic":     problem,
 			})
 		}
 

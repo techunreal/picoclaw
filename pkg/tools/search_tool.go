@@ -70,15 +70,15 @@ func (t *RegexSearchTool) Execute(ctx context.Context, args map[string]any) *Too
 		return ErrorResult(fmt.Sprintf("Pattern too long: max %d characters allowed", MaxRegexPatternLength))
 	}
 
-	logger.DebugCF("discovery", "Regex search", map[string]any{"pattern": pattern})
+	logger.DebugCF("discovery", "Regex search", map[string]any{"pattern": TextForLog(ctx, pattern)})
 
 	res, err := t.registry.SearchRegex(pattern, t.maxSearchResults)
 	if err != nil {
-		logger.WarnCF("discovery", "Invalid regex pattern", map[string]any{"pattern": pattern, "error": err.Error()})
+		logger.WarnCF("discovery", "Invalid regex pattern", map[string]any{"pattern": TextForLog(ctx, pattern), "error": TextForLog(ctx, err.Error())})
 		return ErrorResult(fmt.Sprintf("Invalid regex pattern syntax: %v. Please fix your regex and try again.", err))
 	}
 
-	logger.InfoCF("discovery", "Regex search completed", map[string]any{"pattern": pattern, "results": len(res)})
+	logger.InfoCF("discovery", "Regex search completed", map[string]any{"pattern": TextForLog(ctx, pattern), "results": len(res)})
 	return formatDiscoveryResponse(t.registry, res, t.ttl)
 }
 
@@ -134,7 +134,7 @@ func (t *BM25SearchTool) Execute(ctx context.Context, args map[string]any) *Tool
 		return ErrorResult("Missing or invalid 'query' argument. Must be a non-empty string.")
 	}
 
-	logger.DebugCF("discovery", "BM25 search", map[string]any{"query": query})
+	logger.DebugCF("discovery", "BM25 search", map[string]any{"query": TextForLog(ctx, query)})
 
 	cached := t.getOrBuildEngine()
 	if cached == nil {
@@ -144,7 +144,7 @@ func (t *BM25SearchTool) Execute(ctx context.Context, args map[string]any) *Tool
 
 	ranked := cached.engine.Search(query, t.maxSearchResults)
 	if len(ranked) == 0 {
-		logger.DebugCF("discovery", "BM25 search: no matches", map[string]any{"query": query})
+		logger.DebugCF("discovery", "BM25 search: no matches", map[string]any{"query": TextForLog(ctx, query)})
 		return SilentResult("No tools found matching the query.")
 	}
 
@@ -156,7 +156,7 @@ func (t *BM25SearchTool) Execute(ctx context.Context, args map[string]any) *Tool
 		}
 	}
 
-	logger.InfoCF("discovery", "BM25 search completed", map[string]any{"query": query, "results": len(results)})
+	logger.InfoCF("discovery", "BM25 search completed", map[string]any{"query": TextForLog(ctx, query), "results": len(results)})
 	return formatDiscoveryResponse(t.registry, results, t.ttl)
 }
 

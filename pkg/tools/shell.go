@@ -354,7 +354,11 @@ func (t *ExecTool) CommandFolder(ctx context.Context, args map[string]any) (fold
 	}
 
 	if guardError := t.guardCommand(command, cwd); guardError != "" {
-		return "", ErrorResult(guardError)
+		refused := ErrorResult(guardError)
+		if rule := t.denyRule(command); rule != "" {
+			refused.LogError = guardError + ", rule: " + rule
+		}
+		return "", refused
 	}
 
 	// Re-resolve symlinks immediately before execution to shrink the TOCTOU window
@@ -504,15 +508,23 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string, env []strin
 		output += "\nSTDERR:\n" + redactCommand(stderr.String(), command)
 	}
 
+	reason := "" // for the log, which gets nothing of the output
 	if err != nil {
 		if errors.Is(cmdCtx.Err(), context.DeadlineExceeded) {
 			return t.timeoutResult(output, err)
+		}
+		reason = "command failed"
+		if cmdCtx.Err() != nil {
+			reason = "command stopped"
 		}
 
 		// Extract detailed exit information
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
 			exitCode := exitErr.ExitCode()
+			if cmdCtx.Err() == nil {
+				reason = fmt.Sprintf("command failed: exit code %d", exitCode)
+			}
 			output += fmt.Sprintf("\n\n[Command exited with code %d]", exitCode)
 
 			// Add signal information if killed by signal (Unix)
@@ -535,9 +547,10 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string, env []strin
 
 	if err != nil {
 		return &ToolResult{
-			ForLLM:  output,
-			ForUser: output,
-			IsError: true,
+			ForLLM:   output,
+			ForUser:  output,
+			IsError:  true,
+			LogError: reason,
 		}
 	}
 
@@ -554,10 +567,11 @@ func (t *ExecTool) timeoutResult(output string, err error) *ToolResult {
 		msg += "\n\nPartial output before timeout:\n" + output
 	}
 	return &ToolResult{
-		ForLLM:  msg,
-		ForUser: msg,
-		IsError: true,
-		Err:     fmt.Errorf("command timeout: %w", err),
+		ForLLM:   msg,
+		ForUser:  msg,
+		IsError:  true,
+		Err:      fmt.Errorf("command timeout: %w", err),
+		LogError: fmt.Sprintf("command timed out after %v", t.timeout),
 	}
 }
 
@@ -1231,6 +1245,17 @@ func (t *ExecTool) commandMatchesAllowPattern(lower string) bool {
 	return false
 }
 
+// denyRule returns the deny pattern that a command matches, or "".
+func (t *ExecTool) denyRule(command string) string {
+	lower := strings.ToLower(strings.TrimSpace(command))
+	for _, pattern := range t.denyPatterns {
+		if pattern.MatchString(lower) {
+			return pattern.String()
+		}
+	}
+	return ""
+}
+
 func (t *ExecTool) guardCommand(command, cwd string) string {
 	cmd := strings.TrimSpace(command)
 	lower := strings.ToLower(cmd)
@@ -1238,10 +1263,8 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 	// Deny patterns always apply, even when a command matches a custom allow rule.
 	// Custom allow rules can permit a command, but must not disable secret-safety
 	// deny rules such as jq env access checks (#3079).
-	for _, pattern := range t.denyPatterns {
-		if pattern.MatchString(lower) {
-			return "Command blocked by safety guard (dangerous pattern detected)"
-		}
+	if t.denyRule(command) != "" {
+		return "Command blocked by safety guard (dangerous pattern detected)"
 	}
 
 	if len(t.allowPatterns) > 0 {

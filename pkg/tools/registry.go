@@ -270,7 +270,7 @@ func (r *ToolRegistry) ExecuteWithContext(
 	logger.InfoCF("tool", "Tool execution started",
 		map[string]any{
 			"tool":      name,
-			"arg_keys":  utils.SortedArgKeys(args),
+			"arg_keys":  TextForLog(ctx, strings.Join(utils.SortedArgKeys(args), ",")),
 			"arg_count": len(args),
 		})
 
@@ -288,7 +288,7 @@ func (r *ToolRegistry) ExecuteWithContext(
 	// Validate arguments against the tool's declared schema.
 	if err := validateToolArgs(tool.Parameters(), args); err != nil {
 		logger.WarnCF("tool", "Tool argument validation failed",
-			map[string]any{"tool": name, "error": err.Error()})
+			map[string]any{"tool": name, "error": TextForLog(ctx, err.Error())})
 		return ErrorResult(fmt.Sprintf("invalid arguments for tool %q: %s", name, err)).
 			WithError(fmt.Errorf("argument validation failed: %w", err))
 	}
@@ -307,12 +307,12 @@ func (r *ToolRegistry) ExecuteWithContext(
 	func() {
 		defer func() {
 			if re := recover(); re != nil {
-				logger.RecoverPanicNoExit(re)
+				logger.RecoverPanicNoExit(TextForLog(ctx, fmt.Sprint(re)))
 				errMsg := fmt.Sprintf("Tool '%s' crashed with panic: %v", name, re)
 				logger.ErrorCF("tool", "Tool execution panic recovered",
 					map[string]any{
 						"tool":  name,
-						"panic": fmt.Sprintf("%v", re),
+						"panic": TextForLog(ctx, fmt.Sprint(re)),
 					})
 				result = &ToolResult{
 					ForLLM:  errMsg,
@@ -354,7 +354,7 @@ func (r *ToolRegistry) ExecuteWithContext(
 			map[string]any{
 				"tool":     name,
 				"duration": duration.Milliseconds(),
-				"error":    toolErrorForLog(result),
+				"error":    toolErrorForLog(ctx, result),
 			})
 	} else if result.Async {
 		logger.InfoCF("tool", "Tool started (async)",
@@ -576,11 +576,15 @@ func (r *ToolRegistry) GetAll() []Tool {
 // urlQueryPattern matches the part of a URL that can carry a search query.
 var urlQueryPattern = regexp.MustCompile(`(https?://[^\s"'<>?#]*)[?#][^\s"'<>]*`)
 
-// toolErrorForLog returns the failure text without URL queries. Tools whose
-// errors can contain more of the user's input provide LogError.
-func toolErrorForLog(result *ToolResult) string {
-	if result.LogError != "" {
-		return result.LogError
+// maxLoggedError is enough for a reason. The log does not need what a tool wrote besides.
+const maxLoggedError = 300
+
+// toolErrorForLog returns the failure text without URL queries, and nothing of it for an
+// incognito chat. Tools whose errors can contain more of the user's input provide LogError.
+func toolErrorForLog(ctx context.Context, result *ToolResult) string {
+	text := result.LogError
+	if text == "" {
+		text = utils.Truncate(urlQueryPattern.ReplaceAllString(result.ForLLM, "$1"), maxLoggedError)
 	}
-	return urlQueryPattern.ReplaceAllString(result.ForLLM, "$1")
+	return TextForLog(ctx, text)
 }

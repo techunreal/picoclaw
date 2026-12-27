@@ -684,7 +684,7 @@ func (al *AgentLoop) askSideQuestion(
 				Attempt:    1,
 				MaxRetries: 1,
 				Reason:     "vision_unsupported",
-				Error:      err.Error(),
+				Error:      sideQuestionErrorForLog(turnCtx, err),
 				Backoff:    0,
 			},
 		)

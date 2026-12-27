@@ -2659,7 +2659,7 @@ func (t *WebFetchTool) Execute(ctx context.Context, args map[string]any) *ToolRe
 	// operators explicitly allow-list for AI assistants.
 	if resp.StatusCode == http.StatusForbidden && resp.Header.Get("Cf-Mitigated") == "challenge" {
 		logger.DebugCF("tool", "Cloudflare challenge detected, retrying with honest User-Agent",
-			map[string]any{"host": hostname})
+			map[string]any{"host": toolshared.TextForLog(ctx, hostname)})
 		honestUA := fmt.Sprintf(userAgentHonest, config.Version)
 		resp2, body2, err2 := doFetch(honestUA)
 		if resp2 != nil && resp2.Body != nil {

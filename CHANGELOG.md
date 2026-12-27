@@ -18,6 +18,16 @@ with the first batch that was built locally before tagging.
   written during an answer. The memory of such a chat cannot be switched on, and a chat that was
   closed is not started again.
 - The heartbeat no longer takes an incognito chat for the last chat, whose address is saved.
+- **The log gets nothing of an incognito chat.** The output of a failed tool, wrong arguments and the
+  text of a crash were written with the usual log level; search texts, file names, the request to the
+  model and its thoughts with the levels "info" and "debug".
+
+### Changed
+- In ordinary chats the log says why a command failed, such as "exit code 3" or the rule that blocked
+  it, and no longer repeats its output. Errors of MCP servers are shortened in the same way. The chat
+  still shows everything.
+- The log no longer has the start of a transcribed voice message or the name of an attached file that
+  could not be read.
 
 ### Security
 - **Reading no longer reaches another computer without a question.** On Windows, opening a path such

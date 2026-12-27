@@ -1,6 +1,9 @@
 package agent
 
-import runtimeevents "github.com/sipeed/picoclaw/pkg/events"
+import (
+	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
+	"github.com/sipeed/picoclaw/pkg/tools"
+)
 
 func (al *AgentLoop) publishRuntimeEvent(evt runtimeevents.Event) {
 	if al == nil || al.runtimeEvents == nil {
@@ -81,8 +84,25 @@ func runtimeAttrsFromHookMeta(meta HookMeta) map[string]any {
 	if meta.Iteration != 0 {
 		attrs["iteration"] = meta.Iteration
 	}
+	if isIncognitoContext(meta.turnContext) {
+		attrs[attrIncognito] = true
+	}
 	if len(attrs) == 0 {
 		return nil
 	}
 	return attrs
+}
+
+// attrIncognito marks the events of an incognito chat. The log leaves out their content.
+const attrIncognito = "incognito"
+
+func isIncognitoContext(turnCtx *TurnContext) bool {
+	return turnCtx != nil && turnCtx.Inbound != nil && isIncognitoMessage(turnCtx.Inbound.Raw)
+}
+
+func sideQuestionErrorForLog(turnCtx *TurnContext, err error) string {
+	if isIncognitoContext(turnCtx) {
+		return tools.IncognitoLogText
+	}
+	return err.Error()
 }

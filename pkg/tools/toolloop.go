@@ -105,7 +105,7 @@ func RunToolLoop(
 			logger.ErrorCF("toolloop", "LLM call failed",
 				map[string]any{
 					"iteration": iteration,
-					"error":     err.Error(),
+					"error":     TextForLog(ctx, err.Error()),
 				})
 			return nil, fmt.Errorf("LLM call failed: %w", err)
 		}
@@ -146,7 +146,7 @@ func RunToolLoop(
 		for _, tc := range normalizedToolCalls {
 			argumentsJSON, err := json.Marshal(tc.Arguments)
 			if err != nil {
-				logger.Warnf("toolloop: failed to marshal tool call arguments for %s: %v", tc.Name, err)
+				logger.Warnf("toolloop: failed to marshal tool call arguments for %s: %v", tc.Name, TextForLog(ctx, err.Error()))
 				argumentsJSON = []byte("{}")
 			}
 			assistantMsg.ToolCalls = append(assistantMsg.ToolCalls, providers.ToolCall{
@@ -182,14 +182,14 @@ func RunToolLoop(
 						logger.ErrorCF("toolloop", "tool execution goroutine panic recovered",
 							map[string]any{
 								"tool":  tc.Name,
-								"panic": fmt.Sprintf("%v", r),
+								"panic": TextForLog(ctx, fmt.Sprint(r)),
 								"stack": string(debug.Stack()),
 							})
 						results[idx].result = ErrorResult(fmt.Sprintf("internal panic in tool %s", tc.Name))
 					}
 				}()
 
-				argKeys := strings.Join(utils.SortedArgKeys(tc.Arguments), ",")
+				argKeys := TextForLog(ctx, strings.Join(utils.SortedArgKeys(tc.Arguments), ","))
 				logger.InfoCF("toolloop", fmt.Sprintf("Tool call: %s(keys=%s)", tc.Name, argKeys),
 					map[string]any{
 						"tool":      tc.Name,

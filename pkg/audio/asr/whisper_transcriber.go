@@ -16,7 +16,6 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/providers"
-	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
 type WhisperTranscriber struct {
@@ -230,11 +229,10 @@ func (t *WhisperTranscriber) doRequest(
 	}
 
 	logger.InfoCF("voice", "Whisper transcription completed successfully", map[string]any{
-		"duration_seconds":      result.Duration,
-		"language":              result.Language,
-		"provider":              t.providerName,
-		"text_length":           len(result.Text),
-		"transcription_preview": utils.Truncate(result.Text, 50),
+		"duration_seconds": result.Duration,
+		"language":         result.Language,
+		"provider":         t.providerName,
+		"text_length":      len(result.Text),
 	})
 
 	return &result, nil

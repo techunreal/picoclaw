@@ -9,6 +9,7 @@ package agent
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"io"
 	"os"
 	"regexp"
@@ -115,8 +116,8 @@ func resolveMediaRefs(
 			info, err := os.Stat(localPath)
 			if err != nil {
 				logger.WarnCF("agent", "Failed to stat media file", map[string]any{
-					"path":  localPath,
-					"error": err.Error(),
+					"ref":   ref,
+					"error": fileErrorForLog(err),
 				})
 				continue
 			}
@@ -149,12 +150,21 @@ func resolveMediaRefs(
 	return result
 }
 
+// fileErrorForLog leaves out the path, whose name can come from an incognito chat.
+func fileErrorForLog(err error) string {
+	var pathErr *os.PathError
+	if errors.As(err, &pathErr) {
+		return pathErr.Op + ": " + pathErr.Err.Error()
+	}
+	return err.Error()
+}
+
 // encodeImageToDataURL base64-encodes an image file into a data URL.
 // Returns empty string if the file exceeds maxSize or encoding fails.
 func encodeImageToDataURL(localPath, mime string, info os.FileInfo, maxSize int) string {
 	if info.Size() > int64(maxSize) {
 		logger.WarnCF("agent", "Media file too large, skipping", map[string]any{
-			"path":     localPath,
+			"type":     mime,
 			"size":     info.Size(),
 			"max_size": maxSize,
 		})
@@ -164,8 +174,8 @@ func encodeImageToDataURL(localPath, mime string, info os.FileInfo, maxSize int)
 	f, err := os.Open(localPath)
 	if err != nil {
 		logger.WarnCF("agent", "Failed to open media file", map[string]any{
-			"path":  localPath,
-			"error": err.Error(),
+			"type":  mime,
+			"error": fileErrorForLog(err),
 		})
 		return ""
 	}
@@ -182,15 +192,15 @@ func encodeImageToDataURL(localPath, mime string, info os.FileInfo, maxSize int)
 	closeErr := encoder.Close()
 	if copyErr != nil {
 		logger.WarnCF("agent", "Failed to encode media file", map[string]any{
-			"path":  localPath,
-			"error": copyErr.Error(),
+			"type":  mime,
+			"error": fileErrorForLog(copyErr),
 		})
 		return ""
 	}
 	if closeErr != nil {
 		logger.WarnCF("agent", "Failed to close base64 encoder", map[string]any{
-			"path":  localPath,
-			"error": closeErr.Error(),
+			"type":  mime,
+			"error": fileErrorForLog(closeErr),
 		})
 		return ""
 	}

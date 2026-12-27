@@ -1358,9 +1358,13 @@ func (c *PicoChannel) handleMessageSend(pc *picoConn, msg PicoMessage) {
 		metadata["agent_id"] = pc.agentID
 	}
 
+	preview := truncate(content, 50)
+	if metadata["incognito"] != "" {
+		preview = "[incognito]"
+	}
 	logger.DebugCF("pico", "Received message", map[string]any{
 		"session_id": sessionID,
-		"preview":    truncate(content, 50),
+		"preview":    preview,
 		"media":      len(media),
 	})
 
