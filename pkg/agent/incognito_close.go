@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/constants"
 	"github.com/sipeed/picoclaw/pkg/tools"
 )
@@ -101,6 +102,7 @@ func (al *AgentLoop) CloseIncognitoChat(
 		return false, err
 	}
 	al.permissions.chats.ForgetChat(channel, chatID)
+	al.withFileChanges(channel, func(target channels.FileChangesCapable) { target.FileChangesForgotten(chatID) })
 	for _, key := range keys {
 		al.ReleaseIncognitoSession(key)
 		al.subagentRuns.hideRunsOf(key)

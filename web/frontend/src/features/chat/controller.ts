@@ -5,6 +5,10 @@ import { showAddressProblem } from "@/api/http"
 import { getChatRefusal } from "@/api/pico"
 import { closeIncognitoChat } from "@/api/sessions"
 import {
+  type FileChangesUpdate,
+  applyFileChanges,
+} from "@/features/chat/file-changes"
+import {
   loadSessionMessages,
   mergeHistoryMessages,
 } from "@/features/chat/history"
@@ -700,6 +704,16 @@ function lostMessages(
       .filter((id) => !seen?.has(id)),
   )
   return (message) => lost.has(message.id)
+}
+
+/** Shows an undone change without waiting for the gateway to tell all pages. */
+export function applyChangesToSession(
+  sessionId: string,
+  update: FileChangesUpdate,
+) {
+  applySessionPatch(sessionId)((prev) => ({
+    messages: applyFileChanges(prev.messages, update),
+  }))
 }
 
 let historyRequest = 0

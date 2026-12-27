@@ -1,3 +1,4 @@
+import type { FileChange } from "@/api/file-changes"
 import { launcherFetch } from "@/api/http"
 
 export interface SessionSummary {
@@ -21,6 +22,7 @@ export interface SessionDetail {
     kind?: "normal" | "thought" | "tool_calls"
     model_name?: string
     stopped?: boolean
+    file_changes?: FileChange[]
     media?: string[]
     attachments?: {
       type?: "image" | "audio" | "video" | "file"

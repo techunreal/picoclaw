@@ -10,7 +10,9 @@ import {
   type ChangeEvent,
   type ClipboardEvent,
   type DragEvent,
+  Fragment,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react"
@@ -29,6 +31,7 @@ import { ChatEmptyState } from "@/components/chat/chat-empty-state"
 import { ChatHistoryState } from "@/components/chat/chat-history-state"
 import { ChatMemoryToggle } from "@/components/chat/chat-memory-toggle"
 import { EditUserMessageDialog } from "@/components/chat/edit-user-message-dialog"
+import { FileChangeNotes } from "@/components/chat/file-change-notes"
 import { IncognitoLeaveDialog } from "@/components/chat/incognito-leave-dialog"
 import { ModelSelector } from "@/components/chat/model-selector"
 import { ScrollToEndButton } from "@/components/chat/scroll-to-end-button"
@@ -63,6 +66,7 @@ import {
   setChoosingFile,
   setDraftInput,
 } from "@/features/chat/draft"
+import { fileChangesByMessage } from "@/features/chat/file-changes"
 import { stripLeakedText } from "@/features/chat/leaked-text"
 import { isIncognitoSession } from "@/features/chat/state"
 import { holdsUpChat } from "@/features/permissions/questions"
@@ -211,6 +215,10 @@ export function ChatPage() {
     newChat,
     newIncognitoChat,
   } = usePicoChat(chatAgentId)
+  const changesByMessage = useMemo(
+    () => fileChangesByMessage(messages),
+    [messages],
+  )
   const {
     scrollRef,
     contentRef,
@@ -647,49 +655,60 @@ export function ChatPage() {
 
           {messages.map((msg) => {
             const mode = displayModeFor(chatDisplay, msg.kind)
+            const changes = changesByMessage.get(msg.id)
+            const notes = changes && (
+              <FileChangeNotes
+                key={`${msg.id}-changes`}
+                sessionId={activeSessionId}
+                changes={changes}
+              />
+            )
             if (mode === "hidden") {
-              return null
+              return notes ?? null
             }
             const blockKey = `${activeSessionId}:${blockKeys.get(msg.id)}`
             const expanded = toggledBlocks[blockKey] ?? mode === "expanded"
 
             return (
-              <div key={msg.id} className="flex w-full">
-                {msg.role === "assistant" ? (
-                  <AssistantMessage
-                    content={stripLeakedText(msg.content)}
-                    attachments={msg.attachments}
-                    kind={msg.kind}
-                    modelName={msg.modelName}
-                    toolCalls={msg.toolCalls}
-                    stopped={msg.stopped}
-                    expanded={expanded}
-                    onToggleExpanded={() =>
-                      setToggledBlocks((prev) => ({
-                        ...prev,
-                        [blockKey]: !expanded,
-                      }))
-                    }
-                    timestamp={msg.timestamp}
-                    canRegenerate={canRewind && msg.id === lastAssistantId}
-                    onRegenerate={() => void regenerateLast()}
-                  />
-                ) : (
-                  <UserMessage
-                    content={msg.content}
-                    attachments={msg.attachments}
-                    timestamp={msg.timestamp}
-                    canEdit={
-                      canRewind &&
-                      lastUserIndex >= 0 &&
-                      msg.id === messages[lastUserIndex]?.id
-                    }
-                    onEdit={() => setEditMessageId(msg.id)}
-                    unconfirmed={msg.unconfirmed}
-                    onSendAgain={() => void sendAgain(msg.id)}
-                  />
-                )}
-              </div>
+              <Fragment key={msg.id}>
+                <div className="flex w-full">
+                  {msg.role === "assistant" ? (
+                    <AssistantMessage
+                      content={stripLeakedText(msg.content)}
+                      attachments={msg.attachments}
+                      kind={msg.kind}
+                      modelName={msg.modelName}
+                      toolCalls={msg.toolCalls}
+                      stopped={msg.stopped}
+                      expanded={expanded}
+                      onToggleExpanded={() =>
+                        setToggledBlocks((prev) => ({
+                          ...prev,
+                          [blockKey]: !expanded,
+                        }))
+                      }
+                      timestamp={msg.timestamp}
+                      canRegenerate={canRewind && msg.id === lastAssistantId}
+                      onRegenerate={() => void regenerateLast()}
+                    />
+                  ) : (
+                    <UserMessage
+                      content={msg.content}
+                      attachments={msg.attachments}
+                      timestamp={msg.timestamp}
+                      canEdit={
+                        canRewind &&
+                        lastUserIndex >= 0 &&
+                        msg.id === messages[lastUserIndex]?.id
+                      }
+                      onEdit={() => setEditMessageId(msg.id)}
+                      unconfirmed={msg.unconfirmed}
+                      onSendAgain={() => void sendAgain(msg.id)}
+                    />
+                  )}
+                </div>
+                {notes}
+              </Fragment>
             )
           })}
 

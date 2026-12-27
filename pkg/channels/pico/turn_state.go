@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/agentfiles"
+	"github.com/sipeed/picoclaw/pkg/constants"
 )
 
 const turnInProgressMessage = "The current turn is still running. " +
@@ -18,6 +19,8 @@ type sessionTurn struct {
 	active int
 	// stream is the last answer of the running turn. Earlier ones are in the history.
 	stream *picoStreamer
+	// changes of an incognito chat. A page that lost its connection cannot load them.
+	changes []agentfiles.Update
 }
 
 func (c *PicoChannel) sessionTurn(sessionID string) *sessionTurn {
@@ -66,12 +69,31 @@ func (c *PicoChannel) RejectRewind(chatID, requestID, message string) {
 
 // FileChangesUpdated implements channels.FileChangesCapable.
 func (c *PicoChannel) FileChangesUpdated(chatID string, update agentfiles.Update) {
-	_ = c.broadcastToSession(chatID, newMessage(TypeFilesChanged, map[string]any{
+	sessionID := strings.TrimPrefix(chatID, "pico:")
+	turn := c.sessionTurn(sessionID)
+	turn.mu.Lock()
+	defer turn.mu.Unlock()
+	if constants.IsIncognitoID(sessionID) {
+		turn.changes = append(turn.changes, update)
+	}
+	_ = c.broadcastToSession(chatID, newFilesChanged(update))
+}
+
+// FileChangesForgotten implements channels.FileChangesCapable.
+func (c *PicoChannel) FileChangesForgotten(chatID string) {
+	turn := c.sessionTurn(strings.TrimPrefix(chatID, "pico:"))
+	turn.mu.Lock()
+	defer turn.mu.Unlock()
+	turn.changes = nil
+}
+
+func newFilesChanged(update agentfiles.Update) PicoMessage {
+	return newMessage(TypeFilesChanged, map[string]any{
 		"question_id": update.QuestionID,
 		"answered_at": update.AnsweredAt,
 		"changes":     update.Changes,
 		"gone":        update.Gone,
-	}))
+	})
 }
 
 func (c *PicoChannel) isTurnActive(sessionID string) bool {
@@ -101,6 +123,11 @@ func (c *PicoChannel) sendTurnState(pc *picoConn) {
 	_ = pc.writeJSON(msg)
 	if turn.stream != nil {
 		turn.stream.replayTo(pc)
+	}
+	for _, update := range turn.changes {
+		msg := newFilesChanged(update)
+		msg.SessionID = pc.sessionID
+		_ = pc.writeJSON(msg)
 	}
 }
 

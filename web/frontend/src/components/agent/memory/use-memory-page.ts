@@ -65,7 +65,7 @@ function toEditorState(detail: AgentFileDetail): MemoryEditorState {
   }
 }
 
-export function useMemoryPage(agentId?: string) {
+export function useMemoryPage(agentId?: string, historyOf?: string) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
 
@@ -78,12 +78,12 @@ export function useMemoryPage(agentId?: string) {
   const [restartWarningOpen, setRestartWarningOpen] = useState(false)
 
   useEffect(() => {
-    setSelectedId(null)
+    setSelectedId(historyOf ?? null)
     setEditor(null)
-    setHistoryOpen(false)
-    setHistoryTargetId(null)
+    setHistoryOpen(historyOf !== undefined)
+    setHistoryTargetId(historyOf ?? null)
     setConflictOpen(false)
-  }, [agentId])
+  }, [agentId, historyOf])
 
   const listQuery = useQuery({
     queryKey: [...listKey, agentId ?? ""],

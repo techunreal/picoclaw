@@ -79,6 +79,9 @@ func TestFilesThatAreGoneCanBeRestored(t *testing.T) {
 		if !listed {
 			t.Errorf("%s is not listed", id)
 		}
+		if rec := doAgentFileRequest(t, mux, http.MethodGet, "/api/agent/files/"+id, nil); rec.Code != http.StatusOK {
+			t.Errorf("%s: opening it = %d", id, rec.Code)
+		}
 		history := agentFileHistory(t, mux, id)
 		if len(history) != 1 {
 			t.Fatalf("%s: history = %+v", id, history)

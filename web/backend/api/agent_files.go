@@ -208,7 +208,8 @@ func (h *Handler) handleGetAgentFile(w http.ResponseWriter, r *http.Request) {
 
 	detail, err := readAgentFileDetail(target)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) && target.creatable {
+		history, _ := listAgentFileBackups(agentFileLayout(cfg), target)
+		if errors.Is(err, fs.ErrNotExist) && (target.creatable || len(history) > 0) {
 			writeAgentFileJSON(w, http.StatusOK, agentFileDetail{
 				agentFileItem: buildAgentFileItem(target, nil),
 			})

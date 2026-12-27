@@ -1,6 +1,7 @@
 import { atom, getDefaultStore } from "jotai"
 import { atomWithStorage } from "jotai/utils"
 
+import type { FileChange } from "@/api/file-changes"
 import {
   CHAT_DISPLAY_STORAGE_KEY,
   type ChatDisplaySettings,
@@ -54,6 +55,8 @@ export interface ChatMessage {
   stopped?: boolean
   /** The connection was lost before the gateway confirmed this message of the user. */
   unconfirmed?: boolean
+  /** At a question: what its answer changed in memory, agent files and skills. */
+  fileChanges?: FileChange[]
 }
 
 export interface ContextUsage {

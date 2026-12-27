@@ -25,6 +25,8 @@ type RewindCapable interface {
 // files and skills, and let the user undo it.
 type FileChangesCapable interface {
 	FileChangesUpdated(chatID string, update agentfiles.Update)
+	// FileChangesForgotten is called when an incognito chat was closed.
+	FileChangesForgotten(chatID string)
 }
 
 // OpenChatCapable — channels that know whether a chat is open at this moment.

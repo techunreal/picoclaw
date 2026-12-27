@@ -4,6 +4,10 @@ import {
   parseAssistantMessageCreateState,
   parseAssistantMessageUpdateState,
 } from "@/features/chat/assistant-message-state"
+import {
+  applyFileChanges,
+  parseFileChangesUpdate,
+} from "@/features/chat/file-changes"
 import { isStoredForm } from "@/features/chat/history"
 import { normalizeUnixTimestamp } from "@/features/chat/state"
 import type {
@@ -307,6 +311,12 @@ export function handlePicoMessage(
         isTyping: active,
         ...(active ? {} : { pendingRewind: undefined }),
       })
+      break
+    }
+
+    case "files.changed": {
+      const update = parseFileChangesUpdate(payload)
+      apply((prev) => ({ messages: applyFileChanges(prev.messages, update) }))
       break
     }
 

@@ -148,16 +148,18 @@ func (al *AgentLoop) publishFileChanges(root *turnState) {
 			update.Gone = append(update.Gone, id)
 		}
 	}
-	al.sendFileChanges(root.channel, root.chatID, update)
+	al.withFileChanges(root.channel, func(target channels.FileChangesCapable) {
+		target.FileChangesUpdated(root.chatID, update)
+	})
 }
 
-func (al *AgentLoop) sendFileChanges(channel, chatID string, update agentfiles.Update) {
+func (al *AgentLoop) withFileChanges(channel string, call func(target channels.FileChangesCapable)) {
 	if al.channelManager == nil {
 		return
 	}
 	if target, ok := al.channelManager.GetChannel(channel); ok {
 		if capable, ok := target.(channels.FileChangesCapable); ok {
-			capable.FileChangesUpdated(chatID, update)
+			call(capable)
 		}
 	}
 }
@@ -229,7 +231,9 @@ func (al *AgentLoop) UndoFileChange(
 			continue
 		}
 		if err == nil {
-			al.sendFileChanges("pico", chatID, agentfiles.Update{Changes: []agentfiles.View{change.View()}})
+			al.withFileChanges("pico", func(target channels.FileChangesCapable) {
+				target.FileChangesUpdated(chatID, agentfiles.Update{Changes: []agentfiles.View{change.View()}})
+			})
 		}
 		return change.View(), err
 	}

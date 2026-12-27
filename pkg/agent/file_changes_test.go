@@ -39,6 +39,12 @@ func (p *changesPage) FileChangesUpdated(chatID string, update agentfiles.Update
 	p.last[chatID] = update
 }
 
+func (p *changesPage) FileChangesForgotten(chatID string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.shown, chatID)
+}
+
 type changesManager struct {
 	recordingChannelManager
 	page *changesPage
@@ -360,6 +366,9 @@ func TestIncognitoChangesStayInMemory(t *testing.T) {
 	c.page.mu.Unlock()
 	if closed, err := c.al.CloseIncognitoChat(context.Background(), "pico", "pico:"+newGhost, true); !closed || err != nil {
 		t.Fatalf("closed = %v, %v", closed, err)
+	}
+	if len(c.page.shown["pico:"+newGhost]) != 0 {
+		t.Error("the channel still has the changes of the closed chat")
 	}
 	if err := c.undo(newGhost, last); !errors.Is(err, agentfiles.ErrNoChange) {
 		t.Errorf("error = %v", err)

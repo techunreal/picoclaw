@@ -93,6 +93,8 @@ export function HistorySheet({
                     </div>
                     <div className="text-muted-foreground font-mono text-[11px]">
                       {entry.revision.slice(0, 12)} · {formatBytes(entry.size)}
+                      {entry.by_agent &&
+                        ` · ${t("pages.agent.memory.history_by_agent")}`}
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">

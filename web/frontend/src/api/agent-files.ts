@@ -42,6 +42,8 @@ export interface AgentFileHistoryEntry {
   revision: string
   size: number
   created_at: number
+  /** An agent had written it. */
+  by_agent?: boolean
 }
 
 export interface AgentFileHistoryResponse {

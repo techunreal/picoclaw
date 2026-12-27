@@ -1,5 +1,6 @@
 import { getSessionHistory } from "@/api/sessions"
 import { parseAttachmentBlocks } from "@/features/chat/attachment-blocks"
+import { mergeFileChanges } from "@/features/chat/file-changes"
 import { normalizeUnixTimestamp } from "@/features/chat/state"
 import {
   parseToolCallsValue,
@@ -80,6 +81,7 @@ export async function loadSessionMessages(
         message.role === "assistant" ? (message.kind ?? "normal") : undefined,
       modelName: message.model_name,
       stopped: message.stopped,
+      ...(message.file_changes ? { fileChanges: message.file_changes } : {}),
       toolCalls:
         message.role === "assistant"
           ? parseToolCallsValue(message.tool_calls)
@@ -179,8 +181,10 @@ export function mergeHistoryMessages(
       continue
     }
     const stored = history[found]
+    const fileChanges = mergeFileChanges(stored.fileChanges, live.fileChanges)
     merged.push(...history.slice(next, found), ...unstored, {
       ...stored,
+      ...(fileChanges ? { fileChanges } : {}),
       // Later updates of the gateway name the live message.
       id: live.id,
       attachments: stored.attachments ?? live.attachments,

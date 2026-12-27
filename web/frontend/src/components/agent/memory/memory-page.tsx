@@ -24,7 +24,13 @@ import { MemoryAutoWriteSwitch } from "./memory-auto-write-switch"
 import { MemoryMasterSwitch } from "./memory-master-switch"
 import { useMemoryPage } from "./use-memory-page"
 
-export function MemoryPage({ agentId }: { agentId?: string }) {
+interface MemoryPageProps {
+  agentId?: string
+  /** The file whose history is open from the start. */
+  historyOf?: string
+}
+
+export function MemoryPage({ agentId, historyOf }: MemoryPageProps) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const agentsQuery = useQuery({ queryKey: ["agents"], queryFn: getAgents })
@@ -61,10 +67,12 @@ export function MemoryPage({ agentId }: { agentId?: string }) {
     handleOpenHistory,
     handleCreate,
     handleRestore,
-  } = useMemoryPage(agentId)
+  } = useMemoryPage(agentId, historyOf)
 
   const selectedId = editor?.id ?? selectedItem?.id ?? null
-  const selectedName = selectedItem ? agentFileLabel(selectedItem, t) : ""
+  const selectedName = selectedItem
+    ? agentFileLabel(selectedItem, t)
+    : (selectedId ?? "")
 
   return (
     <div className="flex h-full flex-col">
