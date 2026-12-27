@@ -57,6 +57,29 @@ terminal, and skips the step with `-m`.
 Scheduled tasks and the heartbeat never wait. A step without permission is skipped and shown under Scheduled Tasks. A command
 that was scheduled directly runs without a question.
 
+## Changes of memory, agent files and skills
+
+Nobody is asked before an agent changes its memory. The chat shows the change below the answer instead: "Memory changed",
+the added and removed lines, and **Undo**. This covers `write_file`, `edit_file` and `append_file` with `MEMORY.md`, daily
+notes, `AGENT.md`, `SOUL.md`, `USER.md`, `HEARTBEAT.md`, the older `AGENTS.md` and `IDENTITY.md`, and all text files of skills,
+also those of other agents and changes by sub-agents.
+
+- The earlier content is kept before the file is changed. When that is not possible, the file is not changed. Files over 2 MB
+  or without plain text are changed, but cannot be undone; the chat says so.
+- **Undo** never overwrites a later change. It is refused, with a link to the history on the Files page. Only lines that
+  PicoClaw itself added to the end of a daily note do not count. A file that the answer created is removed.
+- After undoing, the model gets one line about it with every message, until it changes the file again.
+- The history keeps 20 versions of the user and 20 of the agents for each file. An agent cannot change it with the file tools,
+  and cannot undo.
+- The list of changes is next to the chat, in a file that ends in `.changes`, and is deleted with it. A version before 0.1.74
+  does not know this file: when it deletes a chat, the list stays behind. It has the added and removed lines.
+- Changes of scheduled tasks, the heartbeat, `picoclaw agent` and other channels are kept in the history, but not shown yet.
+
+**Incognito chats** cannot write to the folder `memory` of any agent with the file tools. An allowed command still can. They may
+change other files, such as `SOUL.md`; the chat shows that, and remembers it only until it is closed. What such a chat wrote is
+not copied to the history by the chat itself, and undoing its changes also removes the copies that others made of its text. The
+lines that another chat added or removed after it are stored with that chat.
+
 ## What it does not cover
 
 - **`exec` runs with the rights of the user.** An allowed command can read the key of the gateway in `.picoclaw.pid`, answer
@@ -72,4 +95,5 @@ that was scheduled directly runs without a question.
 - An MCP server decides itself what it calls read-only.
 - Downloads are recognized by the text of the command: a script that downloads something is not.
 - Only Windows' and PowerShell's own places for automatic starts are protected, not `.bashrc` and the like.
-- Changes of memory and agent files are not shown in the chat.
+- Changes that `exec`, tools of an MCP server or the own tools of a CLI provider make to memory, agent files and skills are
+  neither shown in the chat nor kept for undoing. The same goes for `install_skill` and the skills that evolution writes.

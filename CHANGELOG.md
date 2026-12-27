@@ -6,6 +6,37 @@ All notable changes to this fork of PicoClaw. Versions use the
 Earlier versions up to `0.1.27` are recorded as git tags. This file starts
 with the first batch that was built locally before tagging.
 
+## [0.1.74] - 2026-12-28
+
+### Added
+- **The chat shows what an answer changed in memory, agent files and skills.** Below the answer it says
+  "Memory changed", with the added and removed lines and **Undo**. It stays after a reload, on other
+  devices and when the answer was stopped, and includes the changes of sub-agents.
+- **Undo puts the file back**, and removes a file that the answer created. When someone changed the file
+  since then, nothing is overwritten: the chat says so and links to the history on the Files page. On
+  every open page the note changes to "Undone".
+- After undoing, the agent knows that its change is not saved.
+- The Files page shows which versions an agent had written, and the history of daily notes, skills and
+  other files of skills that are gone. They can be restored.
+
+### Changed
+- **The Files page, the Skills page and the agents share one history.** Versions from the Skills page were
+  kept but shown nowhere. Each file keeps 20 versions of the user and 20 of the agents, so that agents do
+  not push out what the user saved.
+- When the earlier version of such a file cannot be kept, the agent cannot change the file.
+- With the memory switched off, an agent writes to it only when the user asks for it.
+- Deleting an agent for good also deletes the earlier versions of its files.
+
+### Fixed
+- **An incognito chat could write to the memory.** The agent was even told to save what seems memorable.
+  Now neither the chat nor its sub-agents and scheduled tasks can write to memory or daily notes with the
+  file tools.
+- Sub-agents read the memory and the daily notes although the memory was switched off, also in incognito
+  chats.
+- Two chats that wrote to the same daily note at the same time, or a chat and the automatic note, could
+  lose one of the changes. The Files page could overwrite what an agent was just saving.
+- A version that was saved again kept its old date and was the next to be deleted.
+
 ## [0.1.73.1] - 2026-12-27
 
 ### Fixed
