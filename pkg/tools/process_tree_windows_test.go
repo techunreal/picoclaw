@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -354,4 +355,153 @@ func TestExec_FinishedCommandLeavesProgramsOpen(t *testing.T) {
 	if event, _ := windows.WaitForSingleObject(program.handle, 1000); event == windows.WAIT_OBJECT_0 {
 		t.Error("the program ended with the command")
 	}
+}
+
+// Until Stop or the time limit, the output of a program that the command left in the
+// background belongs to the command, also when PowerShell itself has already ended.
+func TestExec_WaitsForOutputAfterTheShell(t *testing.T) {
+	tool, err := NewExecTool(t.TempDir(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := tool.Execute(context.Background(), map[string]any{
+		"action": "run", "command": `Start-Process powershell -NoNewWindow -ArgumentList ` +
+			`'-NoProfile','-Command','Start-Sleep 6; echo late'; 'ready'`,
+	})
+	if result.IsError || strings.Join(strings.Fields(result.ForLLM), " ") != "ready late" {
+		t.Errorf("error = %v, output = %q", result.IsError, result.ForLLM)
+	}
+}
+
+// Stop and the time limit also end a program that PowerShell left behind.
+func TestExec_StopAfterTheShellEnded(t *testing.T) {
+	for _, stop := range []string{"stopped by the user", "timeout"} {
+		t.Run(stop, func(t *testing.T) {
+			dir := t.TempDir()
+			tool, err := NewExecTool(dir, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The program outlives every time limit that is tried here.
+			command := `$p = Start-Process ping -NoNewWindow -PassThru -ArgumentList '-n','90','127.0.0.1'; ` +
+				`[IO.File]::WriteAllText('` + filepath.Join(dir, "tmp.txt") + `', ($PID, $p.Id -join ' ')); ` +
+				`Move-Item '` + filepath.Join(dir, "tmp.txt") + `' '` + filepath.Join(dir, "pids.txt") + `'; 'ready'`
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if stop == "timeout" {
+				tool.SetTimeout(15 * time.Second)
+			}
+			program := make(chan *commandProcess, 1)
+			go func() {
+				defer close(program)
+				waitForFile(t, filepath.Join(dir, "pids.txt"))
+				data, _ := os.ReadFile(filepath.Join(dir, "pids.txt"))
+				ids := strings.Fields(string(data))
+				if len(ids) != 2 {
+					t.Errorf("process IDs = %q", data)
+					cancel()
+					return
+				}
+				shell, _ := strconv.Atoi(ids[0])
+				left, _ := strconv.Atoi(ids[1])
+				process, _ := openProcess(t, uint32(left), "the program", 0)
+				program <- process
+				if process, _ := openProcess(t, uint32(shell), "PowerShell", 0); process != nil {
+					requireEnded(t, []commandProcess{*process})
+				}
+				if stop != "timeout" {
+					cancel()
+				}
+			}()
+			result := tool.Execute(ctx, map[string]any{"action": "run", "command": command})
+			if !result.IsError || !strings.Contains(result.ForLLM, "ready") ||
+				strings.Contains(result.ForLLM, "timed out") != (stop == "timeout") {
+				t.Errorf("error = %v, output = %q", result.IsError, result.ForLLM)
+			}
+			process := <-program
+			if process == nil {
+				t.Fatal("the program did not run")
+			}
+			requireEnded(t, []commandProcess{*process})
+		})
+	}
+}
+
+// Windows cannot remove every process that was ended, and such a process keeps the output
+// open. Here the test itself holds the output, from outside the job object. Stop must not
+// wait for it, and nothing may be left over once the output is closed.
+func TestExec_StopDoesNotWaitForOutput(t *testing.T) {
+	for _, shellEnds := range []bool{false, true} {
+		t.Run("the shell ended "+strconv.FormatBool(shellEnds), func(t *testing.T) {
+			dir := t.TempDir()
+			tool, err := NewExecTool(dir, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			output, held := filepath.Join(dir, "output.txt"), filepath.Join(dir, "held.txt")
+			command := `'before'; $o = [Console]::OpenStandardOutput(); ` +
+				`$h = $o.GetType().GetField('_handle', 'NonPublic,Instance').GetValue($o).DangerousGetHandle(); ` +
+				`[IO.File]::WriteAllText('` + output + `.tmp', ($PID, $h -join ' ')); ` +
+				`Move-Item '` + output + `.tmp' '` + output + `'; ` +
+				`while (!(Test-Path '` + held + `')) { Start-Sleep -Milliseconds 20 }`
+			if !shellEnds {
+				command += `; ping -n 90 127.0.0.1`
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			var stopped time.Time
+			var pipe windows.Handle
+			go func() {
+				defer cancel()
+				waitForFile(t, output)
+				data, _ := os.ReadFile(output)
+				ids := strings.Fields(string(data))
+				if len(ids) != 2 {
+					t.Errorf("process ID and handle = %q", data)
+					return
+				}
+				pid, _ := strconv.Atoi(ids[0])
+				handle, _ := strconv.Atoi(ids[1])
+				shell, err := windows.OpenProcess(windows.PROCESS_DUP_HANDLE|windows.SYNCHRONIZE, false, uint32(pid))
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				defer windows.CloseHandle(shell)
+				if err := windows.DuplicateHandle(shell, windows.Handle(handle), windows.CurrentProcess(), &pipe,
+					0, false, windows.DUPLICATE_SAME_ACCESS); err != nil {
+					t.Error(err)
+				}
+				if err := os.WriteFile(held, nil, 0o600); err != nil {
+					t.Error(err)
+				}
+				if shellEnds {
+					requireEnded(t, []commandProcess{{name: "PowerShell", handle: shell}})
+				}
+				stopped = time.Now()
+			}()
+			result := tool.Execute(ctx, map[string]any{"action": "run", "command": command})
+			took := time.Since(stopped)
+			if pipe == 0 {
+				t.Fatal("the output is not held")
+			}
+			if took < stopPatience/2 || took > 15*time.Second {
+				t.Errorf("the stop took %v", took.Round(time.Millisecond))
+			}
+			if !result.IsError || !strings.Contains(result.ForLLM, "before") {
+				t.Errorf("error = %v, output = %q", result.IsError, result.ForLLM)
+			}
+			_ = windows.CloseHandle(pipe)
+			for deadline := time.Now().Add(20 * time.Second); waitsForCommand(); time.Sleep(20 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("something still waits for the command")
+				}
+			}
+		})
+	}
+}
+
+func waitsForCommand() bool {
+	stacks := make([]byte, 1<<20)
+	return strings.Contains(string(stacks[:runtime.Stack(stacks, true)]), "exec.(*Cmd).Wait")
 }

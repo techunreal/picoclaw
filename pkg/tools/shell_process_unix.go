@@ -3,6 +3,7 @@
 package tools
 
 import (
+	"errors"
 	"os/exec"
 	"sync/atomic"
 	"syscall"
@@ -32,13 +33,14 @@ func (p *processTree) start(cmd *exec.Cmd) error {
 	return nil
 }
 
-// end ends all processes at once.
+// end ends all processes at once. The group outlives the shell. When it is gone, the ID of
+// the shell may already belong to another program.
 func (p *processTree) end() {
 	pid := int(p.pid.Load())
 	if pid <= 0 {
 		return
 	}
-	if err := syscall.Kill(-pid, syscall.SIGKILL); err != nil {
+	if err := syscall.Kill(-pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
 		_ = syscall.Kill(pid, syscall.SIGKILL)
 	}
 }

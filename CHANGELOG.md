@@ -39,6 +39,8 @@ with the first batch that was built locally before tagging.
   after Stop, after the time limit or when a background command was ended.
 - Stop and the time limit no longer wait for a program that cannot be ended and keeps the output
   of the command open.
+- Stop and the time limit also end a program that the command left in the background with its output
+  open. When the shell itself had already ended, that program went on, and Stop waited for it.
 - Stop also ends the sub-agent that an answer waits for. Until now it went on for up to five minutes.
 - A message that came at the very end of an answer could leave the chat counted as idle, so that two
   answers were written at the same time.

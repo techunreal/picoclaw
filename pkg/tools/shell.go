@@ -298,7 +298,7 @@ func (t *ExecTool) Execute(ctx context.Context, args map[string]any) *ToolResult
 }
 
 // stopPatience is how long a stopped command may take to end.
-const stopPatience = 2 * time.Second
+const stopPatience = 4 * time.Second
 
 type readOnlyCommandKey struct{}
 
@@ -445,9 +445,8 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string, env []strin
 		_ = cmd.Process.Kill() // when it is not in the tree yet
 		return nil
 	}
-
-	// A process that cannot be ended may keep the output open.
-	cmd.WaitDelay = stopPatience
+	// No cmd.WaitDelay: it also limits a command that nobody stopped. The output of a
+	// program that such a command left in the background would be cut off as an error.
 
 	stdout := newBoundedBuffer(maxForegroundOutputBytes)
 	stderr := newBoundedBuffer(maxForegroundOutputBytes)
@@ -484,13 +483,19 @@ func (t *ExecTool) runSync(ctx context.Context, command, cwd string, env []strin
 	select {
 	case err = <-done:
 	case <-cmdCtx.Done():
-		// cmd.Cancel ends the process tree. In rare cases Windows cannot remove an ended
-		// process, and nobody should wait for that.
+		// cmd.Cancel does the same, but it is not called when the shell has already ended
+		// and only a program that it left behind still runs.
+		tree.end()
+		// A program that left the process group, or that Windows cannot remove, may keep
+		// the output open. Nobody should wait for that. The goroutine above and the pipes
+		// stay until the program ends; they need neither the tree nor this result.
 		select {
 		case err = <-done:
-		case <-time.After(2 * stopPatience):
-			err = cmdCtx.Err()
+		case <-time.After(stopPatience):
 			logger.WarnCF("shell", "A stopped command did not disappear", map[string]any{"pid": cmd.Process.Pid})
+		}
+		if err == nil { // the shell itself may have ended well
+			err = cmdCtx.Err()
 		}
 	}
 
