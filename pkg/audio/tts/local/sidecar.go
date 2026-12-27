@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sipeed/picoclaw/pkg/filelock"
 	"github.com/sipeed/picoclaw/pkg/fileutil"
 	"github.com/sipeed/picoclaw/pkg/logger"
 )
@@ -55,34 +56,34 @@ func (m *Manager) Acquire(ctx context.Context, id string) (release func(), err e
 		return nil, fmt.Errorf("local TTS model %q is not installed", id)
 	}
 	m.markUsed(id)
-	if busy, err := tryLock(m.runPath(id, "busy"), true); err == nil {
+	if busy, err := filelock.Try(m.runPath(id, "busy"), true); err == nil {
 		// Read again: nobody restarts the voice from now on.
 		installed, _ := m.InstalledByID(id)
 		if m.keeps(installed) && m.healthy(installed) {
 			return m.releaseFunc(id, busy), nil
 		}
-		busy.unlock()
+		busy.Unlock()
 	}
 
-	starting, err := waitLock(ctx, m.runPath(id, "start"), false)
+	starting, err := filelock.Wait(ctx, m.runPath(id, "start"), false)
 	if err != nil {
 		return nil, err
 	}
-	defer starting.unlock()
+	defer starting.Unlock()
 	if err := m.ensureRunning(ctx, id); err != nil {
 		return nil, err
 	}
-	busy, err := waitLock(ctx, m.runPath(id, "busy"), true)
+	busy, err := filelock.Wait(ctx, m.runPath(id, "busy"), true)
 	if err != nil {
 		return nil, err
 	}
 	return m.releaseFunc(id, busy), nil
 }
 
-func (m *Manager) releaseFunc(id string, busy *fileLock) func() {
+func (m *Manager) releaseFunc(id string, busy *filelock.Lock) func() {
 	return sync.OnceFunc(func() {
 		m.markUsed(id)
-		busy.unlock()
+		busy.Unlock()
 	})
 }
 
@@ -244,13 +245,13 @@ func (m *Manager) waitForAnswer(ctx context.Context, installed Installed) (bool,
 			return true, nil
 		}
 		if time.Now().After(silentUntil) {
-			busy, err := tryLock(m.runPath(installed.RecipeID, "busy"), false)
+			busy, err := filelock.Try(m.runPath(installed.RecipeID, "busy"), false)
 			if err == nil {
 				// New requests also need the start lock now.
-				busy.unlock()
+				busy.Unlock()
 				return false, nil
 			}
-			if !errors.Is(err, errLocked) {
+			if !errors.Is(err, filelock.ErrLocked) {
 				return false, err
 			}
 		}
@@ -357,11 +358,11 @@ func (m *Manager) waitUntilReady(installed Installed, exited <-chan struct{}) er
 // registry once it works.
 func (m *Manager) startInstalled(ctx context.Context, installed *Installed) error {
 	id := installed.RecipeID
-	starting, err := waitLock(ctx, m.runPath(id, "start"), false)
+	starting, err := filelock.Wait(ctx, m.runPath(id, "start"), false)
 	if err != nil {
 		return err
 	}
-	defer starting.unlock()
+	defer starting.Unlock()
 	if previous, ok := m.InstalledByID(id); ok {
 		group, err := m.join(previous)
 		if err != nil {
@@ -369,10 +370,10 @@ func (m *Manager) startInstalled(ctx context.Context, installed *Installed) erro
 		}
 		// Let running requests finish, but do not wait forever for them.
 		waitCtx, cancel := context.WithTimeout(ctx, forceTimeout)
-		busy, err := waitLock(waitCtx, m.runPath(id, "busy"), false)
+		busy, err := filelock.Wait(waitCtx, m.runPath(id, "busy"), false)
 		cancel()
 		if err == nil {
-			busy.unlock()
+			busy.Unlock()
 		}
 		m.stopProcesses(previous, group)
 	}
@@ -409,11 +410,11 @@ func (m *Manager) Stop(id string) {
 
 // stopAnd ends the voice and runs then before anybody can start it again.
 func (m *Manager) stopAnd(ctx context.Context, id string, then func() error) error {
-	starting, err := waitLock(ctx, m.runPath(id, "start"), false)
+	starting, err := filelock.Wait(ctx, m.runPath(id, "start"), false)
 	if err != nil {
 		return err
 	}
-	defer starting.unlock()
+	defer starting.Unlock()
 	if installed, ok := m.InstalledByID(id); ok {
 		group, err := m.join(installed)
 		if err != nil {
@@ -464,16 +465,16 @@ func (m *Manager) leftByOldVersion(id string) bool {
 // stopUnused stops the voice if the condition is still true while nobody, also no
 // other process, starts or uses it.
 func (m *Manager) stopUnused(id string, condition func(string) bool) {
-	starting, err := tryLock(m.runPath(id, "start"), false)
+	starting, err := filelock.Try(m.runPath(id, "start"), false)
 	if err != nil {
 		return
 	}
-	defer starting.unlock()
-	busy, err := tryLock(m.runPath(id, "busy"), false)
+	defer starting.Unlock()
+	busy, err := filelock.Try(m.runPath(id, "busy"), false)
 	if err != nil {
 		return
 	}
-	defer busy.unlock()
+	defer busy.Unlock()
 	keep := m.uses(id)
 	if condition(id) {
 		installed, _ := m.InstalledByID(id)
@@ -573,10 +574,10 @@ func runInGroup(group *processGroup, cmd *exec.Cmd) ([]byte, error) {
 
 // The registry is read and written by several processes. A change takes only
 // milliseconds, but much longer on a busy computer.
-func (m *Manager) lockRegistry(shared bool) (*fileLock, error) {
+func (m *Manager) lockRegistry(shared bool) (*filelock.Lock, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	return waitLock(ctx, filepath.Join(m.root, "run", "registry.lock"), shared)
+	return filelock.Wait(ctx, filepath.Join(m.root, "run", "registry.lock"), shared)
 }
 
 func (m *Manager) loadRegistry() map[string]Installed {
@@ -584,7 +585,7 @@ func (m *Manager) loadRegistry() map[string]Installed {
 		return map[string]Installed{} // do not create folders just for looking
 	}
 	if lock, err := m.lockRegistry(true); err == nil {
-		defer lock.unlock()
+		defer lock.Unlock()
 	}
 	registry, err := m.readRegistry()
 	if err != nil {
@@ -619,7 +620,7 @@ func (m *Manager) updateRegistry(change func(map[string]Installed) error) error 
 	if err != nil {
 		return err
 	}
-	defer lock.unlock()
+	defer lock.Unlock()
 	registry, err := m.readRegistry()
 	if err != nil {
 		return err

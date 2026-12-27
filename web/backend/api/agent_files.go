@@ -2,8 +2,6 @@ package api
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,14 +12,14 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
-	"sort"
-	"strconv"
+	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
+	"github.com/sipeed/picoclaw/pkg/agentfiles"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/fileutil"
+	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/routing"
 )
 
@@ -32,8 +30,7 @@ import (
 // which removes the path traversal surface entirely.
 
 const (
-	maxAgentFileSize       = 2 << 20
-	agentFileBackupLimit   = 20
+	maxAgentFileSize       = agentfiles.MaxSize
 	agentFileDailyNoteDays = 90
 )
 
@@ -48,8 +45,8 @@ var (
 	errAgentFileInvalidID   = errors.New("invalid agent file id")
 	errAgentFileNotFound    = errors.New("agent file not found")
 	errAgentFileReadOnly    = errors.New("agent file is read-only")
-	errAgentFileTooLarge    = errors.New("agent file exceeds the size limit")
-	errAgentFileNotText     = errors.New("agent file is not valid UTF-8 text")
+	errAgentFileTooLarge    = agentfiles.ErrTooLarge
+	errAgentFileNotText     = agentfiles.ErrNotText
 	errAgentFileInvalidPath = errors.New("agent file path is not allowed")
 
 	agentFileSkillDirPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
@@ -142,6 +139,7 @@ type agentFileHistoryEntry struct {
 	Revision  string `json:"revision"`
 	Size      int64  `json:"size"`
 	CreatedAt int64  `json:"created_at"`
+	ByAgent   bool   `json:"by_agent,omitempty"`
 }
 
 type agentFileHistoryResponse struct {
@@ -258,8 +256,13 @@ func (h *Handler) handlePutAgentFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.agentFilesMu.Lock()
-	defer h.agentFilesMu.Unlock()
+	layout := agentFileLayout(cfg)
+	unlock, err := layout.Lock(r.Context())
+	if err != nil {
+		writeAgentFileError(w, err)
+		return
+	}
+	defer unlock()
 
 	info, statErr := statAgentFileTarget(target)
 	exists := statErr == nil
@@ -295,16 +298,12 @@ func (h *Handler) handlePutAgentFile(w http.ResponseWriter, r *http.Request) {
 		if perm = info.Mode().Perm(); perm == 0 {
 			perm = 0o644
 		}
-		if err := backupAgentFile(target, current); err != nil {
-			writeAgentFileError(w, err)
-			return
-		}
 	} else if !target.creatable {
 		writeAgentFileError(w, errAgentFileNotFound)
 		return
 	}
 
-	if err := writeAgentFileContent(target, content, perm); err != nil {
+	if err := replaceAgentFile(layout, target, current, content, perm); err != nil {
 		writeAgentFileError(w, err)
 		return
 	}
@@ -345,7 +344,7 @@ func (h *Handler) handleAgentFileHistory(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	history, err := listAgentFileBackups(target)
+	history, err := listAgentFileBackups(agentFileLayout(cfg), target)
 	if err != nil {
 		writeAgentFileError(w, err)
 		return
@@ -375,7 +374,7 @@ func (h *Handler) handleAgentFileHistoryContent(w http.ResponseWriter, r *http.R
 	}
 
 	revision := r.PathValue("revision")
-	content, createdAt, err := readAgentFileBackup(target, revision)
+	content, createdAt, err := readAgentFileBackup(agentFileLayout(cfg), target, revision)
 	if err != nil {
 		writeAgentFileError(w, err)
 		return
@@ -417,7 +416,14 @@ func (h *Handler) handleRestoreAgentFile(w http.ResponseWriter, r *http.Request)
 		writeAgentFileError(w, err)
 		return
 	}
-	content, _, err := readAgentFileBackup(target, req.Revision)
+	layout := agentFileLayout(cfg)
+	unlock, err := layout.Lock(r.Context())
+	if err != nil {
+		writeAgentFileError(w, err)
+		return
+	}
+	defer unlock()
+	content, _, err := readAgentFileBackup(layout, target, req.Revision)
 	if err != nil {
 		writeAgentFileError(w, err)
 		return
@@ -427,9 +433,6 @@ func (h *Handler) handleRestoreAgentFile(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	h.agentFilesMu.Lock()
-	defer h.agentFilesMu.Unlock()
-
 	perm := os.FileMode(0o644)
 	info, statErr := statAgentFileTarget(target)
 	exists := statErr == nil
@@ -437,27 +440,20 @@ func (h *Handler) handleRestoreAgentFile(w http.ResponseWriter, r *http.Request)
 		writeAgentFileError(w, statErr)
 		return
 	}
+	// A file that is gone can be restored too: it has a history, so it was there.
+	var current []byte
 	if exists {
-		current, _, err := readAgentFileTarget(target)
+		current, _, err = readAgentFileTarget(target)
 		if err != nil {
 			writeAgentFileError(w, err)
 			return
 		}
-		if agentFileRevision(current) != req.Revision {
-			if err := backupAgentFile(target, current); err != nil {
-				writeAgentFileError(w, err)
-				return
-			}
-		}
 		if perm = info.Mode().Perm(); perm == 0 {
 			perm = 0o644
 		}
-	} else if !target.creatable {
-		writeAgentFileError(w, errAgentFileNotFound)
-		return
 	}
 
-	if err := writeAgentFileContent(target, content, perm); err != nil {
+	if err := replaceAgentFile(layout, target, current, content, perm); err != nil {
 		writeAgentFileError(w, err)
 		return
 	}
@@ -506,7 +502,7 @@ func agentFileRequestScope(cfg *config.Config, r *http.Request) (string, string,
 // resolveAgentFileTarget maps a stable ID to a server-side path. Unknown or
 // malformed IDs are rejected before any filesystem access.
 func resolveAgentFileTarget(cfg *config.Config, id, workspace, agentID string) (agentFileTarget, error) {
-	if id == "" || len(id) > 160 || strings.Contains(id, "..") {
+	if id == "" || len(id) > 600 || strings.Contains(id, "..") {
 		return agentFileTarget{}, errAgentFileInvalidID
 	}
 	if strings.ContainsAny(id, `/\`) {
@@ -574,6 +570,25 @@ func resolveAgentFileTarget(cfg *config.Config, id, workspace, agentID string) (
 			root:     root,
 			source:   source,
 			editable: editable,
+		}, nil
+	}
+
+	if strings.HasPrefix(id, "skill-file:") {
+		layout := agentFileLayout(cfg)
+		file, err := layout.File(layout.Owner(workspace), id)
+		if err != nil {
+			return agentFileTarget{}, errAgentFileInvalidID
+		}
+		rel := strings.TrimPrefix(file.Rel, "skills/")
+		return agentFileTarget{
+			id:       id,
+			agentID:  agentID,
+			group:    agentFileGroupSkills,
+			label:    rel,
+			relPath:  rel,
+			root:     strings.TrimSuffix(file.Path, string(filepath.Separator)+filepath.FromSlash(rel)),
+			source:   strings.Split(id, ":")[1],
+			editable: strings.HasPrefix(id, "skill-file:workspace:"),
 		}, nil
 	}
 
@@ -682,6 +697,20 @@ func buildAgentFileGroups(cfg *config.Config, workspace, agentID string) ([]agen
 		byGroup[agentFileGroupSkills] = append(byGroup[agentFileGroupSkills], item)
 	}
 
+	// Files that an agent changed or removed stay reachable for their history.
+	layout := agentFileLayout(cfg)
+	owner := layout.Owner(workspace)
+	for _, file := range append(layout.SkillFiles(owner), layout.DeletedFiles(owner)...) {
+		target, err := resolveAgentFileTarget(cfg, file.ID, workspace, agentID)
+		if err != nil || slices.ContainsFunc(byGroup[target.group], func(item agentFileItem) bool {
+			return item.ID == target.id
+		}) {
+			continue
+		}
+		info, _ := statAgentFileTarget(target)
+		byGroup[target.group] = append(byGroup[target.group], buildAgentFileItem(target, info))
+	}
+
 	groupDefs := []struct{ id, label string }{
 		{agentFileGroupIdentity, "Identity"},
 		{agentFileGroupMemory, "Memory"},
@@ -779,20 +808,9 @@ func readAgentFileDetail(target agentFileTarget) (agentFileDetail, error) {
 	}, nil
 }
 
-func validateAgentFileContent(data []byte) error {
-	if len(data) > maxAgentFileSize {
-		return errAgentFileTooLarge
-	}
-	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
-		return errAgentFileNotText
-	}
-	return nil
-}
+func validateAgentFileContent(data []byte) error { return agentfiles.CheckContent(data) }
 
-func agentFileRevision(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
-}
+func agentFileRevision(data []byte) string { return agentfiles.Revision(data) }
 
 // writeAgentFileContent writes atomically after proving that no path component
 // is a symbolic link, so a link inside the workspace cannot redirect the write.
@@ -802,6 +820,9 @@ func writeAgentFileContent(target agentFileTarget, content []byte, perm os.FileM
 	}
 	absPath, err := agentFileAbsPath(target.root, target.relPath)
 	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(absPath), 0o755); err != nil {
 		return err
 	}
 	return fileutil.WriteFileAtomic(absPath, content, perm)
@@ -848,148 +869,96 @@ func agentFileAbsPath(rootDir, relPath string) (string, error) {
 	return absPath, nil
 }
 
-func agentFileBackupDir(target agentFileTarget) string {
-	base := filepath.Join(config.GetHome(), "backups", "agent-files")
-	if target.agentID != "" && target.agentID != routing.DefaultAgentID {
-		base = filepath.Join(base, safeAgentFileBackupName(target.agentID))
-	}
-	return filepath.Join(base, safeAgentFileBackupName(target.id))
-}
-
 func safeAgentFileBackupName(value string) string {
 	return strings.NewReplacer(":", "-", "/", "-", "\\", "-").Replace(value)
 }
 
-// backupAgentFile stores the current content of a file before it is overwritten.
-// Backups are capped per file; the oldest entries are pruned first.
-func backupAgentFile(target agentFileTarget, content []byte) error {
-	revision := agentFileRevision(content)
-	dir := agentFileBackupDir(target)
+// agentFileLayout tells the shared history where the files of all agents are.
+func agentFileLayout(cfg *config.Config) agentfiles.Layout {
+	layout := agentfiles.Layout{Home: config.GetHome(), Main: cfg.WorkspacePath()}
+	for _, agent := range cfg.Agents.List {
+		workspace, _ := effectiveAgentWorkspace(cfg, agent)
+		layout.Agents = append(layout.Agents, agentfiles.Agent{ID: routing.NormalizeAgentID(agent.ID), Workspace: workspace})
+	}
+	return layout
+}
 
-	entries, err := os.ReadDir(dir)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	suffix := "-" + revision + ".md"
-	for _, entry := range entries {
-		if strings.HasSuffix(entry.Name(), suffix) {
-			return nil // identical content already backed up
-		}
-	}
-
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	name := fmt.Sprintf("%020d-%s.md", time.Now().UnixNano(), revision)
-	if err := fileutil.WriteFileAtomic(filepath.Join(dir, name), content, 0o600); err != nil {
-		return err
-	}
-
-	entries, err = os.ReadDir(dir)
+// historyOf returns the file under the name that the agents and all pages use for its
+// history. The builtin skills have none.
+func historyOf(layout agentfiles.Layout, target agentFileTarget) (agentfiles.File, bool) {
+	path, err := agentFileAbsPath(target.root, target.relPath)
 	if err != nil {
-		return err
+		return agentfiles.File{}, false
 	}
-	names := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".md") {
-			names = append(names, entry.Name())
+	return layout.Find(path)
+}
+
+// replaceAgentFile keeps the current content and saves the new one. The caller holds the
+// lock of the layout. current is nil when the file does not exist.
+func replaceAgentFile(
+	layout agentfiles.Layout, target agentFileTarget, current, content []byte, perm os.FileMode,
+) error {
+	file, known := historyOf(layout, target)
+	if !known {
+		return errAgentFileReadOnly
+	}
+	var kept *agentfiles.Kept
+	if current != nil && !bytes.Equal(current, content) {
+		var err error
+		if kept, err = layout.Keep(file, current); err != nil {
+			return err
 		}
 	}
-	sort.Strings(names)
-	for len(names) > agentFileBackupLimit {
-		_ = os.Remove(filepath.Join(dir, names[0]))
-		names = names[1:]
+	if err := writeAgentFileContent(target, content, perm); err != nil {
+		kept.Cancel()
+		return err
+	}
+	kept.Done()
+	if err := layout.SavedByUser(file); err != nil {
+		logger.WarnCF("agent-files", "Could not store who saved a file", map[string]any{"error": err.Error()})
 	}
 	return nil
 }
 
-type agentFileBackupFile struct {
-	name      string
-	revision  string
-	createdAt time.Time
-	size      int64
-}
-
-func listAgentFileBackupFiles(target agentFileTarget) ([]agentFileBackupFile, error) {
-	dir := agentFileBackupDir(target)
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return []agentFileBackupFile{}, nil
-		}
-		return nil, err
+func listAgentFileBackups(layout agentfiles.Layout, target agentFileTarget) ([]agentFileHistoryEntry, error) {
+	history := []agentFileHistoryEntry{}
+	file, known := historyOf(layout, target)
+	if !known {
+		return history, nil
 	}
-
-	backups := make([]agentFileBackupFile, 0, len(entries))
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") {
-			continue
-		}
-		name := strings.TrimSuffix(entry.Name(), ".md")
-		tsPart, revPart, ok := strings.Cut(name, "-")
-		if !ok || !agentFileRevisionPattern.MatchString(revPart) {
-			continue
-		}
-		nanos, err := strconv.ParseInt(strings.TrimLeft(tsPart, "0"), 10, 64)
-		if err != nil {
-			continue
-		}
-		info, err := entry.Info()
-		if err != nil {
-			continue
-		}
-		backups = append(backups, agentFileBackupFile{
-			name:      entry.Name(),
-			revision:  revPart,
-			createdAt: time.Unix(0, nanos),
-			size:      info.Size(),
-		})
-	}
-
-	sort.Slice(backups, func(i, j int) bool {
-		return backups[i].createdAt.After(backups[j].createdAt)
-	})
-	return backups, nil
-}
-
-func listAgentFileBackups(target agentFileTarget) ([]agentFileHistoryEntry, error) {
-	files, err := listAgentFileBackupFiles(target)
+	versions, err := layout.Versions(file)
 	if err != nil {
 		return nil, err
 	}
-	history := make([]agentFileHistoryEntry, 0, len(files))
-	for _, file := range files {
+	for _, version := range versions {
 		history = append(history, agentFileHistoryEntry{
-			Revision:  file.revision,
-			Size:      file.size,
-			CreatedAt: file.createdAt.Unix(),
+			Revision:  version.Revision,
+			Size:      version.Size,
+			CreatedAt: version.CreatedAt.Unix(),
+			ByAgent:   version.ByAgent,
 		})
 	}
 	return history, nil
 }
 
-func readAgentFileBackup(target agentFileTarget, revision string) ([]byte, int64, error) {
+func readAgentFileBackup(
+	layout agentfiles.Layout, target agentFileTarget, revision string,
+) ([]byte, int64, error) {
 	if !agentFileRevisionPattern.MatchString(revision) {
 		return nil, 0, errAgentFileInvalidID
 	}
-	files, err := listAgentFileBackupFiles(target)
+	file, known := historyOf(layout, target)
+	if !known {
+		return nil, 0, errAgentFileNotFound
+	}
+	data, version, err := layout.Version(file, revision)
+	if errors.Is(err, agentfiles.ErrNoVersion) {
+		return nil, 0, errAgentFileNotFound
+	}
 	if err != nil {
 		return nil, 0, err
 	}
-	for _, file := range files {
-		if file.revision != revision {
-			continue
-		}
-		data, err := os.ReadFile(filepath.Join(agentFileBackupDir(target), file.name))
-		if err != nil {
-			return nil, 0, err
-		}
-		if err := validateAgentFileContent(data); err != nil {
-			return nil, 0, err
-		}
-		return data, file.createdAt.Unix(), nil
-	}
-	return nil, 0, errAgentFileNotFound
+	return data, version.CreatedAt.Unix(), nil
 }
 
 func decodeAgentFileJSON(r *http.Request, dst any) error {
@@ -1036,6 +1005,10 @@ func writeAgentFileError(w http.ResponseWriter, err error) {
 		status = http.StatusNotFound
 		code = "not_found"
 		message = "agent file not found"
+	case errors.Is(err, agentfiles.ErrBusy):
+		status = http.StatusConflict
+		code = "busy"
+		message = err.Error()
 	case errors.Is(err, errAgentFileReadOnly):
 		status = http.StatusForbidden
 		code = "read_only"

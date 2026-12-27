@@ -14,6 +14,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/sipeed/picoclaw/pkg/filelock"
 )
 
 // requirementsLock pins every Python package with the hashes of its files. It
@@ -135,11 +137,11 @@ func environmentName(pythonVersion string) string {
 // the versions before 0.1.68, are never changed.
 func (m *Manager) ensurePythonEnv(ctx context.Context, python PythonInfo, recipe Recipe) (string, error) {
 	const task = "_install" // not a valid voice ID
-	lock, err := waitLock(ctx, m.runPath(task, "start"), false)
+	lock, err := filelock.Wait(ctx, m.runPath(task, "start"), false)
 	if err != nil {
 		return "", err
 	}
-	defer lock.unlock()
+	defer lock.Unlock()
 	group, err := m.newGroup(task)
 	if err != nil {
 		return "", err

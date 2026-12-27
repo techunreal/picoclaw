@@ -25,7 +25,8 @@ import (
 // through the file tools and keeps working.
 //
 // The settings of PicoClaw, the keys and the stored chats are closed too: they decide what
-// the agent is asked for.
+// the agent is asked for. So are the earlier versions of memory, agent files and skills: only
+// the user takes a change back.
 func newFileWriteGuard(cfg *config.Config, workspace string) tools.WriteGuard {
 	workspaces := allWorkspaces(cfg, workspace)
 	scheduledTasks := cron.StorePath(resolveAgentWorkspace(nil, &cfg.Agents.Defaults))
@@ -38,6 +39,10 @@ func newFileWriteGuard(cfg *config.Config, workspace string) tools.WriteGuard {
 		if isOwnFile(path) {
 			return errors.New("this file belongs to PicoClaw and cannot be changed with the file tools. " +
 				"Ask the user to change the setting in the Web UI; do not try another way")
+		}
+		if isInside(path, filepath.Join(config.GetHome(), "backups")) {
+			return errors.New("earlier versions cannot be changed with the file tools. " +
+				"The user can restore one in the Web UI; do not try another way")
 		}
 		for _, workspace := range workspaces {
 			if isInside(path, filepath.Join(workspace, "sessions")) {

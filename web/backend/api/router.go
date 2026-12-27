@@ -31,9 +31,6 @@ type Handler struct {
 	weixinFlows map[string]*weixinFlow
 	wecomMu     sync.Mutex
 	wecomFlows  map[string]*wecomFlow
-	// Serializes agent file writes so revision checks and backups cannot
-	// interleave between concurrent editors.
-	agentFilesMu sync.Mutex
 	// Serializes backup export/inspect/restore operations and guards the
 	// short-lived upload map used by the two-step restore flow.
 	backupMu      sync.Mutex

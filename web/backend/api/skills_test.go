@@ -899,12 +899,12 @@ func TestHandleSaveSkillByID(t *testing.T) {
 		t.Fatalf("force save status = %d body=%s", rec.Code, rec.Body.String())
 	}
 
-	backups, err := os.ReadDir(skillBackupDir("workspace:editor_dir"))
-	if err != nil {
-		t.Fatalf("backup dir error = %v", err)
-	}
-	if len(backups) < 2 {
-		t.Fatalf("expected at least 2 backups, got %d", len(backups))
+	// The Files page shows what was saved here.
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/agent/files/skill:workspace:editor_dir/history", nil))
+	var history agentFileHistoryResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &history); err != nil || len(history.History) != 2 {
+		t.Fatalf("history = %s, %v", rec.Body.String(), err)
 	}
 
 	// Global skills are read-only.

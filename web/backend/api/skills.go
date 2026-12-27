@@ -297,7 +297,6 @@ func (h *Handler) handleGetSkillByID(w http.ResponseWriter, r *http.Request) {
 
 const (
 	maxSkillFileSize = 2 << 20
-	skillBackupLimit = 20
 )
 
 func skillRevision(data []byte) string {
@@ -317,52 +316,6 @@ func buildSkillDetailResponse(item skillSupportItem) (skillDetailResponse, error
 		Revision:         skillRevision(raw),
 		Size:             int64(len(raw)),
 	}, nil
-}
-
-func skillBackupDir(id string) string {
-	safeID := strings.NewReplacer(":", "-", "/", "-", "\\", "-").Replace(id)
-	return filepath.Join(config.GetHome(), "backups", "skills", safeID)
-}
-
-func backupSkillContent(id string, content []byte) error {
-	revision := skillRevision(content)
-	dir := skillBackupDir(id)
-
-	entries, err := os.ReadDir(dir)
-	if err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	suffix := "-" + revision + ".md"
-	for _, entry := range entries {
-		if strings.HasSuffix(entry.Name(), suffix) {
-			return nil
-		}
-	}
-
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	name := fmt.Sprintf("%020d-%s.md", time.Now().UnixNano(), revision)
-	if err := fileutil.WriteFileAtomic(filepath.Join(dir, name), content, 0o600); err != nil {
-		return err
-	}
-
-	entries, err = os.ReadDir(dir)
-	if err != nil {
-		return err
-	}
-	names := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".md") {
-			names = append(names, entry.Name())
-		}
-	}
-	sort.Strings(names)
-	for len(names) > skillBackupLimit {
-		_ = os.Remove(filepath.Join(dir, names[0]))
-		names = names[1:]
-	}
-	return nil
 }
 
 func (h *Handler) handleSaveSkillByID(w http.ResponseWriter, r *http.Request) {
@@ -415,6 +368,13 @@ func (h *Handler) handleSaveSkillByID(w http.ResponseWriter, r *http.Request) {
 
 	workspaceSkillWriteMu.Lock()
 	defer workspaceSkillWriteMu.Unlock()
+	layout := agentFileLayout(cfg)
+	unlock, lockErr := layout.Lock(r.Context())
+	if lockErr != nil {
+		writeSkillJSONError(w, http.StatusConflict, "busy", lockErr.Error(), nil)
+		return
+	}
+	defer unlock()
 
 	current, readErr := os.ReadFile(item.Path)
 	if readErr != nil {
@@ -445,11 +405,8 @@ func (h *Handler) handleSaveSkillByID(w http.ResponseWriter, r *http.Request) {
 		writeSkillJSONError(w, http.StatusBadRequest, "invalid_skill_id", "Skill path is not allowed.", nil)
 		return
 	}
-	if err := backupSkillContent(item.ID, current); err != nil {
-		writeSkillJSONError(w, http.StatusInternalServerError, "backup_failed", "Failed to back up the skill.", nil)
-		return
-	}
-	if err := fileutil.WriteFileAtomic(item.Path, content, perm); err != nil {
+	target := agentFileTarget{root: workspaceSkillsRoot, relPath: filepath.ToSlash(relPath)}
+	if err := replaceAgentFile(layout, target, current, content, perm); err != nil {
 		writeSkillJSONError(w, http.StatusInternalServerError, "save_failed", "Failed to save the skill.", nil)
 		return
 	}

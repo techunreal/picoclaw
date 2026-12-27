@@ -5,13 +5,12 @@ package local
 import (
 	"context"
 	"errors"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"sync"
 	"syscall"
 
-	"golang.org/x/sys/unix"
+	"github.com/sipeed/picoclaw/pkg/filelock"
 )
 
 // processGroup counts the PicoClaw processes that use a voice with a shared file
@@ -21,7 +20,7 @@ type processGroup struct {
 	id   string // always empty; Windows needs it
 	mu   sync.Mutex
 	path string
-	hold *fileLock
+	hold *filelock.Lock
 }
 
 func joinProcessGroup(root, name, _ string) (*processGroup, error) {
@@ -30,7 +29,7 @@ func joinProcessGroup(root, name, _ string) (*processGroup, error) {
 
 func newProcessGroup(root, name string) (*processGroup, error) {
 	path := filepath.Join(root, "run", name+".users")
-	hold, err := waitLock(context.Background(), path, true)
+	hold, err := filelock.Wait(context.Background(), path, true)
 	if err != nil {
 		return nil, err
 	}
@@ -65,24 +64,10 @@ func (g *processGroup) close(onLast func()) {
 	if g.hold == nil {
 		return
 	}
-	g.hold.unlock()
+	g.hold.Unlock()
 	g.hold = nil
-	if last, err := tryLock(g.path, false); err == nil {
-		defer last.unlock()
+	if last, err := filelock.Try(g.path, false); err == nil {
+		defer last.Unlock()
 		onLast()
 	}
 }
-
-func lockFile(file *os.File, shared bool) error {
-	how := unix.LOCK_EX
-	if shared {
-		how = unix.LOCK_SH
-	}
-	err := unix.Flock(int(file.Fd()), how|unix.LOCK_NB)
-	if errors.Is(err, unix.EWOULDBLOCK) {
-		return errLocked
-	}
-	return err
-}
-
-func unlockFile(file *os.File) { _ = unix.Flock(int(file.Fd()), unix.LOCK_UN) }
