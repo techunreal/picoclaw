@@ -18,6 +18,8 @@ with the first batch that was built locally before tagging.
   written during an answer. The memory of such a chat cannot be switched on, and a chat that was
   closed is not started again.
 - The heartbeat no longer takes an incognito chat for the last chat, whose address is saved.
+- The button "1 question waits for you" covered the name of the agent and the choice of the model. It
+  has a row of its own now, and the text of the chat stays where it is read.
 - **The log gets nothing of an incognito chat.** The output of a failed tool, wrong arguments and the
   text of a crash were written with the usual log level; search texts, file names, the request to the
   model and its thoughts with the levels "info" and "debug".

@@ -37,6 +37,32 @@ import { visibleText } from "@/lib/visible-text"
 /** Buttons work only after this time: the user may be typing or clicking elsewhere. */
 const READY_AFTER_MS = 600
 
+/**
+ * Stands above every page while questions wait that this device has put off. It takes a
+ * place of its own, so it covers nothing.
+ */
+export function WaitingBar() {
+  const { t } = useTranslation()
+  const { state } = usePermissions()
+  const [putOff, setPutOff] = useAtom(putOffAtom)
+  const questions = state.questions ?? []
+  if (questions.length === 0 || questionToShow(questions, putOff)) return null
+
+  return (
+    <div className="border-border/60 bg-muted/40 flex shrink-0 justify-center border-b px-3 py-1.5">
+      <Button
+        type="button"
+        size="sm"
+        className="touch:h-11 h-8 gap-2 rounded-full px-4"
+        onClick={() => setPutOff(new Set())}
+      >
+        <IconShieldQuestion className="size-4" />
+        {t("permissions.waiting", { count: questions.length })}
+      </Button>
+    </div>
+  )
+}
+
 /** Shows open questions on every page, and their number in the title. */
 export function QuestionWindow() {
   const { t } = useTranslation()
@@ -97,17 +123,6 @@ export function QuestionWindow() {
           }
           onLater={() => setPutOff((old) => new Set(old).add(shown.id))}
         />
-      )}
-      {!shown && count > 0 && (
-        <Button
-          type="button"
-          size="sm"
-          className="touch:h-11 fixed top-16 left-1/2 z-40 h-9 -translate-x-1/2 gap-2 rounded-full px-4 shadow-md"
-          onClick={() => setPutOff(new Set())}
-        >
-          <IconShieldQuestion className="size-4" />
-          {t("permissions.waiting", { count })}
-        </Button>
       )}
     </>
   )

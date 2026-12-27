@@ -430,3 +430,31 @@ test("the header stays even if the browser keeps the text below in place", () =>
   page.frame()
   assert.equal(page.scrollTop, reading)
 })
+
+// A row that appears above the chat moves it down and makes it smaller.
+test("something new above the chat does not move the text that is read", () => {
+  const page = new FakeScroller()
+  page.grow(2000)
+  page.frame()
+  page.follower.userGesture("up")
+  page.scrollTop = 700
+  page.frame()
+  const bar = (height) => {
+    page.clientHeight -= height
+    page.scrollTop = page.top
+    page.follower.handleResize(height)
+    page.frame()
+  }
+  bar(44)
+  assert.equal(page.top, 744)
+  assert.equal(page.follower.isFollowing(), false)
+  bar(-44)
+  assert.equal(page.top, 700)
+
+  // At the end, the chat stays at its end.
+  page.follower.follow()
+  bar(44)
+  assert.equal(page.distance, 0)
+  bar(-44)
+  assert.equal(page.distance, 0)
+})

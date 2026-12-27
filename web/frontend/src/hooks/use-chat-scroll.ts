@@ -109,7 +109,12 @@ export function useChatScroll(sessionId: string) {
 
     // Messages, late images, opened boxes and the message box all change one
     // of these sizes.
-    const sizes = new ResizeObserver(() => follower.handleResize())
+    let top = element.getBoundingClientRect().top
+    const sizes = new ResizeObserver(() => {
+      const before = top
+      top = element.getBoundingClientRect().top
+      follower.handleResize(top - before)
+    })
     sizes.observe(content)
     sizes.observe(element)
 

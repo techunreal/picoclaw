@@ -142,10 +142,15 @@ export class ScrollFollower {
     this.onChange()
   }
 
-  /** The content or the visible area has another size now. */
-  handleResize() {
+  /**
+   * The content or the visible area has another size now. The area can also have moved
+   * down, because something was put above it: the text then stays where the user reads.
+   */
+  handleResize(movedDown = 0) {
     this.finishToggle()
-    if (this.following && !this.glide && Date.now() >= this.pausedUntil) {
+    if (!this.following) {
+      if (this.element && movedDown) this.element.scrollTop += movedDown
+    } else if (!this.glide && Date.now() >= this.pausedUntil) {
       this.moveToEnd()
     }
     this.remember()
