@@ -689,6 +689,8 @@ func (ts *turnState) eventMeta(source, tracePath string) HookMeta {
 	}
 }
 
+// captureRestorePoint takes what the session store has, not what the model sees: that can
+// have a summary in place of old messages, which the chat still shows.
 func (ts *turnState) captureRestorePoint(history []providers.Message, summary string) {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()

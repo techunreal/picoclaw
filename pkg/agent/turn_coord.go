@@ -407,6 +407,7 @@ func (al *AgentLoop) abortTurn(ts *turnState) (turnResult, error) {
 			)
 			return turnResult{}, err
 		}
+		al.reconcileContext(context.Background(), ts)
 	}
 	return turnResult{status: TurnEndStatusAborted}, nil
 }

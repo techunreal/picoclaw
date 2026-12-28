@@ -40,7 +40,6 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 			summary = resp.Summary
 		}
 	}
-	ts.captureRestorePoint(history, summary)
 	ts.outside.checkHistory()
 	if !turnProfileSystemPromptOff(ts.profile) {
 		ts.undoNote = undoNote(p.al.undoneChanges(ts), ts.agentID)

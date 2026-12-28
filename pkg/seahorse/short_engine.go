@@ -402,8 +402,8 @@ func (e *Engine) Bootstrap(ctx context.Context, sessionKey string, messages []Me
 		return fmt.Errorf("bootstrap: get conversation: %w", err)
 	}
 
-	// Get messages already in DB
-	dbMsgs, err := e.store.GetMessages(ctx, conv.ConversationID, len(messages), 0)
+	// Get messages already in DB, also those that the history no longer has at its end
+	dbMsgs, err := e.store.GetMessages(ctx, conv.ConversationID, 0, 0)
 	if err != nil {
 		return fmt.Errorf("bootstrap: get messages: %w", err)
 	}

@@ -134,15 +134,23 @@ func (al *AgentLoop) storeStoppedTurn(ctx context.Context, ts *turnState, stoppe
 	}
 	sessions.SetHistory(ts.sessionKey, history)
 	sessions.AddFullMessage(ts.sessionKey, stopped)
-	if reconciler, ok := al.contextManager.(historyReconciler); ok && !ts.isIncognito() {
-		if err := reconciler.ReconcileHistory(ctx, ts.sessionKey, sessions.GetHistory(ts.sessionKey)); err != nil {
-			logger.WarnCF("agent", "Could not update the context store after a stop", map[string]any{
-				"session_key": ts.sessionKey,
-				"error":       err.Error(),
-			})
-		}
-	}
+	al.reconcileContext(ctx, ts)
 	return sessions.Save(ts.sessionKey)
+}
+
+// reconcileContext gives a context manager with its own copy the history of the session,
+// after messages were taken out of it.
+func (al *AgentLoop) reconcileContext(ctx context.Context, ts *turnState) {
+	reconciler, ok := al.contextManager.(historyReconciler)
+	if !ok || ts.isIncognito() {
+		return
+	}
+	if err := reconciler.ReconcileHistory(ctx, ts.sessionKey, ts.agent.Sessions.GetHistory(ts.sessionKey)); err != nil {
+		logger.WarnCF("agent", "Could not update the context store", map[string]any{
+			"session_key": ts.sessionKey,
+			"error":       ts.errorForLog(err),
+		})
+	}
 }
 
 // dropUnfinishedToolCalls removes the calls without a result from the last tool

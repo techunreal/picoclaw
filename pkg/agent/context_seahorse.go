@@ -267,6 +267,9 @@ func (m *seahorseContextManager) ReconcileHistory(
 	if m.incognitoAgent(sessionKey) != nil || m.forgotten(sessionKey) {
 		return nil
 	}
+	if len(history) == 0 {
+		return m.engine.ClearSession(ctx, sessionKey)
+	}
 	msgs := make([]seahorse.Message, len(history))
 	for index, message := range history {
 		msgs[index] = providerToSeahorseMessage(message)

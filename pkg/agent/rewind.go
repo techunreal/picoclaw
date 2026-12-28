@@ -89,6 +89,7 @@ func (ts *turnState) rewind(
 		ts.media = append([]string(nil), message.Media...)
 	}
 	ts.initialHistoryLength = len(prefix)
+	ts.captureRestorePoint(prefix, "")
 	ts.rewoundTo = message.CreatedAt
 	return nil
 }
