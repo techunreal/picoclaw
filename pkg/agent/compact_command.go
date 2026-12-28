@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strconv"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/commands"
@@ -31,10 +32,13 @@ func (al *AgentLoop) compactForUser(ctx context.Context, agent *AgentInstance, o
 	return "The older messages could not be summarized, so the chat stays as it was: " + err.Error()
 }
 
-// shortTokens writes 43210 as 43k.
+// shortTokens writes 43210 as 43k and 6420 as 6.4k.
 func shortTokens(tokens int) string {
 	if tokens < 1000 {
 		return fmt.Sprint(tokens)
+	}
+	if tokens < 9950 {
+		return strconv.FormatFloat(math.Round(float64(tokens)/100)/10, 'f', -1, 64) + "k"
 	}
 	return fmt.Sprintf("%.0fk", math.Round(float64(tokens)/1000))
 }

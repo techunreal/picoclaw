@@ -66,7 +66,20 @@ export function addCompaction(
   return next
 }
 
-/** Removes a message without losing the summaries that are shown below it. */
+/** Puts a note of the gateway at the end of the chat. */
+export function addNotice(
+  messages: ChatMessage[],
+  text: string,
+): ChatMessage[] {
+  const last = messages.at(-1)
+  if (!last || text === "") return messages
+  return [
+    ...messages.slice(0, -1),
+    { ...last, notices: [...(last.notices ?? []), text] },
+  ]
+}
+
+/** Removes a message without losing what is shown below it. */
 export function removeMessage(
   messages: ChatMessage[],
   id: string,
@@ -74,12 +87,13 @@ export function removeMessage(
   const at = messages.findIndex((message) => message.id === id)
   if (at < 0) return messages
   const next = messages.filter((_, index) => index !== at)
-  const compactions = messages[at].compactions
+  const { compactions, notices } = messages[at]
   const before = next[at - 1]
-  if (compactions && before) {
+  if ((compactions || notices) && before) {
     next[at - 1] = {
       ...before,
-      compactions: [...(before.compactions ?? []), ...compactions],
+      compactions: [...(before.compactions ?? []), ...(compactions ?? [])],
+      notices: [...(before.notices ?? []), ...(notices ?? [])],
     }
   }
   return next
@@ -105,7 +119,9 @@ export function withoutStoredCompactions(
   })
 }
 
-/** 43210 as 43k. */
+/** 43210 as 43k, 6420 as 6.4k. */
 export function shortTokens(tokens: number): string {
-  return tokens < 1000 ? String(tokens) : `${Math.round(tokens / 1000)}k`
+  if (tokens < 1000) return String(tokens)
+  if (tokens < 9950) return `${Math.round(tokens / 100) / 10}k`
+  return `${Math.round(tokens / 1000)}k`
 }

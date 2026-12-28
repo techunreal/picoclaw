@@ -226,6 +226,14 @@ func TestMeterCountsWhatTheModelReads(t *testing.T) {
 	}
 }
 
+func TestShortTokens(t *testing.T) {
+	for tokens, want := range map[int]string{999: "999", 1000: "1k", 6420: "6.4k", 5960: "6k", 9960: "10k", 43210: "43k"} {
+		if got := shortTokens(tokens); got != want {
+			t.Errorf("%d is %s, want %s", tokens, got, want)
+		}
+	}
+}
+
 // compactionPage is an open page of the Web UI. It writes down what it is told.
 type compactionPage struct {
 	fakeChannel
@@ -261,6 +269,8 @@ func (p *compactionPage) Compacted(chatID string, summary session.CompactionView
 	defer p.mu.Unlock()
 	p.done, p.usage = append(p.done, summary), usage
 }
+
+func (p *compactionPage) CompactionNotice(chatID, text string) { p.note(chatID, text) }
 
 func (p *compactionPage) CompactionsForgotten(chatID string) { p.note(chatID, "forgotten") }
 
@@ -308,6 +318,24 @@ func TestPagesShowTheSummary(t *testing.T) {
 	}
 	if said := c.said.in("chat"); strings.Contains(said, "summarized") {
 		t.Errorf("the chat also got a text: %s", said)
+	}
+}
+
+// What only passes by with the answer is not seen.
+func TestPagesKeepTheNoteAboutAMissingSummary(t *testing.T) {
+	c := newCompactionTest(t, 12_000)
+	page := c.openPage()
+	c.model.summarize = func(context.Context, stepRequest) (*providers.LLMResponse, error) {
+		return &providers.LLMResponse{FinishReason: "stop"}, nil
+	}
+	for i := 0; len(c.summaries()) == 0 && i < 60; i++ {
+		c.say(t, "chat", nil, long(fmt.Sprintf("topic%d", i), 500))
+	}
+	if told := page.told(); strings.Count(told, "could not be summarized") != 1 {
+		t.Errorf("the page was told %q", told)
+	}
+	if said := c.said.in("chat"); strings.Contains(said, "could not be summarized") {
+		t.Error("the note is also sent as a message that disappears")
 	}
 }
 

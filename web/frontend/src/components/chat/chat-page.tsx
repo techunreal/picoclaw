@@ -30,7 +30,10 @@ import {
 import { ChatEmptyState } from "@/components/chat/chat-empty-state"
 import { ChatHistoryState } from "@/components/chat/chat-history-state"
 import { ChatMemoryToggle } from "@/components/chat/chat-memory-toggle"
-import { CompactionNote } from "@/components/chat/compaction-note"
+import {
+  CompactionNote,
+  CompactionNotice,
+} from "@/components/chat/compaction-note"
 import { EditUserMessageDialog } from "@/components/chat/edit-user-message-dialog"
 import { FileChangeNotes } from "@/components/chat/file-change-notes"
 import { IncognitoLeaveDialog } from "@/components/chat/incognito-leave-dialog"
@@ -668,9 +671,16 @@ export function ChatPage() {
                 changes={changes}
               />
             )
-            const compactions = msg.compactions?.map((summary) => (
-              <CompactionNote key={summary.id} compaction={summary} />
-            ))
+            const compactions = (msg.compactions || msg.notices) && (
+              <>
+                {msg.compactions?.map((summary) => (
+                  <CompactionNote key={summary.id} compaction={summary} />
+                ))}
+                {msg.notices?.map((text, index) => (
+                  <CompactionNotice key={index} text={text} />
+                ))}
+              </>
+            )
             if (mode === "hidden") {
               return notes || compactions ? (
                 <Fragment key={msg.id}>

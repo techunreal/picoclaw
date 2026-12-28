@@ -192,6 +192,7 @@ export function mergeHistoryMessages(
             compactions: [...(stored.compactions ?? []), ...live.compactions],
           }
         : {}),
+      ...(live.notices ? { notices: live.notices } : {}),
       // Later updates of the gateway name the live message.
       id: live.id,
       attachments: stored.attachments ?? live.attachments,

@@ -38,6 +38,8 @@ type CompactionCapable interface {
 	// CompactionRunning tells whether a summary is being written.
 	CompactionRunning(chatID string, running bool)
 	Compacted(chatID string, summary session.CompactionView, usage *bus.ContextUsage)
+	// CompactionNotice says why there is no summary. It stays on the open pages.
+	CompactionNotice(chatID, text string)
 	// CompactionsForgotten is called when an incognito chat was closed.
 	CompactionsForgotten(chatID string)
 }

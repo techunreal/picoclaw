@@ -118,6 +118,24 @@ test("the line stays when the message above it is removed", () => {
   assert.equal(shown(), "u1 a1+s1")
 })
 
+test("the note about a missing summary stays below the answer", () => {
+  socket.receive("compaction.notice", { content: "no summary" })
+  socket.receive("message.create", { message_id: "a2", content: "Done." })
+  const at = () =>
+    chat
+      .getChatState()
+      .messages.filter((m) => m.notices?.length)
+      .map((m) => `${m.id}: ${m.notices}`)
+  assert.deepEqual(at(), ["a1: no summary"])
+  const merged = history.mergeHistoryMessages(
+    [message("hist-0-", "user", "u1"), message("hist-1-", "assistant", "a1")],
+    chat.getChatState().messages,
+  )
+  assert.deepEqual(merged[1].notices, ["no summary"])
+  socket.receive("message.delete", { message_id: "a1" })
+  assert.deepEqual(at(), ["u1: no summary"])
+})
+
 test("the stored history shows each summary once, at its place", () => {
   const stored = [
     message("hist-0-", "user", "u1"),
@@ -144,6 +162,13 @@ test("only the command counts as the command", () => {
     !is("/compactor") && !is("use /compact") && !is("/compact", "assistant"),
   )
   assert.equal(compaction.isCompactCommand(undefined), false)
+})
+
+test("a short chat shows a small difference as well", () => {
+  assert.deepEqual(
+    [999, 1000, 6420, 5960, 9960, 43210].map(compaction.shortTokens),
+    ["999", "1k", "6.4k", "6k", "10k", "43k"],
+  )
 })
 
 test("the line says how much shorter the chat is and opens the summary", () => {

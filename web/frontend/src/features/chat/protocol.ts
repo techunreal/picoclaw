@@ -7,6 +7,7 @@ import {
 import {
   type CompactionState,
   addCompaction,
+  addNotice,
   parseCompaction,
   parseCompactionState,
   removeMessage,
@@ -342,6 +343,12 @@ export function handlePicoMessage(
         messages: addCompaction(prev.messages, compaction),
         ...(contextUsage ? { contextUsage } : {}),
       }))
+      break
+    }
+
+    case "compaction.notice": {
+      const text = typeof payload.content === "string" ? payload.content : ""
+      apply((prev) => ({ messages: addNotice(prev.messages, text) }))
       break
     }
 

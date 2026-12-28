@@ -110,9 +110,14 @@ func (al *AgentLoop) PublishResponseIfNeeded(ctx context.Context, channel, chatI
 }
 
 // publishContextNotice tells the user something about the length of the chat. In the web chat
-// it is a passing note; other chats get a message. Best effort: it never fails the turn.
+// it is a line of its own; other chats get a message. Best effort: it never fails the turn.
 func (al *AgentLoop) publishContextNotice(ctx context.Context, ts *turnState, text string) {
 	if ts.chatID == "" || constants.IsInternalChannel(ts.channel) || ts.parentTurnState != nil || ctx.Err() != nil {
+		return
+	}
+	if al.withCompactions(ts.channel, func(target channels.CompactionCapable) {
+		target.CompactionNotice(ts.chatID, text)
+	}) {
 		return
 	}
 	pubCtx, cancel := context.WithTimeout(ctx, 5*time.Second)

@@ -60,6 +60,8 @@ export interface ChatMessage {
   fileChanges?: FileChange[]
   /** Summaries of the messages up to this one, made after it. */
   compactions?: Compaction[]
+  /** Why no summary could be made after this message. Only on the open pages. */
+  notices?: string[]
 }
 
 export interface ContextUsage {

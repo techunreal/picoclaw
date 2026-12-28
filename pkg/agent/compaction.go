@@ -340,6 +340,9 @@ func (j *compactionJob) leaveOutOldest(ctx context.Context) error {
 	if err := j.apply(ctx, chosen, text, len(chosen)); err != nil {
 		return err
 	}
+	if j.p.al.showsCompactions(j.ts.channel) && !j.ts.opts.NoHistory {
+		return nil // the line in the chat says it
+	}
 	j.p.al.publishContextNotice(ctx, j.ts, fmt.Sprintf("The context was full and the older messages could not be "+
 		"summarized, so the model does not read the %d oldest ones any more. They are still in the chat.", len(chosen)))
 	return nil

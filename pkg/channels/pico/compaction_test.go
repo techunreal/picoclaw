@@ -52,6 +52,12 @@ func TestSummaryReachesEveryPage(t *testing.T) {
 			t.Errorf("messages = %+v, %+v", one, two)
 		}
 
+		ch.CompactionNotice(chat, "no summary")
+		if one, two := readPico(t, first), readPico(t, second); one.Type != TypeCompactionNotice ||
+			one.Payload["content"] != "no summary" || two.Type != TypeCompactionNotice {
+			t.Errorf("messages = %+v, %+v", one, two)
+		}
+
 		// A normal chat has the summary in its history.
 		late = dial("session_id=" + id)
 		readPico(t, late)

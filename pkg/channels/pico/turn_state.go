@@ -149,6 +149,11 @@ func (c *PicoChannel) Compacted(chatID string, summary session.CompactionView, u
 	_ = c.broadcastToSession(chatID, msg)
 }
 
+// CompactionNotice implements channels.CompactionCapable.
+func (c *PicoChannel) CompactionNotice(chatID, text string) {
+	_ = c.broadcastToSession(chatID, newMessage(TypeCompactionNotice, map[string]any{PayloadKeyContent: text}))
+}
+
 // CompactionsForgotten implements channels.CompactionCapable.
 func (c *PicoChannel) CompactionsForgotten(chatID string) {
 	turn := c.sessionTurn(strings.TrimPrefix(chatID, "pico:"))

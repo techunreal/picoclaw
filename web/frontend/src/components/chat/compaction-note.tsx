@@ -1,4 +1,8 @@
-import { IconArrowsMinimize, IconChevronRight } from "@tabler/icons-react"
+import {
+  IconAlertTriangle,
+  IconArrowsMinimize,
+  IconChevronRight,
+} from "@tabler/icons-react"
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import ReactMarkdown from "react-markdown"
@@ -7,6 +11,19 @@ import remarkGfm from "remark-gfm"
 
 import { type Compaction, shortTokens } from "@/features/chat/compaction"
 import { cn } from "@/lib/utils"
+
+/** Why no summary could be made. */
+export function CompactionNotice({ text }: { text: string }) {
+  return (
+    <p
+      role="status"
+      className="border-border/60 bg-muted/30 text-muted-foreground -my-2 flex w-full min-w-0 items-start gap-1.5 rounded-lg border px-2 py-2 text-xs"
+    >
+      <IconAlertTriangle className="mt-px size-3.5 shrink-0" />
+      <span className="min-w-0 break-words">{text}</span>
+    </p>
+  )
+}
 
 /** The place where older messages were summarized. A click shows the summary. */
 export function CompactionNote({
