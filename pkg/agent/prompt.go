@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/providers"
@@ -109,6 +110,7 @@ type PromptBuildRequest struct {
 
 	CurrentMessage string
 	Media          []string
+	SentAt         *time.Time // of the current message
 
 	Channel           string
 	ChatID            string

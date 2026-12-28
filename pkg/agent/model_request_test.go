@@ -447,7 +447,8 @@ func TestToolCallsGoBackAsTheModelWroteThem(t *testing.T) {
 	}
 }
 
-// The sentence before the tool is not in records of older versions. It stays empty.
+// The database of an older version words a tool call differently. The model reads what the
+// session has, and the database only for the search.
 func TestToolCallsOfOldRecords(t *testing.T) {
 	f := newRequestTest(t)
 	f.ask(t, readNote, nil)
@@ -466,7 +467,7 @@ func TestToolCallsOfOldRecords(t *testing.T) {
 		}
 	}
 	next := f.ask(t, "and now?", nil)[0]
-	if content := messagesWithRole(next, "assistant")[0]["content"]; content != nil && content != "" {
+	if content := messagesWithRole(next, "assistant")[0]["content"]; content != beforeToolText {
 		t.Errorf("the content of the old call is %q", content)
 	}
 	if content := textOf(messagesWithRole(next, "tool")[0]["content"]); !strings.Contains(content, "FILECONTENT") {

@@ -34,7 +34,8 @@ func (p *blockingProvider) Chat(
 	ctx context.Context, messages []providers.Message, _ []providers.ToolDefinition, _ string, _ map[string]any,
 ) (*providers.LLMResponse, error) {
 	p.mu.Lock()
-	p.requests = append(p.requests, append([]providers.Message(nil), messages...))
+	messages = unsentAll(messages)
+	p.requests = append(p.requests, messages)
 	call := p.toolCall
 	p.toolCall = nil
 	p.mu.Unlock()

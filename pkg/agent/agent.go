@@ -229,6 +229,7 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 					Role:    "user",
 					Content: msg.Content,
 					Media:   append([]string(nil), msg.Media...),
+					Sender:  messageSender(msg.Channel, msg.SenderID, msg.Sender.DisplayName),
 				})
 				// The new message is the answer to a question that is open.
 				al.permissions.questions.Withdraw(sessionKey)

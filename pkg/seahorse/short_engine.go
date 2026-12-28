@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -48,6 +49,10 @@ type AssembleInput struct {
 type AssembleResult struct {
 	Messages []Message `json:"messages"`
 	Summary  string    `json:"summary"` // formatted XML summaries + system prompt addition
+	// Positions says where in the conversation the messages are, counted from its start.
+	Positions []int `json:"-"`
+	// Total is how many messages the conversation has.
+	Total int `json:"-"`
 }
 
 const numSessionShards = 256
@@ -317,7 +322,20 @@ func (e *Engine) Assemble(ctx context.Context, sessionKey string, input Assemble
 		return nil, fmt.Errorf("get conversation: %w", err)
 	}
 
-	return e.assembler.Assemble(ctx, conv.ConversationID, input)
+	result, err := e.assembler.Assemble(ctx, conv.ConversationID, input)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := e.store.messageIDs(ctx, conv.ConversationID)
+	if err != nil {
+		return nil, err
+	}
+	result.Total = len(ids)
+	result.Positions = make([]int, len(result.Messages))
+	for i, msg := range result.Messages {
+		result.Positions[i], _ = slices.BinarySearch(ids, msg.ID)
+	}
+	return result, nil
 }
 
 // Compact compresses conversation history for a session.

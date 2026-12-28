@@ -126,6 +126,7 @@ func newStartedTestChannelManager(
 }
 
 type recordingProvider struct {
+	sentMessages []providers.Message // with the lines that say when they were sent
 	lastMessages []providers.Message
 	lastModel    string
 }
@@ -162,7 +163,8 @@ func (r *recordingProvider) Chat(
 	model string,
 	opts map[string]any,
 ) (*providers.LLMResponse, error) {
-	r.lastMessages = append([]providers.Message(nil), messages...)
+	r.sentMessages = append([]providers.Message(nil), messages...)
+	r.lastMessages = unsentAll(messages)
 	r.lastModel = model
 	return &providers.LLMResponse{
 		Content:   "Mock response",
@@ -530,10 +532,8 @@ func TestProcessMessage_IncludesCurrentSenderInDynamicContext(t *testing.T) {
 		t.Fatal("provider did not receive any messages")
 	}
 
-	systemPrompt := provider.lastMessages[0].Content
-	wantSender := "## Current Sender\nCurrent sender: Alice (ID: discord:123)"
-	if !strings.Contains(systemPrompt, wantSender) {
-		t.Fatalf("system prompt missing sender context %q:\n%s", wantSender, systemPrompt)
+	if sent := provider.sentMessages[len(provider.sentMessages)-1].Content; !strings.HasSuffix(sent, " by Alice (ID: discord:123)]") {
+		t.Fatalf("the message does not say who sent it: %q", sent)
 	}
 
 	lastMessage := provider.lastMessages[len(provider.lastMessages)-1]
@@ -1212,8 +1212,8 @@ func TestProcessMessage_BtwCommandIncludesRequestContextAndMedia(t *testing.T) {
 	if !strings.Contains(systemPrompt, "## Current Session\nChannel: discord\nChat ID: group-1") {
 		t.Fatalf("system prompt missing current session context:\n%s", systemPrompt)
 	}
-	if !strings.Contains(systemPrompt, "## Current Sender\nCurrent sender: Alice (ID: discord:123)") {
-		t.Fatalf("system prompt missing current sender context:\n%s", systemPrompt)
+	if sent := provider.sentMessages[len(provider.sentMessages)-1].Content; !strings.HasSuffix(sent, " by Alice (ID: discord:123)]") {
+		t.Fatalf("the question does not say who sent it: %q", sent)
 	}
 
 	lastMessage := provider.lastMessages[len(provider.lastMessages)-1]
@@ -3017,7 +3017,7 @@ func (m *handledMediaWithSteeringProvider) Chat(
 	}
 
 	for _, msg := range messages {
-		if msg.Role == "user" && msg.Content == "what about this instead?" {
+		if msg.Role == "user" && unsent(msg.Content) == "what about this instead?" {
 			return &providers.LLMResponse{Content: "Handled the queued steering message."}, nil
 		}
 	}

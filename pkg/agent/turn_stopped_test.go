@@ -201,7 +201,7 @@ func describeHistory(t *testing.T, history []providers.Message) string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		line := msg.Role + ":" + msg.Content
+		line := msg.Role + ":" + unsent(msg.Content)
 		if msg.ReasoningContent != "" {
 			line += " reasoning=" + msg.ReasoningContent
 		}
@@ -286,7 +286,6 @@ func TestStop_KeepsStreamedAnswer(t *testing.T) {
 		"assistant:Half an answer reasoning=think [stopped]",
 	}
 	expectText(t, "history", l.history(), want...)
-	want[3] = strings.TrimSuffix(want[3], " [stopped]")
 	expectText(t, "context", l.context(), want...)
 
 	streamer := l.delegate.streamers[len(l.delegate.streamers)-1]
@@ -317,7 +316,7 @@ func TestStop_DropsUnfinishedToolCalls(t *testing.T) {
 		l.wait("the tool", l.toolBusy)
 		l.stop(nil)
 		expectText(t, "history", l.history(), "user:one", "assistant:Let me look. [stopped]")
-		expectText(t, "context", l.context(), "user:one", "assistant:Let me look.")
+		expectText(t, "context", l.context(), "user:one", "assistant:Let me look. [stopped]")
 	})
 	t.Run("finished calls stay", func(t *testing.T) {
 		l := newStopLoop(t, toolStep("Let me look.", "tool_limit_test_tool", "slow_tool"), answerStep("next"))

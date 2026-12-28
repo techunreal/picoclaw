@@ -670,11 +670,9 @@ func xmlEscapeForPrompt(s string) string {
 func (cb *ContextBuilder) EstimateSystemTokens(summary string, activeSkills []string) int {
 	staticPrompt := cb.BuildSystemPromptWithCache()
 
-	// Dynamic context is small and varies per request; use a representative estimate.
-	// Actual buildDynamicContext produces ~200-400 chars of time/runtime/session info.
-	const dynamicContextChars = 300
-
-	totalChars := utf8.RuneCountInString(staticPrompt) + dynamicContextChars
+	// The addresses of the chat are not known here; they are short.
+	const addressChars = 100
+	totalChars := utf8.RuneCountInString(staticPrompt) + len(cb.buildDynamicContext("", "")) + addressChars
 
 	if skillsText := cb.buildActiveSkillsContext(activeSkills); skillsText != "" {
 		totalChars += utf8.RuneCountInString(skillsText)
@@ -972,46 +970,17 @@ func (cb *ContextBuilder) LoadBootstrapFiles() string {
 	return sb.String()
 }
 
-// buildDynamicContext returns a short dynamic context string with per-request info.
-// This changes every request (time, session) so it is NOT part of the cached prompt.
-// LLM-side KV cache reuse is achieved by each provider adapter's native mechanism:
-//   - Anthropic: per-block cache_control (ephemeral) on the static SystemParts block
-//   - OpenAI / Codex: prompt_cache_key for prefix-based caching
-//
-// See: https://docs.anthropic.com/en/docs/build-with-claude/prompt-caching
-// See: https://platform.openai.com/docs/guides/prompt-caching
-func formatCurrentSenderLine(senderID, senderDisplayName string) string {
-	senderID = strings.TrimSpace(senderID)
-	senderDisplayName = strings.TrimSpace(senderDisplayName)
-
-	switch {
-	case senderDisplayName != "" && senderID != "":
-		return fmt.Sprintf("Current sender: %s (ID: %s)", senderDisplayName, senderID)
-	case senderDisplayName != "":
-		return fmt.Sprintf("Current sender: %s", senderDisplayName)
-	case senderID != "":
-		return fmt.Sprintf("Current sender: %s", senderID)
-	default:
-		return ""
-	}
-}
-
-func (cb *ContextBuilder) buildDynamicContext(
-	channel, chatID, senderID, senderDisplayName string,
-) string {
-	now := time.Now().Format("2006-01-02 15:04 (Monday)")
-	rt := fmt.Sprintf("%s %s, Go %s", runtime.GOOS, runtime.GOARCH, runtime.Version())
-
+// buildDynamicContext returns what a chat has to know about itself. It is the same for every
+// message of the chat: providers and local servers keep what they have read only up to the
+// first difference, and the whole history comes after this. What changes with a message, such
+// as the time, is at the end of that message (withSentInfo).
+func (cb *ContextBuilder) buildDynamicContext(channel, chatID string) string {
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "## Current Time\n%s\n\n## Runtime\n%s", now, rt)
-
+	fmt.Fprintf(&sb, "## Current Time\n%s\n\n## Runtime\n%s %s, Go %s",
+		sentInfoRule, runtime.GOOS, runtime.GOARCH, runtime.Version())
 	if channel != "" && chatID != "" {
 		fmt.Fprintf(&sb, "\n\n## Current Session\nChannel: %s\nChat ID: %s", channel, chatID)
 	}
-	if senderLine := formatCurrentSenderLine(senderID, senderDisplayName); senderLine != "" {
-		fmt.Fprintf(&sb, "\n\n## Current Sender\n%s", senderLine)
-	}
-
 	return sb.String()
 }
 
@@ -1042,7 +1011,7 @@ func (cb *ContextBuilder) BuildMessagesFromPrompt(req PromptBuildRequest) []prov
 	// The default static part (identity, bootstrap, skills, memory) is cached
 	// locally to avoid repeated file I/O and string building on every call
 	// (fixes issue #607). Profile-customized static prompts are built on demand.
-	// Dynamic parts (time, session, summary) are appended per request unless the
+	// Dynamic parts (session, summary) are appended per request unless the
 	// profile suppresses PicoClaw system context.
 	// Everything is sent as a single system message for provider compatibility:
 	// - Anthropic adapter extracts messages[0] (Role=="system") and maps its content
@@ -1106,13 +1075,7 @@ func (cb *ContextBuilder) BuildMessagesFromPrompt(req PromptBuildRequest) []prov
 
 	dynamicChars := 0
 	if !req.SuppressDefaultSystemPrompt {
-		// Build short dynamic context (time, runtime, session) — changes per request
-		dynamicCtx := cb.buildDynamicContext(
-			req.Channel,
-			req.ChatID,
-			req.SenderID,
-			req.SenderDisplayName,
-		)
+		dynamicCtx := cb.buildDynamicContext(req.Channel, req.ChatID)
 		dynamicChars = len(dynamicCtx)
 		runtimePart := PromptPart{
 			ID:      "context.runtime",
@@ -1208,7 +1171,10 @@ func (cb *ContextBuilder) BuildMessagesFromPrompt(req PromptBuildRequest) []prov
 	// multimodal providers receive the uploaded image even when the user sends
 	// no accompanying text.
 	if strings.TrimSpace(req.CurrentMessage) != "" || len(req.Media) > 0 {
-		messages = append(messages, userPromptMessage(req.CurrentMessage, req.Media))
+		current := userPromptMessage(req.CurrentMessage, req.Media)
+		current.CreatedAt = req.SentAt
+		current.Sender = messageSender(req.Channel, req.SenderID, req.SenderDisplayName)
+		messages = append(messages, current)
 	}
 	if len(messages) == 0 {
 		messages = append(messages, userPromptMessage("", nil))

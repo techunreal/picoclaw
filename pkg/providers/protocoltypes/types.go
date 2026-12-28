@@ -105,6 +105,9 @@ type Message struct {
 	// Origin is set when the runtime wrote a message with the role "user". It is only
 	// for the history; providers do not get it.
 	Origin string `json:"origin,omitempty"`
+	// Sender is who wrote a message of the user in a chat with several people. Providers
+	// do not get it either.
+	Sender string `json:"sender,omitempty"`
 
 	// MediaPathTags are the "[image:/path]" tags of the files that belong to this message.
 	// The runtime sets them when it adds the paths to Content; they are not stored or sent.

@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	maxNotedChanges  = 10
-	maxNotedFileName = 120
+	maxNotedChanges = 10
+	maxNotedName    = 120
 )
 
 // undoneChanges returns the changes that the user took back while the chat still says that
@@ -54,9 +54,9 @@ func undoNote(undone []agentfiles.Change, agentID string) string {
 	var note strings.Builder
 	note.WriteString("[PicoClaw note:")
 	for i, change := range undone {
-		name := cleanFileName(change.Path)
+		name := cleanName(change.Path)
 		if change.Owner != "" && change.Owner != agentID {
-			name += `" of the agent "` + cleanFileName(change.Owner)
+			name += `" of the agent "` + cleanName(change.Owner)
 		}
 		start := " at"
 		if i > 0 {
@@ -76,31 +76,35 @@ func undoNote(undone []agentfiles.Change, agentID string) string {
 	return note.String()
 }
 
-// cleanFileName keeps a name, which can come from the model, from ending the note or its
+// cleanName keeps a name, which can come from the model or a stranger, from ending the note or its
 // line. A long name loses its middle.
-func cleanFileName(name string) string {
+func cleanName(name string) string {
 	runes := []rune(strings.Map(func(r rune) rune {
 		if !unicode.IsPrint(r) || strings.ContainsRune("[]<>\"`", r) {
 			return '_'
 		}
 		return r
 	}, name))
-	if len(runes) > maxNotedFileName {
-		half := (maxNotedFileName - 1) / 2
+	if len(runes) > maxNotedName {
+		half := (maxNotedName - 1) / 2
 		runes = slices.Concat(runes[:half], []rune("…"), runes[len(runes)-half:])
 	}
 	return string(runes)
 }
 
-// forModel returns the messages as they go to the model: text from outside is marked, and
-// the message of the user has the note about undone changes. It works on a copy and comes
-// last, so the note is in no history, log or hook, and never counts as text from outside.
+// forModel returns the messages as they go to the model: text from outside is marked, the
+// messages of the user say when they were sent, and the last one has the note about undone
+// changes. It works on a copy and comes last, so what it adds is in no history, log or hook,
+// and never counts as text from outside.
 func (ts *turnState) forModel(messages []providers.Message, turnStart int) []providers.Message {
 	at := -1
 	if ts.undoNote != "" {
 		at = messageOfTurn(messages, turnStart)
 	}
 	marked := ts.agent.Outside.Mark(messages)
+	if !turnProfileSystemPromptOff(ts.profile) {
+		marked = withSentInfo(marked)
+	}
 	if at < 0 {
 		return marked
 	}

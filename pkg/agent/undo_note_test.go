@@ -37,7 +37,7 @@ func noteIn(t *testing.T, request stepRequest) (note, message string) {
 		if msg.Role != "user" || note != "" || strings.Contains(after, noteStart) || strings.Index(after, "]") != len(after)-1 {
 			t.Errorf("the note is in the wrong place, there twice or not at the end:\n%s", request.all)
 		}
-		note, message = noteStart+after, strings.TrimSuffix(before, "\n\n")
+		note, message = noteStart+after, unsent(strings.TrimSuffix(before, "\n\n"))
 	}
 	return note, message
 }
@@ -116,6 +116,7 @@ func TestModelLearnsWhatWasUndone(t *testing.T) {
 	c.say(t, "chat", nil, "again", put(c.memory(), "1"))
 	c.say(t, "chat", nil, "after that")
 	expectNote(t, c.request(t, "after that"), "after that", "SOUL.md")
+	c.waitNote(t, "User: after that") // it is written after the turn, into the folder that goes away
 }
 
 func TestUndoNoteWhenTheLastMessageIsAnsweredAgain(t *testing.T) {
@@ -399,12 +400,12 @@ func TestFileNameCannotBreakTheUndoNote(t *testing.T) {
 		"broken\xffname":              "broken\ufffdname",
 	}
 	for name, want := range names {
-		if got := cleanFileName(name); got != want {
-			t.Errorf("cleanFileName(%q) = %q, want %q", name, got, want)
+		if got := cleanName(name); got != want {
+			t.Errorf("cleanName(%q) = %q, want %q", name, got, want)
 		}
 	}
-	long := cleanFileName("skills/demo/" + strings.Repeat("ş", 500) + "/end.md")
-	if len([]rune(long)) > maxNotedFileName || !strings.HasPrefix(long, "skills/demo/") || !strings.HasSuffix(long, "/end.md") {
+	long := cleanName("skills/demo/" + strings.Repeat("ş", 500) + "/end.md")
+	if len([]rune(long)) > maxNotedName || !strings.HasPrefix(long, "skills/demo/") || !strings.HasSuffix(long, "/end.md") {
 		t.Errorf("long name = %q", long)
 	}
 }

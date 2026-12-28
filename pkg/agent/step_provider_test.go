@@ -53,7 +53,7 @@ func (p *stepProvider) Chat(
 			done++
 		}
 	}
-	request.task = messages[task].Content
+	request.task = unsent(messages[task].Content)
 	p.mu.Lock()
 	p.requests = append(p.requests, request)
 	p.mu.Unlock()

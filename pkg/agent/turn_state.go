@@ -795,6 +795,7 @@ func normalizeMessageForComparison(msg providers.Message) providers.Message {
 	msg.PromptLayer = ""
 	msg.PromptSlot = ""
 	msg.PromptSource = ""
+	msg.CreatedAt = nil // a store can round it
 
 	if len(msg.Media) == 0 {
 		msg.Media = nil

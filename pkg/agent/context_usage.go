@@ -30,7 +30,7 @@ func computeContextUsage(agent *AgentInstance, sessionKey string) *bus.ContextUs
 	// History tokens
 	history := agent.Sessions.GetHistory(sessionKey)
 	historyTokens := 0
-	for _, m := range agent.Outside.MarkContent(history) {
+	for _, m := range withSentInfo(agent.Outside.MarkContent(history)) {
 		historyTokens += EstimateMessageTokens(m)
 	}
 

@@ -413,6 +413,25 @@ func (s *Store) GetMessageCount(ctx context.Context, convID int64) (int, error) 
 	return count, err
 }
 
+// messageIDs returns the IDs of all messages of a conversation, oldest first.
+func (s *Store) messageIDs(ctx context.Context, convID int64) ([]int64, error) {
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT message_id FROM messages WHERE conversation_id = ? ORDER BY message_id", convID)
+	if err != nil {
+		return nil, fmt.Errorf("get message ids: %w", err)
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 // GetMessageByID retrieves a single message by ID.
 func (s *Store) GetMessageByID(ctx context.Context, messageID int64) (*Message, error) {
 	var msg Message

@@ -129,65 +129,18 @@ func TestSingleSystemMessage(t *testing.T) {
 	}
 }
 
-func TestBuildMessages_CurrentSenderDynamicContext(t *testing.T) {
-	tmpDir := setupWorkspace(t, map[string]string{
-		"IDENTITY.md": "# Identity\nTest agent.",
-	})
-	defer os.RemoveAll(tmpDir)
-
-	cb := NewContextBuilder(tmpDir)
-
-	tests := []struct {
-		name              string
-		senderID          string
-		senderDisplayName string
-		wantLine          string
-		wantSection       bool
-	}{
-		{
-			name:              "both id and display name",
-			senderID:          "feishu:ou_xxx",
-			senderDisplayName: "Zhang San",
-			wantLine:          "Current sender: Zhang San (ID: feishu:ou_xxx)",
-			wantSection:       true,
-		},
-		{
-			name:              "display name only",
-			senderDisplayName: "Alice",
-			wantLine:          "Current sender: Alice",
-			wantSection:       true,
-		},
-		{
-			name:        "id only",
-			senderID:    "discord:123",
-			wantLine:    "Current sender: discord:123",
-			wantSection: true,
-		},
-		{
-			name:        "no sender info",
-			wantSection: false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			msgs := cb.BuildMessages(nil, "", "hello", nil, "discord", "chat1", tt.senderID, tt.senderDisplayName)
-			sys := msgs[0].Content
-
-			if tt.wantSection {
-				if !strings.Contains(sys, "## Current Sender") {
-					t.Fatalf("system prompt missing Current Sender section:\n%s", sys)
-				}
-				if !strings.Contains(sys, tt.wantLine) {
-					t.Fatalf("system prompt missing sender line %q:\n%s", tt.wantLine, sys)
-				}
-				return
-			}
-
-			if strings.Contains(sys, "## Current Sender") {
-				t.Fatalf("system prompt should omit Current Sender section:\n%s", sys)
-			}
-		})
+func TestMessageSender(t *testing.T) {
+	for _, tt := range []struct{ channel, id, name, want string }{
+		{"feishu", "feishu:ou_xxx", "Zhang San", "Zhang San (ID: feishu:ou_xxx)"},
+		{"discord", "", "Alice", "Alice"},
+		{"discord", "discord:123", "", "discord:123"},
+		{"discord", "", "", ""},
+		{"pico", "pico:chat", "", ""},
+		{"cli", "cron", "", ""},
+	} {
+		if got := messageSender(tt.channel, tt.id, tt.name); got != tt.want {
+			t.Errorf("messageSender(%q, %q, %q) = %q, want %q", tt.channel, tt.id, tt.name, got, tt.want)
+		}
 	}
 }
 

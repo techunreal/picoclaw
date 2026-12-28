@@ -204,6 +204,9 @@ func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipel
 
 		// Inject pending steering messages
 		if len(pendingMessages) > 0 {
+			for i, pm := range pendingMessages {
+				pendingMessages[i] = sentNow(pm)
+			}
 			resolvedPending := resolveMediaRefs(pendingMessages, al.mediaStore, maxMediaSize, 0)
 			totalContentLen := 0
 			for i, pm := range pendingMessages {
@@ -510,6 +513,7 @@ func (al *AgentLoop) askSideQuestion(
 			SessionKey: opts.SessionKey,
 			Budget:     agent.ContextWindow,
 			MaxTokens:  agent.MaxTokens,
+			Beside:     true,
 		}); err == nil && resp != nil {
 			history = resp.History
 			summary = resp.Summary
@@ -538,6 +542,7 @@ func (al *AgentLoop) askSideQuestion(
 			media,
 		)
 	}
+	promptReq.SentAt = sentNow(providers.Message{}).CreatedAt
 	promptReq.SuppressToolUseRule = true
 	promptReq.ToolUseFallback = false
 	messages := agent.ContextBuilder.BuildMessagesFromPrompt(promptReq)
@@ -647,6 +652,9 @@ func (al *AgentLoop) askSideQuestion(
 
 	callSideLLM := func(callMessages []providers.Message) (*providers.LLMResponse, error) {
 		callMessages = agent.Outside.Mark(callMessages)
+		if !promptReq.SuppressDefaultSystemPrompt {
+			callMessages = withSentInfo(callMessages)
+		}
 		if len(activeCandidates) > 1 && al.fallback != nil {
 			fbResult, err := al.fallback.ExecuteCandidate(
 				ctx,

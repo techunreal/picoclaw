@@ -28,7 +28,7 @@ func (p *turnProfileCaptureProvider) Chat(
 	model string,
 	opts map[string]any,
 ) (*providers.LLMResponse, error) {
-	p.messages = append([]providers.Message(nil), messages...)
+	p.messages = unsentAll(messages)
 	p.tools = append([]providers.ToolDefinition(nil), tools...)
 	return &providers.LLMResponse{Content: "profile response"}, nil
 }
@@ -48,7 +48,7 @@ func (p *turnProfileSideQuestionCaptureProvider) Chat(
 	model string,
 	opts map[string]any,
 ) (*providers.LLMResponse, error) {
-	p.messages = append([]providers.Message(nil), messages...)
+	p.messages = unsentAll(messages)
 	return &providers.LLMResponse{Content: "side answer"}, nil
 }
 
@@ -696,7 +696,7 @@ func (p *turnProfileToolCallProvider) Chat(
 	opts map[string]any,
 ) (*providers.LLMResponse, error) {
 	p.calls++
-	p.messages = append([]providers.Message(nil), messages...)
+	p.messages = unsentAll(messages)
 	if p.calls == 1 {
 		return &providers.LLMResponse{
 			Content: "calling disallowed",

@@ -35,6 +35,9 @@ type AssembleRequest struct {
 	SessionKey string // session identifier
 	Budget     int    // context window in tokens
 	MaxTokens  int    // max response tokens
+	// Beside is set for a question that does not belong to the running turn of the chat,
+	// which can write to the session at the same time.
+	Beside bool
 }
 
 // AssembleResponse is the output of Assemble.

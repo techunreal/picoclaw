@@ -42,12 +42,16 @@ func promptBuildRequestForTurn(
 		Summary:           summary,
 		CurrentMessage:    currentMessage,
 		Media:             append([]string(nil), media...),
+		SentAt:            ts.inputMessage().CreatedAt,
 		Channel:           ts.channel,
 		ChatID:            ts.chatID,
 		SenderID:          ts.opts.Dispatch.SenderID(),
 		SenderDisplayName: ts.opts.SenderDisplayName,
 		ActiveSkills:      activeSkillNames(ts.agent, ts.opts),
 		Overlays:          promptOverlaysForOptions(ts.opts),
+	}
+	if ts.opts.InputOrigin != "" { // the runtime wrote it
+		req.SenderID, req.SenderDisplayName = "", ""
 	}
 	hasCallableTools := true
 	if ts.profile.Enabled {
@@ -287,6 +291,11 @@ func userPromptMessage(content string, media []string) providers.Message {
 func (ts *turnState) inputMessage() providers.Message {
 	msg := userPromptMessage(ts.userMessage, ts.media)
 	msg.Origin = ts.opts.InputOrigin
+	sentAt := ts.startedAt.Round(0)
+	msg.CreatedAt = &sentAt
+	if msg.Origin == "" {
+		msg.Sender = messageSender(ts.channel, ts.opts.Dispatch.SenderID(), ts.opts.SenderDisplayName)
+	}
 	return msg
 }
 

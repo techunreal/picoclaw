@@ -140,7 +140,7 @@ func estimatePromptTokens(
 	toolDefs []providers.ToolDefinition,
 ) int {
 	msgTokens := 0
-	for _, m := range marker.Mark(messages) {
+	for _, m := range withSentInfo(marker.Mark(messages)) {
 		msgTokens += EstimateMessageTokens(m)
 	}
 	return msgTokens + EstimateToolDefsTokens(toolDefs)

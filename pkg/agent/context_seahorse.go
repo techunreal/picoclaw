@@ -120,20 +120,51 @@ func (m *seahorseContextManager) Assemble(ctx context.Context, req *AssembleRequ
 		effectiveBudget = budget / 2
 	}
 
-	result, err := m.engine.Assemble(ctx, req.SessionKey, seahorse.AssembleInput{
-		Budget: effectiveBudget,
-	})
+	input := seahorse.AssembleInput{Budget: effectiveBudget}
+	result, err := m.engine.Assemble(ctx, req.SessionKey, input)
 	if err != nil {
 		return nil, fmt.Errorf("seahorse assemble: %w", err)
 	}
+	if result == nil {
+		return &AssembleResponse{}, nil
+	}
 
+	// The database says which messages the model still reads. The messages themselves come
+	// from the session, which also knows when they were sent and by whom.
+	stored := m.storedHistory(req.SessionKey)
+	if len(stored) > 0 && result.Total != len(stored) && !req.Beside {
+		if err := m.ReconcileHistory(ctx, req.SessionKey, stored); err != nil {
+			return nil, fmt.Errorf("seahorse assemble: %w", err)
+		}
+		if result, err = m.engine.Assemble(ctx, req.SessionKey, input); err != nil {
+			return nil, fmt.Errorf("seahorse assemble: %w", err)
+		}
+	}
 	history := seahorseToProviderMessages(result)
+	if result.Total == len(stored) {
+		for i, position := range result.Positions {
+			history[i] = stored[position]
+		}
+	}
 
 	// Summary is already formatted as XML with system prompt addition by assembler
 	return &AssembleResponse{
 		History: history,
 		Summary: result.Summary,
 	}, nil
+}
+
+func (m *seahorseContextManager) storedHistory(sessionKey string) []providers.Message {
+	sessions := m.sessions
+	if m.al != nil {
+		if agent := m.al.agentForSession(sessionKey); agent != nil {
+			sessions = agent.Sessions
+		}
+	}
+	if sessions == nil {
+		return nil
+	}
+	return sessions.GetHistory(sessionKey)
 }
 
 // incognitoAgent returns the agent that holds sessionKey as an incognito session,
