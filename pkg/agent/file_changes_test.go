@@ -175,6 +175,28 @@ func TestAnswerShowsWhatItChanged(t *testing.T) {
 	}
 }
 
+func TestEditOfAFileWithWindowsLineEnds(t *testing.T) {
+	c := newChangesTest(t)
+	const content = "# Memory\r\n\r\n## Important Notes\r\n\r\n(Things to remember)\r\n"
+	c.write(t, c.memory(), content)
+	edit := func(oldText, newText string) string {
+		return call("edit_file", map[string]any{"path": c.memory(), "old_text": oldText, "new_text": newText})
+	}
+	c.say(t, "same", nil, edit("Notes\r\n\r\n(Things", "Notes\n\n(Things"))
+	c.expect(t, "same", "")
+	c.say(t, "chat", nil, edit("## Important Notes\n\n(Things to remember)", "## Important Notes\n\n(Things to remember)\n- tea"))
+	views := c.expect(t, "chat", "memory/MEMORY.md:+- tea")
+	if got := c.read(c.memory()); got != content+"- tea\r\n" {
+		t.Errorf("MEMORY.md = %q", got)
+	}
+	if len(views) != 1 {
+		return
+	}
+	if err := c.undo("chat", views[0].ID); err != nil || c.read(c.memory()) != content {
+		t.Errorf("after undoing: %v, MEMORY.md = %q", err, c.read(c.memory()))
+	}
+}
+
 func (c *changesTest) lastRequestText() string {
 	c.model.mu.Lock()
 	defer c.model.mu.Unlock()

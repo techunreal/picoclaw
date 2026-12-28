@@ -1,12 +1,12 @@
 package fstools
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"regexp"
-	"strings"
 )
 
 // EditFileTool edits a file by replacing old_text with new_text.
@@ -77,6 +77,10 @@ func (t *EditFileTool) Execute(ctx context.Context, args map[string]any) *ToolRe
 	})
 	if err != nil {
 		return ErrorResult(err.Error())
+	}
+	if bytes.Equal(beforeContent, afterContent) {
+		return SilentResult(fmt.Sprintf("The file was not changed: %s. old_text and new_text are the same, apart from "+
+			"line endings at most. edit_file always keeps the line endings of the file.", path))
 	}
 	return DiffResult(path, beforeContent, afterContent)
 }
@@ -150,6 +154,9 @@ func editFile(sysFs fileSystem, path, oldText, newText string) ([]byte, []byte, 
 		return nil, nil, err
 	}
 
+	if bytes.Equal(content, newContent) {
+		return content, content, nil
+	}
 	if err := sysFs.WriteFile(path, newContent); err != nil {
 		return nil, nil, err
 	}
@@ -166,21 +173,4 @@ func appendFile(sysFs fileSystem, path, appendContent string) error {
 
 	newContent := append(content, []byte(appendContent)...)
 	return sysFs.WriteFile(path, newContent)
-}
-
-// replaceEditContent handles the core logic of finding and replacing a single occurrence of oldText.
-func replaceEditContent(content []byte, oldText, newText string) ([]byte, error) {
-	contentStr := string(content)
-
-	if !strings.Contains(contentStr, oldText) {
-		return nil, fmt.Errorf("old_text not found in file. Make sure it matches exactly")
-	}
-
-	count := strings.Count(contentStr, oldText)
-	if count > 1 {
-		return nil, fmt.Errorf("old_text appears %d times. Please provide more context to make it unique", count)
-	}
-
-	newContent := strings.Replace(contentStr, oldText, newText, 1)
-	return []byte(newContent), nil
 }
