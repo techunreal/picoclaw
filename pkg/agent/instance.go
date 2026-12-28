@@ -43,31 +43,30 @@ type agentModelSnapshot struct {
 // AgentInstance represents a fully configured agent with its own workspace,
 // session manager, context builder, and tool registry.
 type AgentInstance struct {
-	modelMu                   *sync.RWMutex
-	switchMu                  *sync.Mutex
-	modelSnapshot             *atomic.Pointer[agentModelSnapshot]
-	ID                        string
-	Name                      string
-	Model                     string
-	Fallbacks                 []string
-	Workspace                 string
-	MaxIterations             int
-	MaxTokens                 int
-	Temperature               float64
-	ThinkingLevel             ThinkingLevel
-	ThinkingLevelConfigured   bool
-	ContextWindow             int
-	SummarizeMessageThreshold int
-	SummarizeTokenPercent     int
-	tokenScale                *tokenScale
-	Provider                  providers.LLMProvider
-	Sessions                  session.SessionStore
-	ContextBuilder            *ContextBuilder
-	Tools                     *tools.ToolRegistry
-	Definition                AgentContextDefinition
-	Subagents                 *config.SubagentsConfig
-	SkillsFilter              []string
-	MCPServerAllowlist        map[string]struct{}
+	modelMu                 *sync.RWMutex
+	switchMu                *sync.Mutex
+	modelSnapshot           *atomic.Pointer[agentModelSnapshot]
+	ID                      string
+	Name                    string
+	Model                   string
+	Fallbacks               []string
+	Workspace               string
+	MaxIterations           int
+	MaxTokens               int
+	Temperature             float64
+	ThinkingLevel           ThinkingLevel
+	ThinkingLevelConfigured bool
+	ContextWindow           int
+	SummarizeTokenPercent   int
+	tokenScale              *tokenScale
+	Provider                providers.LLMProvider
+	Sessions                session.SessionStore
+	ContextBuilder          *ContextBuilder
+	Tools                   *tools.ToolRegistry
+	Definition              AgentContextDefinition
+	Subagents               *config.SubagentsConfig
+	SkillsFilter            []string
+	MCPServerAllowlist      map[string]struct{}
 	// Outside marks text from outside in what goes to the model. Nil when switched off.
 	Outside         *outside.Marker
 	Candidates      []providers.FallbackCandidate
@@ -311,15 +310,7 @@ func NewAgentInstance(
 	thinkingLevel := parseThinkingLevel(thinkingLevelStr)
 	thinkingLevelConfigured := isConfiguredThinkingLevel(thinkingLevelStr)
 
-	summarizeMessageThreshold := defaults.SummarizeMessageThreshold
-	if summarizeMessageThreshold == 0 {
-		summarizeMessageThreshold = 20
-	}
-
-	summarizeTokenPercent := defaults.SummarizeTokenPercent
-	if summarizeTokenPercent == 0 {
-		summarizeTokenPercent = 75
-	}
+	summarizeTokenPercent := resolveSummarizePercent(cfg, defaults, model)
 
 	// Resolve fallback candidates
 	candidates := resolveModelCandidates(cfg, defaults.Provider, model, fallbacks)
@@ -410,38 +401,37 @@ func NewAgentInstance(
 	}
 
 	instance := &AgentInstance{
-		modelMu:                   &sync.RWMutex{},
-		switchMu:                  &sync.Mutex{},
-		modelSnapshot:             &atomic.Pointer[agentModelSnapshot]{},
-		ID:                        agentID,
-		Name:                      agentName,
-		Model:                     model,
-		Fallbacks:                 fallbacks,
-		Workspace:                 workspace,
-		MaxIterations:             maxIter,
-		MaxTokens:                 maxTokens,
-		Temperature:               temperature,
-		ThinkingLevel:             thinkingLevel,
-		ThinkingLevelConfigured:   thinkingLevelConfigured,
-		ContextWindow:             contextWindow,
-		SummarizeMessageThreshold: summarizeMessageThreshold,
-		SummarizeTokenPercent:     summarizeTokenPercent,
-		tokenScale:                newTokenScale(workspace),
-		Provider:                  provider,
-		Sessions:                  sessions,
-		ContextBuilder:            contextBuilder,
-		Tools:                     toolsRegistry,
-		Definition:                definition,
-		Subagents:                 subagents,
-		SkillsFilter:              skillsFilter,
-		MCPServerAllowlist:        agentMCPServerAllowlist,
-		Candidates:                candidates,
-		ImageCandidates:           imageCandidates,
-		Router:                    router,
-		LightCandidates:           lightCandidates,
-		LightProvider:             lightProvider,
-		CandidateProviders:        candidateProviders,
-		Outside:                   newOutsideMarker(cfg, workspace, readRestrict, contextBuilder),
+		modelMu:                 &sync.RWMutex{},
+		switchMu:                &sync.Mutex{},
+		modelSnapshot:           &atomic.Pointer[agentModelSnapshot]{},
+		ID:                      agentID,
+		Name:                    agentName,
+		Model:                   model,
+		Fallbacks:               fallbacks,
+		Workspace:               workspace,
+		MaxIterations:           maxIter,
+		MaxTokens:               maxTokens,
+		Temperature:             temperature,
+		ThinkingLevel:           thinkingLevel,
+		ThinkingLevelConfigured: thinkingLevelConfigured,
+		ContextWindow:           contextWindow,
+		SummarizeTokenPercent:   summarizeTokenPercent,
+		tokenScale:              newTokenScale(workspace),
+		Provider:                provider,
+		Sessions:                sessions,
+		ContextBuilder:          contextBuilder,
+		Tools:                   toolsRegistry,
+		Definition:              definition,
+		Subagents:               subagents,
+		SkillsFilter:            skillsFilter,
+		MCPServerAllowlist:      agentMCPServerAllowlist,
+		Candidates:              candidates,
+		ImageCandidates:         imageCandidates,
+		Router:                  router,
+		LightCandidates:         lightCandidates,
+		LightProvider:           lightProvider,
+		CandidateProviders:      candidateProviders,
+		Outside:                 newOutsideMarker(cfg, workspace, readRestrict, contextBuilder),
 	}
 	instance.storeModelSnapshotLocked()
 	return instance
@@ -994,6 +984,7 @@ func (a *AgentInstance) SwitchModel(cfg *config.Config, modelName string) (strin
 	a.CandidateProviders = nextCandidateProviders
 	a.ContextWindow = nextContextWindow
 	a.MaxTokens = nextMaxTokens
+	a.SummarizeTokenPercent = resolveSummarizePercent(cfg, &cfg.Agents.Defaults, modelName)
 	a.ThinkingLevel = parseThinkingLevel(resolvedCfg.ThinkingLevel)
 	a.ThinkingLevelConfigured = isConfiguredThinkingLevel(resolvedCfg.ThinkingLevel)
 	a.storeModelSnapshotLocked()
@@ -1017,6 +1008,25 @@ func (a *AgentInstance) SwitchModelSerialized(cfg *config.Config, modelName stri
 		defer a.switchMu.Unlock()
 	}
 	return a.SwitchModel(cfg, modelName)
+}
+
+// defaultSummarizePercent is how full the context gets before the chat is summarized.
+const defaultSummarizePercent = 75
+
+// resolveSummarizePercent returns the percentage of a model when it has one of its own, and
+// otherwise the one for all models.
+func resolveSummarizePercent(cfg *config.Config, defaults *config.AgentDefaults, model string) int {
+	percent := 0
+	if modelCfg := providers.FindModelConfigForContext(cfg, model); modelCfg != nil {
+		percent = modelCfg.SummarizeTokenPercent
+	}
+	if percent <= 0 && defaults != nil {
+		percent = defaults.SummarizeTokenPercent
+	}
+	if percent <= 0 {
+		return defaultSummarizePercent
+	}
+	return min(percent, 100)
 }
 
 // resolveModelMaxTokens returns the output token limit for a model: the

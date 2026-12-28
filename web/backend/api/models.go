@@ -64,6 +64,7 @@ type modelResponse struct {
 	ExtraBody            map[string]any              `json:"extra_body,omitempty"`
 	CustomHeaders        map[string]string           `json:"custom_headers,omitempty"`
 	ContextWindow        int                         `json:"context_window,omitempty"`
+	SummarizePercent     int                         `json:"summarize_token_percent,omitempty"`
 	InputCostPerMTokens  float64                     `json:"input_cost_per_million,omitempty"`
 	OutputCostPerMTokens float64                     `json:"output_cost_per_million,omitempty"`
 	Currency             string                      `json:"currency,omitempty"`
@@ -721,6 +722,7 @@ func (h *Handler) handleListModels(w http.ResponseWriter, r *http.Request) {
 			ExtraBody:            m.ExtraBody,
 			CustomHeaders:        m.CustomHeaders,
 			ContextWindow:        m.ContextWindow,
+			SummarizePercent:     m.SummarizeTokenPercent,
 			InputCostPerMTokens:  m.InputCostPerMTokens,
 			OutputCostPerMTokens: m.OutputCostPerMTokens,
 			Currency:             m.Currency,
@@ -1048,6 +1050,9 @@ func (h *Handler) updateModel(
 	// 0 clears the override and falls back to the global default.
 	if _, ok := rawFields["max_tokens"]; !ok {
 		mc.ModelConfig.MaxTokens = cfg.ModelList[idx].MaxTokens
+	}
+	if _, ok := rawFields["summarize_token_percent"]; !ok {
+		mc.ModelConfig.SummarizeTokenPercent = cfg.ModelList[idx].SummarizeTokenPercent
 	}
 	if _, ok := rawFields["input_cost_per_million"]; !ok {
 		mc.InputCostPerMTokens = cfg.ModelList[idx].InputCostPerMTokens

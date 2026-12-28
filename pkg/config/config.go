@@ -471,19 +471,21 @@ func (m *MemoryConfig) SetAutoWrite(enabled bool) {
 }
 
 type AgentDefaults struct {
-	Workspace                 string             `json:"workspace"                        env:"PICOCLAW_AGENTS_DEFAULTS_WORKSPACE"`
-	Memory                    MemoryConfig       `json:"memory,omitempty"`
-	RestrictToWorkspace       bool               `json:"restrict_to_workspace"            env:"PICOCLAW_AGENTS_DEFAULTS_RESTRICT_TO_WORKSPACE"`
-	AllowReadOutsideWorkspace bool               `json:"allow_read_outside_workspace"     env:"PICOCLAW_AGENTS_DEFAULTS_ALLOW_READ_OUTSIDE_WORKSPACE"`
-	Provider                  string             `json:"provider"                         env:"PICOCLAW_AGENTS_DEFAULTS_PROVIDER"`
-	ModelName                 string             `json:"model_name"                       env:"PICOCLAW_AGENTS_DEFAULTS_MODEL_NAME"`
-	ModelFallbacks            []string           `json:"model_fallbacks,omitempty"`
-	ImageModel                string             `json:"image_model,omitempty"            env:"PICOCLAW_AGENTS_DEFAULTS_IMAGE_MODEL"`
-	ImageModelFallbacks       []string           `json:"image_model_fallbacks,omitempty"`
-	MaxTokens                 int                `json:"max_tokens"                       env:"PICOCLAW_AGENTS_DEFAULTS_MAX_TOKENS"`
-	ContextWindow             int                `json:"context_window,omitempty"         env:"PICOCLAW_AGENTS_DEFAULTS_CONTEXT_WINDOW"`
-	Temperature               *float64           `json:"temperature,omitempty"            env:"PICOCLAW_AGENTS_DEFAULTS_TEMPERATURE"`
-	MaxToolIterations         int                `json:"max_tool_iterations"              env:"PICOCLAW_AGENTS_DEFAULTS_MAX_TOOL_ITERATIONS"`
+	Workspace                 string       `json:"workspace"                        env:"PICOCLAW_AGENTS_DEFAULTS_WORKSPACE"`
+	Memory                    MemoryConfig `json:"memory,omitempty"`
+	RestrictToWorkspace       bool         `json:"restrict_to_workspace"            env:"PICOCLAW_AGENTS_DEFAULTS_RESTRICT_TO_WORKSPACE"`
+	AllowReadOutsideWorkspace bool         `json:"allow_read_outside_workspace"     env:"PICOCLAW_AGENTS_DEFAULTS_ALLOW_READ_OUTSIDE_WORKSPACE"`
+	Provider                  string       `json:"provider"                         env:"PICOCLAW_AGENTS_DEFAULTS_PROVIDER"`
+	ModelName                 string       `json:"model_name"                       env:"PICOCLAW_AGENTS_DEFAULTS_MODEL_NAME"`
+	ModelFallbacks            []string     `json:"model_fallbacks,omitempty"`
+	ImageModel                string       `json:"image_model,omitempty"            env:"PICOCLAW_AGENTS_DEFAULTS_IMAGE_MODEL"`
+	ImageModelFallbacks       []string     `json:"image_model_fallbacks,omitempty"`
+	MaxTokens                 int          `json:"max_tokens"                       env:"PICOCLAW_AGENTS_DEFAULTS_MAX_TOKENS"`
+	ContextWindow             int          `json:"context_window,omitempty"         env:"PICOCLAW_AGENTS_DEFAULTS_CONTEXT_WINDOW"`
+	Temperature               *float64     `json:"temperature,omitempty"            env:"PICOCLAW_AGENTS_DEFAULTS_TEMPERATURE"`
+	MaxToolIterations         int          `json:"max_tool_iterations"              env:"PICOCLAW_AGENTS_DEFAULTS_MAX_TOOL_ITERATIONS"`
+	// SummarizeMessageThreshold has no effect since 0.1.75. It stays so that older versions
+	// find it after going back.
 	SummarizeMessageThreshold int                `json:"summarize_message_threshold"      env:"PICOCLAW_AGENTS_DEFAULTS_SUMMARIZE_MESSAGE_THRESHOLD"`
 	SummarizeTokenPercent     int                `json:"summarize_token_percent"          env:"PICOCLAW_AGENTS_DEFAULTS_SUMMARIZE_TOKEN_PERCENT"`
 	MaxMediaSize              int                `json:"max_media_size,omitempty"         env:"PICOCLAW_AGENTS_DEFAULTS_MAX_MEDIA_SIZE"`
@@ -881,6 +883,10 @@ type ModelConfig struct {
 	// ContextWindow is the model input context size in tokens. When zero the
 	// global default, endpoint detection, or a heuristic is used instead.
 	ContextWindow int `json:"context_window,omitempty"`
+
+	// SummarizeTokenPercent takes the place of agents.defaults.summarize_token_percent for
+	// this model. Zero is off: the setting for all models counts.
+	SummarizeTokenPercent int `json:"summarize_token_percent,omitempty"`
 
 	// Optional pricing for the usage/cost panel. Values are per one million
 	// tokens; when both are zero the model is reported without an estimated
@@ -2090,9 +2096,12 @@ func expandMultiKeyModels(models []*ModelConfig) []*ModelConfig {
 				CustomHeaders:       m.CustomHeaders,
 				ContextWindow:       m.ContextWindow,
 				UserAgent:           m.UserAgent,
-				Enabled:             m.Enabled,
-				Disabled:            m.Disabled,
-				isVirtual:           true,
+
+				SummarizeTokenPercent: m.SummarizeTokenPercent,
+
+				Enabled:   m.Enabled,
+				Disabled:  m.Disabled,
+				isVirtual: true,
 			}
 			expanded = append(expanded, additionalEntry)
 			fallbackNames = append(fallbackNames, expandedName)
@@ -2118,8 +2127,11 @@ func expandMultiKeyModels(models []*ModelConfig) []*ModelConfig {
 			CustomHeaders:       m.CustomHeaders,
 			ContextWindow:       m.ContextWindow,
 			UserAgent:           m.UserAgent,
-			Enabled:             m.Enabled,
-			Disabled:            m.Disabled,
+
+			SummarizeTokenPercent: m.SummarizeTokenPercent,
+
+			Enabled:  m.Enabled,
+			Disabled: m.Disabled,
 			// Keep the full key list on the primary entry. Virtual __key_N
 			// entries exist only at runtime, so SaveConfig must still be able to
 			// persist every key. APIKey() continues to return the first key.

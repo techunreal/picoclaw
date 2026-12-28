@@ -363,11 +363,6 @@ export function ConfigPage() {
           "Tool feedback max args length",
           { min: 0 },
         )
-        const summarizeMessageThreshold = parseIntField(
-          form.summarizeMessageThreshold,
-          "Summarize message threshold",
-          { min: 1 },
-        )
         const summarizeTokenPercent = parseIntField(
           form.summarizeTokenPercent,
           "Summarize token percent",
@@ -607,7 +602,6 @@ export function ConfigPage() {
               context_window: contextWindow,
               max_tool_iterations: maxToolIterations,
               max_parallel_turns: maxParallelTurns,
-              summarize_message_threshold: summarizeMessageThreshold,
               summarize_token_percent: summarizeTokenPercent,
               turn_profile: turnProfile,
             },

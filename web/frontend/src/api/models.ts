@@ -18,6 +18,9 @@ export interface ModelInfo {
   auth_method?: string
   // Optional per-model input context size in tokens.
   context_window?: number
+  // Percentage at which chats with this model are summarized. 0 or missing: the
+  // setting for all models.
+  summarize_token_percent?: number
   // Optional per-model output limit. Overrides agents.defaults.max_tokens.
   max_tokens?: number
   // Advanced fields

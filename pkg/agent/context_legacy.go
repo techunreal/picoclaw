@@ -87,7 +87,7 @@ func (m *legacyContextManager) maybeSummarize(sessionKey string) {
 	tokenEstimate := m.estimateTokens(agent.Outside.MarkContent(newHistory))
 	threshold := agent.ContextWindow * agent.SummarizeTokenPercent / 100
 
-	if len(newHistory) > agent.SummarizeMessageThreshold || tokenEstimate > threshold {
+	if tokenEstimate > threshold {
 		summarizeKey := agent.ID + ":" + sessionKey
 		if _, loading := m.summarizing.LoadOrStore(summarizeKey, true); !loading {
 			go func() {

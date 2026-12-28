@@ -40,6 +40,12 @@ import { Textarea } from "@/components/ui/textarea"
 import { showSaveSuccessOrRestartToast } from "@/lib/restart-required"
 import { refreshGatewayState } from "@/store/gateway"
 
+import { CompactionField } from "./compaction-field"
+import {
+  type CompactionForm,
+  compactionFormOf,
+  compactionPercent,
+} from "./compaction-form"
 import { FetchModelsDialog } from "./fetch-models-dialog"
 import {
   getEffectiveAPIBase,
@@ -75,6 +81,7 @@ interface EditForm {
   rpm: string
   maxTokensField: string
   contextWindow: string
+  compaction: CompactionForm
   maxTokens: string
   requestTimeout: string
   thinkingLevel: string
@@ -112,6 +119,7 @@ function buildInitialEditForm(model: ModelInfo): EditForm {
     rpm: model.rpm ? String(model.rpm) : "",
     maxTokensField: model.max_tokens_field ?? "",
     contextWindow: model.context_window ? String(model.context_window) : "",
+    compaction: compactionFormOf(model.summarize_token_percent),
     maxTokens: model.max_tokens ? String(model.max_tokens) : "",
     requestTimeout: model.request_timeout ? String(model.request_timeout) : "",
     thinkingLevel: model.thinking_level ?? "",
@@ -159,6 +167,7 @@ export function EditModelSheet({
     rpm: "",
     maxTokensField: "",
     contextWindow: "",
+    compaction: compactionFormOf(),
     maxTokens: "",
     requestTimeout: "",
     thinkingLevel: "",
@@ -464,6 +473,7 @@ export function EditModelSheet({
         context_window: form.contextWindow.trim()
           ? Number(form.contextWindow)
           : undefined,
+        summarize_token_percent: compactionPercent(form.compaction),
         max_tokens: form.maxTokens.trim() ? Number(form.maxTokens) : 0,
         request_timeout: form.requestTimeout
           ? Number(form.requestTimeout)
@@ -898,6 +908,13 @@ export function EditModelSheet({
                     placeholder={t("models.field.maxTokensOverridePlaceholder")}
                   />
                 </Field>
+
+                <CompactionField
+                  value={form.compaction}
+                  onChange={(compaction) =>
+                    setForm((f) => ({ ...f, compaction }))
+                  }
+                />
 
                 <Field
                   label={t("models.field.extraBody")}

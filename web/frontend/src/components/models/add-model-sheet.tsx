@@ -38,6 +38,12 @@ import { Textarea } from "@/components/ui/textarea"
 import { showSaveSuccessOrRestartToast } from "@/lib/restart-required"
 import { refreshGatewayState } from "@/store/gateway"
 
+import { CompactionField } from "./compaction-field"
+import {
+  type CompactionForm,
+  compactionFormOf,
+  compactionPercent,
+} from "./compaction-form"
 import { FetchModelsDialog } from "./fetch-models-dialog"
 import {
   getEffectiveAPIBase,
@@ -71,6 +77,7 @@ interface AddForm {
   rpm: string
   maxTokensField: string
   contextWindow: string
+  compaction: CompactionForm
   maxTokens: string
   requestTimeout: string
   thinkingLevel: string
@@ -93,6 +100,7 @@ const EMPTY_ADD_FORM: AddForm = {
   rpm: "",
   maxTokensField: "",
   contextWindow: "",
+  compaction: compactionFormOf(),
   maxTokens: "",
   requestTimeout: "",
   thinkingLevel: "",
@@ -427,6 +435,7 @@ export function AddModelSheet({
         context_window: form.contextWindow.trim()
           ? Number(form.contextWindow)
           : undefined,
+        summarize_token_percent: compactionPercent(form.compaction),
         max_tokens: form.maxTokens.trim() ? Number(form.maxTokens) : 0,
         request_timeout: form.requestTimeout
           ? Number(form.requestTimeout)
@@ -826,6 +835,13 @@ export function AddModelSheet({
                     placeholder={t("models.field.maxTokensOverridePlaceholder")}
                   />
                 </Field>
+
+                <CompactionField
+                  value={form.compaction}
+                  onChange={(compaction) =>
+                    setForm((f) => ({ ...f, compaction }))
+                  }
+                />
 
                 <Field
                   label={t("models.field.toolSchemaTransform")}

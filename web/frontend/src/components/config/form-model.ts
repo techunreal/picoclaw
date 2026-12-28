@@ -20,7 +20,6 @@ export interface CoreConfigForm {
   contextWindow: string
   maxToolIterations: string
   maxParallelTurns: string
-  summarizeMessageThreshold: string
   summarizeTokenPercent: string
   turnProfile: TurnProfileForm
   dmScope: string
@@ -134,7 +133,6 @@ export const EMPTY_FORM: CoreConfigForm = {
   contextWindow: "",
   maxToolIterations: "50",
   maxParallelTurns: "1",
-  summarizeMessageThreshold: "20",
   summarizeTokenPercent: "75",
   turnProfile: {
     enabled: false,
@@ -379,10 +377,6 @@ export function buildFormFromConfig(config: unknown): CoreConfigForm {
     maxParallelTurns: asNumberString(
       defaults.max_parallel_turns,
       EMPTY_FORM.maxParallelTurns,
-    ),
-    summarizeMessageThreshold: asNumberString(
-      defaults.summarize_message_threshold,
-      EMPTY_FORM.summarizeMessageThreshold,
     ),
     summarizeTokenPercent: asNumberString(
       defaults.summarize_token_percent,
