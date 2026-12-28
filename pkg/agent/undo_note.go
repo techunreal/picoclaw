@@ -9,7 +9,6 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/agentfiles"
 	"github.com/sipeed/picoclaw/pkg/providers"
-	"github.com/sipeed/picoclaw/pkg/tokenizer"
 )
 
 const (
@@ -134,7 +133,7 @@ func (ts *turnState) undoNoteTokens() int {
 	if ts.undoNote == "" {
 		return 0
 	}
-	return tokenizer.EstimateMessageTokens(providers.Message{Content: ts.undoNote})
+	return ts.agent.tokens(EstimateMessageTokens(providers.Message{Content: ts.undoNote}))
 }
 
 // historyWindow is the room for everything but the note, which is added last.

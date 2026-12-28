@@ -28,6 +28,8 @@ type stepProvider struct {
 	refused  bool
 	started  chan struct{}
 	release  chan struct{}
+	// usage makes up what the model says that it has read. It gets the estimated size.
+	usage func(estimated int) *providers.UsageInfo
 }
 
 type stepRequest struct {
@@ -38,8 +40,16 @@ type stepRequest struct {
 }
 
 func (p *stepProvider) Chat(
-	ctx context.Context, messages []providers.Message, _ []providers.ToolDefinition, _ string, _ map[string]any,
+	ctx context.Context, messages []providers.Message, defs []providers.ToolDefinition, _ string, _ map[string]any,
 ) (*providers.LLMResponse, error) {
+	response, err := p.answer(ctx, messages)
+	if response != nil && p.usage != nil {
+		response.Usage = p.usage(estimateSent(messages, defs))
+	}
+	return response, err
+}
+
+func (p *stepProvider) answer(ctx context.Context, messages []providers.Message) (*providers.LLMResponse, error) {
 	task, done := 0, 0
 	request := stepRequest{messages: slices.Clone(messages)}
 	for i, msg := range messages {

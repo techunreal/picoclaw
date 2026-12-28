@@ -33,6 +33,9 @@ func computeContextUsage(agent *AgentInstance, sessionKey string) *bus.ContextUs
 	for _, m := range withSentInfo(agent.Outside.MarkContent(history)) {
 		historyTokens += EstimateMessageTokens(m)
 	}
+	count := func(estimated int) int {
+		return agent.tokenScale.tokens(modelScaleKey(model.Candidates, model.Model), estimated)
+	}
 
 	// System message tokens: uses EstimateSystemTokens which mirrors
 	// the full system message composition in BuildMessages (static prompt,
@@ -46,7 +49,8 @@ func computeContextUsage(agent *AgentInstance, sessionKey string) *bus.ContextUs
 	}
 
 	// Used = history + system (includes summary) + tools
-	usedTokens := historyTokens + systemTokens + toolTokens
+	historyTokens, systemTokens, skillTokens = count(historyTokens), count(systemTokens), count(skillTokens)
+	usedTokens := historyTokens + systemTokens + count(toolTokens)
 
 	// Effective budget = contextWindow minus output reserve (maxTokens)
 	effectiveWindow := contextWindow - model.MaxTokens

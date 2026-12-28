@@ -65,7 +65,7 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 
 	if !ts.opts.NoHistory {
 		toolDefs := filterToolsByTurnProfile(ts.agent.Tools.ToProviderDefs(), ts.profile)
-		if isOverContextBudget(ts.agent.Outside, ts.historyWindow(), messages, toolDefs, ts.agent.MaxTokens) {
+		if isOverContextBudget(ts.agent.promptTokens, ts.historyWindow(), messages, toolDefs, ts.agent.MaxTokens) {
 			logger.WarnCF("agent", "Proactive compression: context budget exceeded before LLM call",
 				map[string]any{"session_key": ts.sessionKey})
 			if err := p.ContextManager.Compact(ctx, &CompactRequest{
@@ -90,7 +90,7 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 			originalHistoryCount := len(history)
 			var fit bool
 			history, messages, fit = trimHistoryToFitContextWindow(
-				ts.agent.Outside,
+				ts.agent.promptTokens,
 				history,
 				func(trimmedHistory []providers.Message) []providers.Message {
 					rebuildPromptReq := promptBuildRequestForTurn(
@@ -128,7 +128,7 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 				}
 			}
 			if !fit {
-				promptTokens := estimatePromptTokens(ts.agent.Outside, messages, toolDefs) + ts.undoNoteTokens()
+				promptTokens := ts.agent.promptTokens(messages, toolDefs) + ts.undoNoteTokens()
 				logger.WarnCF("agent", "Context still exceeds budget after compaction and trimming; refusing to call the model", map[string]any{
 					"session_key":    ts.sessionKey,
 					"history_msgs":   len(history),

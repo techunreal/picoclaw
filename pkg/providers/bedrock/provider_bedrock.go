@@ -418,6 +418,7 @@ func parseStreamResponse(
 						) + int(
 							aws.ToInt32(e.Value.Usage.OutputTokens),
 						),
+						CachedPromptTokens: cachedTokens(e.Value.Usage),
 					}
 				}
 			}
@@ -794,6 +795,8 @@ func parseResponse(output *bedrockruntime.ConverseOutput) (*LLMResponse, error) 
 			PromptTokens:     int(aws.ToInt32(output.Usage.InputTokens)),
 			CompletionTokens: int(aws.ToInt32(output.Usage.OutputTokens)),
 			TotalTokens:      int(aws.ToInt32(output.Usage.InputTokens)) + int(aws.ToInt32(output.Usage.OutputTokens)),
+
+			CachedPromptTokens: cachedTokens(output.Usage),
 		}
 	}
 
@@ -830,4 +833,8 @@ func isSSOTokenError(err error) bool {
 	}
 
 	return false
+}
+
+func cachedTokens(usage *types.TokenUsage) int {
+	return int(aws.ToInt32(usage.CacheReadInputTokens)) + int(aws.ToInt32(usage.CacheWriteInputTokens))
 }

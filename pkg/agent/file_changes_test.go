@@ -249,8 +249,12 @@ func TestChangesOfSubAgentsAreInTheChat(t *testing.T) {
 		defer c.page.mu.Unlock()
 		return len(c.page.shown["pico:later"]) == 1
 	})
-	c.waitQuiet(t, 0)
 	c.expect(t, "later", "SOUL.md:+late")
+	// The agent also reads the result, and stores its answer.
+	waitUntil(t, "the agent did not read the result", func() bool {
+		return strings.Contains(c.lastRequestText(), "[Background task finished]")
+	})
+	c.waitQuiet(t, 0)
 }
 
 func TestReplacedAnswerKeepsItsChanges(t *testing.T) {

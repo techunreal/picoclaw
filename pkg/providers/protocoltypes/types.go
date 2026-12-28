@@ -56,6 +56,9 @@ type UsageInfo struct {
 	PromptTokens     int `json:"prompt_tokens"`
 	CompletionTokens int `json:"completion_tokens"`
 	TotalTokens      int `json:"total_tokens"`
+	// CachedPromptTokens are read by the model but not in PromptTokens. Only some providers
+	// count them apart.
+	CachedPromptTokens int `json:"-"`
 }
 
 // CacheControl marks a content block for LLM-side prefix caching.

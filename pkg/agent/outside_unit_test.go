@@ -68,7 +68,7 @@ func TestBudgetCountsWhatTheMarkerAdds(t *testing.T) {
 	if marked < plain+280 {
 		t.Errorf("tokens: %d without, %d with the marker", plain, marked)
 	}
-	if isOverContextBudget(nil, plain+10, messages, nil, 0) || !isOverContextBudget(marker, plain+10, messages, nil, 0) {
+	if isOverContextBudget(countPlain, plain+10, messages, nil, 0) || !isOverContextBudget((&AgentInstance{Outside: marker}).promptTokens, plain+10, messages, nil, 0) {
 		t.Error("the budget does not count the marker")
 	}
 }

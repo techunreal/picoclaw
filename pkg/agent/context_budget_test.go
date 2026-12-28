@@ -696,9 +696,9 @@ func TestIsOverContextBudget(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := isOverContextBudget(nil, tt.contextWindow, tt.messages, tt.toolDefs, tt.maxTokens)
+			got := isOverContextBudget(countPlain, tt.contextWindow, tt.messages, tt.toolDefs, tt.maxTokens)
 			if got != tt.want {
-				t.Errorf("isOverContextBudget(nil, ) = %v, want %v", got, tt.want)
+				t.Errorf("isOverContextBudget(countPlain, ) = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -835,12 +835,12 @@ func TestIsOverContextBudget_RealisticSession(t *testing.T) {
 	}
 
 	// With a large context window, should be within budget.
-	if isOverContextBudget(nil, 131072, messages, tools, 32768) {
+	if isOverContextBudget(countPlain, 131072, messages, tools, 32768) {
 		t.Error("realistic session should be within 131072 context window")
 	}
 
 	// With a tiny context window, should exceed budget.
-	if !isOverContextBudget(nil, 500, messages, tools, 32768) {
+	if !isOverContextBudget(countPlain, 500, messages, tools, 32768) {
 		t.Error("realistic session should exceed 500 context window")
 	}
 }
@@ -860,7 +860,7 @@ func TestTrimHistoryToFitContextWindow_DropsOldestTurns(t *testing.T) {
 	}
 
 	trimmedHistory, messages, fit := trimHistoryToFitContextWindow(
-		nil,
+		countPlain,
 		history,
 		build,
 		700,
@@ -877,7 +877,7 @@ func TestTrimHistoryToFitContextWindow_DropsOldestTurns(t *testing.T) {
 	if trimmedHistory[0].Content != history[2].Content {
 		t.Fatalf("first kept message = %q, want second turn start", trimmedHistory[0].Content)
 	}
-	if isOverContextBudget(nil, 700, messages, nil, 0) {
+	if isOverContextBudget(countPlain, 700, messages, nil, 0) {
 		t.Fatal("trimmed messages should be within budget")
 	}
 }
@@ -889,7 +889,7 @@ func TestTrimHistoryToFitContextWindow_ClearsSingleOversizedTurn(t *testing.T) {
 	}
 
 	trimmedHistory, messages, fit := trimHistoryToFitContextWindow(
-		nil,
+		countPlain,
 		history,
 		func(history []providers.Message) []providers.Message {
 			return append([]providers.Message(nil), history...)
@@ -928,7 +928,7 @@ func TestTrimHistoryToFitContextWindow_KeepsMinimumTurns(t *testing.T) {
 	// retention floor and report that the prompt does not fit instead of
 	// dropping every message.
 	trimmedHistory, _, fit := trimHistoryToFitContextWindow(
-		nil,
+		countPlain,
 		history,
 		build,
 		100,
@@ -955,4 +955,8 @@ func TestContextBudgetError_MessageListsNumbers(t *testing.T) {
 			t.Fatalf("contextBudgetError message = %q, want it to contain %q", msg, want)
 		}
 	}
+}
+
+func countPlain(messages []providers.Message, toolDefs []providers.ToolDefinition) int {
+	return estimatePromptTokens(nil, messages, toolDefs)
 }

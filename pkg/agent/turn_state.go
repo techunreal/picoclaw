@@ -149,6 +149,8 @@ type turnExecution struct {
 	gracefulTerminal    bool
 	calledProvider      providers.LLMProvider // the one that gave response, also after a fallback
 	calledModel         string
+	calledKey           string // of the model, for tokenScale
+	sentTokens          int    // estimated size of the last request; 0 when it says nothing
 	ownedProviders      []providers.LLMProvider
 
 	// Phase tracking

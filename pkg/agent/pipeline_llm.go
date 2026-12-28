@@ -147,6 +147,8 @@ func (p *Pipeline) CallLLM(
 
 		exec.calledProvider, exec.calledModel = exec.activeProvider, exec.llmModel
 		activeTools := ts.agent.Tools.UsableBy(exec.activeProvider, toolDefsForCall)
+		exec.calledKey = modelScaleKey(exec.activeCandidates, exec.llmModel)
+		exec.sentTokens = estimateSent(messagesForCall, activeTools)
 
 		if response, handled, streamErr := p.tryConfiguredStreamingLLM(
 			providerCtx,
@@ -185,6 +187,7 @@ func (p *Pipeline) CallLLM(
 			exec.suppressReasoning = shouldSuppressReasoningFor(candidateThinking)
 			// web_search uses the search of the model that asked for it.
 			exec.calledProvider, exec.calledModel = candidateProvider, candidate.Model
+			exec.calledKey = providers.ModelKey(candidate.Provider, candidate.Model)
 			candidateTools := ts.agent.Tools.UsableBy(candidateProvider, toolDefsForCall)
 			return candidateProvider.Chat(ctx, messagesForCall, candidateTools, candidate.Model, callOpts)
 		}
@@ -380,7 +383,7 @@ func (p *Pipeline) CallLLM(
 			var fit bool
 			var trimmedStableHistory []providers.Message
 			trimmedStableHistory, exec.callMessages, fit = trimHistoryToFitContextWindow(
-				ts.agent.Outside,
+				ts.agent.promptTokens,
 				stableHistory,
 				func(trimmedHistory []providers.Message) []providers.Message {
 					rebuilt := buildMessages(trimmedHistory)
@@ -451,6 +454,8 @@ func (p *Pipeline) CallLLM(
 			})
 		return ControlBreak, fmt.Errorf("LLM call failed after retries: %w", err)
 	}
+
+	ts.learnPromptSize(exec)
 
 	// AfterLLM hook
 	if p.Hooks != nil {

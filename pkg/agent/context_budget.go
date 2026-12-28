@@ -146,17 +146,25 @@ func estimatePromptTokens(
 	return msgTokens + EstimateToolDefsTokens(toolDefs)
 }
 
+// promptCounter returns the size of a prompt without the output reservation.
+type promptCounter func(messages []providers.Message, toolDefs []providers.ToolDefinition) int
+
+// promptTokens counts a prompt as the model of the agent does.
+func (a *AgentInstance) promptTokens(messages []providers.Message, toolDefs []providers.ToolDefinition) int {
+	return a.tokens(estimatePromptTokens(a.Outside, messages, toolDefs))
+}
+
 // isOverContextBudget checks whether the assembled messages plus tool definitions
 // and output reserve would exceed the model's context window. This enables
 // proactive compression before calling the LLM, rather than reacting to 400 errors.
 func isOverContextBudget(
-	marker *outside.Marker,
+	count promptCounter,
 	contextWindow int,
 	messages []providers.Message,
 	toolDefs []providers.ToolDefinition,
 	maxTokens int,
 ) bool {
-	total := estimatePromptTokens(marker, messages, toolDefs) + maxTokens
+	total := count(messages, toolDefs) + maxTokens
 
 	return total > contextWindow
 }
@@ -170,7 +178,7 @@ func isOverContextBudget(
 // task: the summary and the last minTurns turns survive even when the prompt
 // still does not fit (fit reports false in that case).
 func trimHistoryToFitContextWindow(
-	marker *outside.Marker,
+	count promptCounter,
 	history []providers.Message,
 	build func([]providers.Message) []providers.Message,
 	contextWindow int,
@@ -183,7 +191,7 @@ func trimHistoryToFitContextWindow(
 	}
 
 	messages := build(history)
-	if !isOverContextBudget(marker, contextWindow, messages, toolDefs, maxTokens) {
+	if !isOverContextBudget(count, contextWindow, messages, toolDefs, maxTokens) {
 		return history, messages, true
 	}
 
@@ -201,13 +209,13 @@ func trimHistoryToFitContextWindow(
 		}
 
 		messages = build(trimmedHistory)
-		if !isOverContextBudget(marker, contextWindow, messages, toolDefs, maxTokens) {
+		if !isOverContextBudget(count, contextWindow, messages, toolDefs, maxTokens) {
 			return trimmedHistory, messages, true
 		}
 	}
 
 	messages = build(trimmedHistory)
-	return trimmedHistory, messages, !isOverContextBudget(marker, contextWindow, messages, toolDefs, maxTokens)
+	return trimmedHistory, messages, !isOverContextBudget(count, contextWindow, messages, toolDefs, maxTokens)
 }
 
 func nextHistoryTrimStart(history []providers.Message) int {
