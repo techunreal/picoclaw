@@ -171,3 +171,50 @@ func TestMessageDuringTheCompactCommandIsAnswered(t *testing.T) {
 		t.Errorf("the message was not answered with the summary: %q", seen.task)
 	}
 }
+
+// The meter shows the size of the prompt, by the same count that starts a summary.
+func TestMeterCountsWhatTheModelReads(t *testing.T) {
+	for _, manager := range []string{"seahorse", "legacy"} {
+		t.Run(manager, func(t *testing.T) {
+			c := newCompactionTest(t, 100_000)
+			if manager == "legacy" {
+				database := c.al.contextManager
+				c.al.contextManager = &legacyContextManager{al: c.al}
+				t.Cleanup(func() { _ = database.(*seahorseContextManager).Close() })
+			}
+			c.fill(t, "chat", "topic", 6, nil)
+			check := func(when string) int {
+				t.Helper()
+				key, room := c.key(t, "chat"), c.agent.contextRoom()
+				usage := c.al.contextUsage(c.agent, key)
+				resp, err := c.al.contextManager.Assemble(t.Context(), &AssembleRequest{SessionKey: key})
+				if err != nil {
+					t.Fatal(err)
+				}
+				opts := processOptions{Dispatch: DispatchRequest{SessionKey: key}}
+				normalizeProcessOptionsInPlace(&opts)
+				ts := newTurnState(c.agent, opts, c.al.newTurnEventScope(c.agent.ID, key, nil))
+				want := c.agent.promptTokens(NewPipeline(c.al).buildMessages(ts, resp.History, resp.Summary,
+					len(resp.History)), c.agent.Tools.ToProviderDefs())
+				if diff := usage.UsedTokens - want; diff < -want/50 || diff > want/50 {
+					t.Errorf("%s: the meter says %d, the prompt has %d", when, usage.UsedTokens, want)
+				}
+				if usage.SummarizeAtTokens != room.limit || usage.CompressAtTokens != room.usable {
+					t.Errorf("%s: summarize at %d of %d, want %d of %d", when,
+						usage.SummarizeAtTokens, usage.CompressAtTokens, room.limit, room.usable)
+				}
+				if usage.UsedPercent != usage.UsedTokens*100/room.usable {
+					t.Errorf("%s: %d percent", when, usage.UsedPercent)
+				}
+				return usage.UsedTokens
+			}
+			before := check("before")
+			if _, _, err := c.compact(t, "chat", ""); err != nil {
+				t.Fatal(err)
+			}
+			if after := check("after"); after > before-1500 {
+				t.Errorf("the meter went from %d to %d", before, after)
+			}
+		})
+	}
+}

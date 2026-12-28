@@ -52,11 +52,11 @@ func TestPromptSizeIsCorrectedByTheAnswers(t *testing.T) {
 	question := strings.Repeat("some words ", 400)
 	s.say(t, "chat", nil, question) // the answer has no usage
 	key := s.chat("chat")[0].Meta.Key
-	estimated := computeContextUsage(agent, key).UsedTokens
+	estimated := s.al.contextUsage(agent, key).UsedTokens
 
 	s.model.usage = func(estimated int) *providers.UsageInfo { return &providers.UsageInfo{PromptTokens: estimated / 2} }
 	s.say(t, "chat", nil, "next")
-	corrected := computeContextUsage(agent, key).UsedTokens
+	corrected := s.al.contextUsage(agent, key).UsedTokens
 	if want := float64(estimated) * 0.5 * tokenScaleMargin; float64(corrected) < want*0.95 || float64(corrected) > want*1.1 {
 		t.Errorf("the meter says %d, want about %.0f (it was %d)", corrected, want, estimated)
 	}
@@ -64,7 +64,7 @@ func TestPromptSizeIsCorrectedByTheAnswers(t *testing.T) {
 		return &providers.UsageInfo{PromptTokens: 5, CachedPromptTokens: estimated/2 - 5}
 	}
 	s.say(t, "chat", nil, "and again")
-	if again := computeContextUsage(agent, key).UsedTokens; again < corrected {
+	if again := s.al.contextUsage(agent, key).UsedTokens; again < corrected {
 		t.Errorf("text from the cache is not counted: %d after %d", again, corrected)
 	}
 }

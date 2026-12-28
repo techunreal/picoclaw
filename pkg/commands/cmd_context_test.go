@@ -24,9 +24,9 @@ func TestFormatContextStatsShowsSystemAndInputBudget(t *testing.T) {
 		"Used: ~50000 / 65536 tokens (76%)",
 		"History: ~40000 tokens",
 		"System: ~8000 tokens (skills ~5000)",
-		"Input budget: 57344 tokens (compress at)",
+		"Input budget: 57344 tokens",
 		"Summarize at: 49152 tokens",
-		"Compression progress: 87%",
+		"Used of the budget: 87%",
 		"Remaining: ~7344 tokens",
 	} {
 		if !strings.Contains(out, want) {

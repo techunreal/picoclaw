@@ -65,7 +65,7 @@ func (p *Pipeline) Finalize(
 		}
 	}
 
-	contextUsage := computeContextUsage(ts.agent, ts.sessionKey)
+	contextUsage := al.turnContextUsage(ts)
 	streamErr := finalizeConfiguredStreamingLLM(turnCtx, ts, exec, finalContent, contextUsage)
 	// If streaming never became visible, keep the legacy Pico interim publish path
 	// so the final answer is still delivered outside normal SendResponse.

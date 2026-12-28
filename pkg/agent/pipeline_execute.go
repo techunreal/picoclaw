@@ -120,7 +120,7 @@ func (p *Pipeline) ExecuteTools(
 
 	// Push the post-tool context size to the open stream before the next LLM
 	// call starts, so the context ring grows during a long turn.
-	defer publishStreamingContextUsage(turnCtx, ts, exec)
+	defer al.publishStreamingContextUsage(turnCtx, ts, exec)
 
 	ts.setPhase(TurnPhaseTools)
 	messages := exec.messages

@@ -492,11 +492,11 @@ func (p *streamingChunkPublisher) UpdateContextUsage(ctx context.Context, usage 
 
 // publishStreamingContextUsage is best effort: a missing streamer or a closed
 // stream never fails the tool loop.
-func publishStreamingContextUsage(ctx context.Context, ts *turnState, exec *turnExecution) {
+func (al *AgentLoop) publishStreamingContextUsage(ctx context.Context, ts *turnState, exec *turnExecution) {
 	if ts == nil || exec == nil || exec.streamingPublisher == nil {
 		return
 	}
-	usage := computeContextUsage(ts.agent, ts.sessionKey)
+	usage := al.turnContextUsage(ts)
 	if usage == nil {
 		return
 	}

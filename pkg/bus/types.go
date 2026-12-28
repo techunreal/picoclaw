@@ -69,11 +69,11 @@ type OutboundScope struct {
 type ContextUsage struct {
 	UsedTokens        int `json:"used_tokens"`
 	TotalTokens       int `json:"total_tokens"`            // model context window
-	HistoryTokens     int `json:"history_tokens"`          // history-message tokens only (what maybeSummarize checks)
+	HistoryTokens     int `json:"history_tokens"`          // messages that the model still reads
 	SystemTokens      int `json:"system_tokens,omitempty"` // system prompt, including injected skills
 	SkillTokens       int `json:"skill_tokens,omitempty"`  // portion of SystemTokens contributed by skills
-	CompressAtTokens  int `json:"compress_at_tokens"`      // hard budget compression threshold (contextWindow - maxTokens)
-	SummarizeAtTokens int `json:"summarize_at_tokens"`     // soft summarization trigger (vs history tokens)
+	CompressAtTokens  int `json:"compress_at_tokens"`      // input budget (contextWindow - maxTokens)
+	SummarizeAtTokens int `json:"summarize_at_tokens"`     // the chat is summarized when UsedTokens passes this
 	UsedPercent       int `json:"used_percent"`            // 0-100, relative to compressAt
 }
 

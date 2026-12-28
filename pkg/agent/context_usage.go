@@ -1,96 +1,74 @@
 package agent
 
 import (
+	"context"
+
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/outside"
 	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
-// computeContextUsage estimates current context window consumption for the
-// given agent and session. Includes history, system prompt (with dynamic context,
-// summary, and skills — mirroring BuildMessages composition), and tool definitions.
-// The output reserve (MaxTokens) is not counted as "used" but reduces the
-// effective budget, matching isOverContextBudget's compression trigger:
-//
-//	compress when: history + system + tools + maxTokens > contextWindow
-//	equivalent to: history + system + tools > contextWindow - maxTokens
-//
-// Returns nil when the agent or session is unavailable.
-func computeContextUsage(agent *AgentInstance, sessionKey string) *bus.ContextUsage {
+// contextUsage is what the meter of a chat shows: the size of the prompt that the next message
+// would be sent with, and the size at which the chat is summarized. Both come from the same
+// count as in fitContext. It returns nil when the agent or the size of its context is unknown.
+func (al *AgentLoop) contextUsage(agent *AgentInstance, sessionKey string) *bus.ContextUsage {
 	if agent == nil || agent.Sessions == nil {
 		return nil
 	}
 	// The model can be changed while an answer is being published.
 	model := agent.ModelSnapshot()
-	contextWindow := model.ContextWindow
-	if contextWindow <= 0 {
+	if model.ContextWindow <= 0 {
 		return nil
 	}
+	room := newContextRoom(model.ContextWindow, model.MaxTokens, model.SummarizeTokenPercent)
+	key := modelScaleKey(model.Candidates, model.Model)
+	count := func(estimated int) int { return agent.tokenScale.tokens(key, estimated) }
 
-	// History tokens
-	history := agent.Sessions.GetHistory(sessionKey)
+	history, summary := al.readByModel(agent, sessionKey)
 	historyTokens := 0
 	for _, m := range withSentInfo(agent.Outside.MarkContent(history)) {
 		historyTokens += EstimateMessageTokens(m)
 	}
-	count := func(estimated int) int {
-		return agent.tokenScale.tokens(modelScaleKey(model.Candidates, model.Model), estimated)
-	}
-
-	// System message tokens: uses EstimateSystemTokens which mirrors
-	// the full system message composition in BuildMessages (static prompt,
-	// dynamic context, active skills, summary with wrapping prefix).
-	systemTokens, skillTokens := estimateSystemContextTokens(agent, sessionKey, agent.Sessions.GetSummary(sessionKey))
-
-	// Tool definition tokens
+	systemTokens, skillTokens := estimateSystemContextTokens(agent, sessionKey, summary)
 	toolTokens := 0
 	if agent.Tools != nil {
 		toolTokens = EstimateToolDefsTokens(agent.Tools.ToProviderDefs())
 	}
 
-	// Used = history + system (includes summary) + tools
-	historyTokens, systemTokens, skillTokens = count(historyTokens), count(systemTokens), count(skillTokens)
-	usedTokens := historyTokens + systemTokens + count(toolTokens)
-
-	// Effective budget = contextWindow minus output reserve (maxTokens)
-	effectiveWindow := contextWindow - model.MaxTokens
-	if effectiveWindow < 0 {
-		effectiveWindow = contextWindow
-	}
-
-	// compressAt = effectiveWindow: aligns with isOverContextBudget's
-	// proactive trigger (msgTokens + toolTokens + maxTokens > contextWindow).
-	compressAt := effectiveWindow
-
-	// summarizeAt = soft summarization trigger: matches maybeSummarize's
-	// threshold (contextWindow * SummarizeTokenPercent / 100).
-	//
-	// The engine compares this against history-message tokens ONLY (not
-	// UsedTokens).  HistoryTokens is exposed alongside UsedTokens so the
-	// UI can show both values and avoid user confusion.
-	summarizeAt := contextWindow * model.SummarizeTokenPercent / 100
-	if summarizeAt <= 0 {
-		summarizeAt = compressAt
-	}
-
-	usedPercent := 0
-	if compressAt > 0 {
-		usedPercent = usedTokens * 100 / compressAt
-	}
-	if usedPercent > 100 {
-		usedPercent = 100
-	}
-
+	historyTokens, systemTokens = count(historyTokens), count(systemTokens)
+	used := historyTokens + systemTokens + count(toolTokens)
 	return &bus.ContextUsage{
-		UsedTokens:        usedTokens,
-		TotalTokens:       contextWindow,
+		UsedTokens:        used,
+		TotalTokens:       model.ContextWindow,
 		HistoryTokens:     historyTokens,
 		SystemTokens:      systemTokens,
-		SkillTokens:       skillTokens,
-		CompressAtTokens:  compressAt,
-		SummarizeAtTokens: summarizeAt,
-		UsedPercent:       usedPercent,
+		SkillTokens:       count(skillTokens),
+		CompressAtTokens:  room.usable,
+		SummarizeAtTokens: room.limit,
+		UsedPercent:       min(used*100/max(room.usable, 1), 100),
 	}
+}
+
+// turnContextUsage is contextUsage for a running turn. A turn without a chat, such as that of
+// a sub-agent, has no meter.
+func (al *AgentLoop) turnContextUsage(ts *turnState) *bus.ContextUsage {
+	if ts.opts.NoHistory {
+		return nil
+	}
+	return al.contextUsage(ts.agent, ts.sessionKey)
+}
+
+// readByModel returns the messages that the model still reads, and the summary of the others.
+func (al *AgentLoop) readByModel(agent *AgentInstance, sessionKey string) ([]providers.Message, string) {
+	if al.contextManager != nil {
+		// The turn that is running may be writing to the chat.
+		resp, err := al.contextManager.Assemble(context.Background(),
+			&AssembleRequest{SessionKey: sessionKey, Beside: true})
+		if err == nil && resp != nil {
+			return resp.History, resp.Summary
+		}
+	}
+	return agent.Sessions.GetHistory(sessionKey), agent.Sessions.GetSummary(sessionKey)
 }
 
 // estimateSystemContextTokens returns the system-prompt token estimate and the

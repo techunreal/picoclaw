@@ -330,7 +330,7 @@ func (al *AgentLoop) buildCommandsRuntime(
 			if opts == nil || agent.Sessions == nil {
 				return nil
 			}
-			usage := computeContextUsage(agent, opts.SessionKey)
+			usage := al.contextUsage(agent, opts.SessionKey)
 			if usage == nil {
 				return nil
 			}

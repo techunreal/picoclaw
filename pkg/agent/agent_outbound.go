@@ -97,7 +97,7 @@ func (al *AgentLoop) PublishResponseIfNeeded(ctx context.Context, channel, chatI
 		Content:    response,
 	}
 	if sessionKey != "" {
-		msg.ContextUsage = computeContextUsage(al.agentForSession(sessionKey), sessionKey)
+		msg.ContextUsage = al.contextUsage(al.agentForSession(sessionKey), sessionKey)
 	}
 	markFinalOutbound(&msg)
 	al.bus.PublishOutbound(ctx, msg)
@@ -228,7 +228,7 @@ func (al *AgentLoop) publishPicoToolCallInterim(
 	duplicateToolCallContent := len(visibleToolCalls) > 0 &&
 		utils.ToolCallExplanationDuplicatesContent(content, toolCalls)
 
-	contextUsage := computeContextUsage(ts.agent, ts.sessionKey)
+	contextUsage := al.turnContextUsage(ts)
 
 	if strings.TrimSpace(content) != "" && !duplicateToolCallContent {
 		pubCtx, pubCancel := context.WithTimeout(ctx, 3*time.Second)
