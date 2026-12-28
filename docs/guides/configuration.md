@@ -384,6 +384,9 @@ When `restrict_to_workspace: true`, the following tools are sandboxed:
 | `append_file` | Append to files  | Only files within workspace            |
 | `exec`        | Execute commands | Command paths must be within workspace |
 
+`edit_file` keeps the line endings of the file: new lines get CRLF or LF as the file has them. To convert the line endings
+of a file, use `write_file`.
+
 #### Additional Exec Protection
 
 Even with `restrict_to_workspace: false`, the `exec` tool blocks these dangerous commands:

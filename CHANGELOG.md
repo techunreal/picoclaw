@@ -6,6 +6,23 @@ All notable changes to this fork of PicoClaw. Versions use the
 Earlier versions up to `0.1.27` are recorded as git tags. This file starts
 with the first batch that was built locally before tagging.
 
+## [0.1.74.1] - 2026-12-28
+
+### Changed
+- `edit_file` always keeps the line endings of the file, so it can no longer convert them. `write_file` can.
+- Hooks for `before_llm` do not see the note about undone changes.
+
+### Fixed
+- **After Undo, the agent could still say that its text is saved.** The note about it came before the whole
+  chat and without a time, so a model could take it for something older. It is now in the last message of the
+  user, only in what is sent to the model, and says what was undone and when. Changes of the same file that
+  were undone one after another are all named.
+- **`edit_file` did not find several lines in a file with Windows line endings (CRLF).** It now finds them, and
+  new lines get the line endings of the file. Before, such a change could also leave single lines with other
+  endings, and an agent that gave up on the tool could change the file without the note in the chat.
+- `edit_file` said "File edited" when old and new text were the same or differed only in line endings. It now
+  says that nothing was changed.
+
 ## [0.1.74] - 2026-12-28
 
 ### Added

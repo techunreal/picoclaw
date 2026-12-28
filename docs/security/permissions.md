@@ -68,7 +68,12 @@ also those of other agents and changes by sub-agents.
   or without plain text are changed, but cannot be undone; the chat says so.
 - **Undo** never overwrites a later change. It is refused, with a link to the history on the Files page. Only lines that
   PicoClaw itself added to the end of a daily note do not count. A file that the answer created is removed.
-- After undoing, the model gets one line about it with every message, until it changes the file again.
+- After undoing, the model gets a note about it with every message, until it changes the file again. The note is in the message
+  of the user that it answers, says what was undone and when, and is only in what is sent to the model: not in the chat, its title,
+  the search, summaries, daily notes or the log. Text from outside in the same message stays in its tags; the note is after them.
+  Hooks for `before_llm` run earlier and do not see it.
+- `edit_file` keeps the line endings of the file and cannot convert them. CRLF and LF count as the same when it looks for a text
+  that is not there exactly. An edit that would only change line endings changes nothing, and the chat shows no change.
 - The history keeps 20 versions of the user and 20 of the agents for each file. An agent cannot change it with the file tools,
   and cannot undo.
 - The list of changes is next to the chat, in a file that ends in `.changes`, and is deleted with it. A version before 0.1.74

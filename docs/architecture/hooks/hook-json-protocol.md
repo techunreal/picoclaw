@@ -121,6 +121,9 @@ Triggered before sending request to LLM. Can be used to inject tools.
 | `channel` | request source channel |
 | `chat_id` | session ID |
 
+`messages` is the chat before the last step. PicoClaw then marks text from outside and adds the note about changes that the
+user has undone to the message of the user. Hooks see neither.
+
 ### Response (Tool Injection Example)
 
 ```json
