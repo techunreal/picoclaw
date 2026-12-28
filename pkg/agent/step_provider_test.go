@@ -5,8 +5,10 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,25 +20,28 @@ import (
 
 // stepProvider does what the last message of the user says: every line "call: <tool>
 // <json>" is one tool call, one after another. "hold" as a line waits until release is
-// closed or the turn is stopped, "fail" ends with an error. Then it answers "done".
+// closed or the turn is stopped, "fail" ends with an error, and "too long" is refused once as
+// more than the model can read. Then it answers "done".
 type stepProvider struct {
 	mu       sync.Mutex
 	requests []stepRequest
+	refused  bool
 	started  chan struct{}
 	release  chan struct{}
 }
 
 type stepRequest struct {
-	task   string
-	system string
-	all    string
+	task     string
+	system   string
+	all      string
+	messages []providers.Message
 }
 
 func (p *stepProvider) Chat(
 	ctx context.Context, messages []providers.Message, _ []providers.ToolDefinition, _ string, _ map[string]any,
 ) (*providers.LLMResponse, error) {
 	task, done := 0, 0
-	request := stepRequest{}
+	request := stepRequest{messages: slices.Clone(messages)}
 	for i, msg := range messages {
 		request.all += msg.Role + ": " + msg.Content + "\n"
 		switch {
@@ -77,11 +82,22 @@ func (p *stepProvider) Chat(
 				return nil, ctx.Err()
 			}
 		}
+		if line == "too long" && step == done && p.refuseOnce() {
+			return nil, errors.New("context_length_exceeded")
+		}
 		if line == "fail" && step == done {
 			return nil, context.DeadlineExceeded
 		}
 	}
 	return &providers.LLMResponse{Content: "done", FinishReason: "stop"}, nil
+}
+
+func (p *stepProvider) refuseOnce() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	first := !p.refused
+	p.refused = true
+	return first
 }
 
 func (p *stepProvider) GetDefaultModel() string { return "scripted-model" }

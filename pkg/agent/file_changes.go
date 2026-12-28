@@ -180,31 +180,6 @@ func (al *AgentLoop) takeOverFileChanges(ctx context.Context, ts *turnState) {
 	}
 }
 
-// undoneFiles returns the files whose change the user took back while the chat still says
-// that it was saved. A later change of the same file ends that, and so does replacing the
-// answer.
-func (al *AgentLoop) undoneFiles(ts *turnState) []string {
-	if ts.parentTurnState != nil {
-		return nil
-	}
-	changes, err := al.fileChanges.Changes(al.fileChangesOf(ts))
-	if err != nil {
-		return nil
-	}
-	var undone []string
-	for _, change := range changes {
-		name := change.Path
-		if change.Owner != "" && change.Owner != ts.agentID {
-			name += " of the agent " + change.Owner
-		}
-		undone = slices.DeleteFunc(undone, func(known string) bool { return known == name })
-		if change.UndoneAt != nil && !change.Replaced {
-			undone = append(undone, name)
-		}
-	}
-	return undone
-}
-
 // UndoFileChange takes back a change of a chat of the Web UI. sessionKeys are the stored
 // sessions of the chat; an incognito chat has none.
 func (al *AgentLoop) UndoFileChange(

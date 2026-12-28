@@ -76,7 +76,6 @@ func promptBuildRequestForTurn(
 		applySessionMemoryPreference(&req, root.agent.Sessions, root.sessionKey)
 	}
 	req.Incognito = ts.isIncognito()
-	req.UndoneFiles = ts.undoneFilesRef
 	return req
 }
 

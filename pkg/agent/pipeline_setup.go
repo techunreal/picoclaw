@@ -42,7 +42,9 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 	}
 	ts.captureRestorePoint(history, summary)
 	ts.outside.checkHistory()
-	ts.undoneFilesRef = p.al.undoneFiles(ts)
+	if !turnProfileSystemPromptOff(ts.profile) {
+		ts.undoNote = undoNote(p.al.undoneChanges(ts), ts.agentID)
+	}
 	if p.al.messageBringsOutsideContent(ts.userMessage, ts.media) {
 		ts.outside.mark()
 	}
@@ -64,7 +66,7 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 
 	if !ts.opts.NoHistory {
 		toolDefs := filterToolsByTurnProfile(ts.agent.Tools.ToProviderDefs(), ts.profile)
-		if isOverContextBudget(ts.agent.Outside, ts.agent.ContextWindow, messages, toolDefs, ts.agent.MaxTokens) {
+		if isOverContextBudget(ts.agent.Outside, ts.historyWindow(), messages, toolDefs, ts.agent.MaxTokens) {
 			logger.WarnCF("agent", "Proactive compression: context budget exceeded before LLM call",
 				map[string]any{"session_key": ts.sessionKey})
 			if err := p.ContextManager.Compact(ctx, &CompactRequest{
@@ -108,7 +110,7 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 					}
 					return resolveMediaRefs(rebuilt, p.MediaStore, maxMediaSize, rebuiltCurrentTurnStart)
 				},
-				ts.agent.ContextWindow,
+				ts.historyWindow(),
 				toolDefs,
 				ts.agent.MaxTokens,
 				contextBudgetMinTurns,
@@ -127,18 +129,15 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 				}
 			}
 			if !fit {
+				promptTokens := estimatePromptTokens(ts.agent.Outside, messages, toolDefs) + ts.undoNoteTokens()
 				logger.WarnCF("agent", "Context still exceeds budget after compaction and trimming; refusing to call the model", map[string]any{
 					"session_key":    ts.sessionKey,
 					"history_msgs":   len(history),
 					"context_window": ts.agent.ContextWindow,
 					"max_tokens":     ts.agent.MaxTokens,
-					"prompt_tokens":  estimatePromptTokens(ts.agent.Outside, messages, toolDefs),
+					"prompt_tokens":  promptTokens,
 				})
-				return nil, newContextBudgetError(
-					ts.agent.ContextWindow,
-					ts.agent.MaxTokens,
-					estimatePromptTokens(ts.agent.Outside, messages, toolDefs),
-				)
+				return nil, newContextBudgetError(ts.agent.ContextWindow, ts.agent.MaxTokens, promptTokens)
 			}
 		}
 	}

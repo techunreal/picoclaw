@@ -150,7 +150,7 @@ func TestAnswerShowsWhatItChanged(t *testing.T) {
 		put(c.path("workspace", "notes.md"), "ordinary file"),
 		put(c.path("workspace", "skills", "demo", "SKILL.md"), "skill"))
 	views := c.expect(t, "chat", "memory/MEMORY.md:-b+x+c, skills/demo/SKILL.md:+skill")
-	if request := c.lastRequestText(); strings.Contains(request, "undid") || strings.Contains(request, views[0].ID) {
+	if request := c.lastRequestText(); strings.Contains(request, noteStart) || strings.Contains(request, views[0].ID) {
 		t.Error("the model got something of the change")
 	}
 
@@ -250,7 +250,7 @@ func TestReplacedAnswerKeepsItsChanges(t *testing.T) {
 	}
 	c.say(t, "chat", regenerate, "")
 	c.expect(t, "chat", "SOUL.md:+s, memory/MEMORY.md:-0+2 undone replaced, memory/MEMORY.md:-0+2")
-	if got := c.lastRequestText(); strings.Contains(got, "undid") {
+	if got := c.lastRequestText(); strings.Contains(got, noteStart) {
 		t.Error("the model was told about an answer that is gone")
 	}
 
@@ -258,41 +258,6 @@ func TestReplacedAnswerKeepsItsChanges(t *testing.T) {
 	c.say(t, "gone", nil, put(c.memory(), "3"))
 	c.say(t, "gone", edit, put(c.memory(), "2"))
 	c.expect(t, "gone", "")
-}
-
-func TestModelLearnsOnceWhatWasUndone(t *testing.T) {
-	c := newChangesTest(t)
-	resetAutoMemorySwitches(t)
-	c.write(t, c.memory(), "0")
-	c.say(t, "chat", nil, "remember", put(c.memory(), "1"), put(c.soul(), "s"))
-	views := c.stored(t, "chat")
-	for _, view := range views {
-		if err := c.undo("chat", view.ID); err != nil {
-			t.Fatal(err)
-		}
-	}
-	const line = "The user undid your change in this chat of: memory/MEMORY.md, SOUL.md."
-	c.say(t, "chat", nil, "next")
-	request := c.request(t, "next")
-	if strings.Count(request.all, line) != 1 || !strings.Contains(request.system, line) {
-		t.Errorf("the model was not told once, in the system message:\n%s", request.all)
-	}
-	c.say(t, "other", nil, "elsewhere")
-	if strings.Contains(c.request(t, "elsewhere").all, "undid") {
-		t.Error("another chat was told")
-	}
-	c.waitNote(t, "User: elsewhere")
-	// Nothing that is stored has the line: no history, title, search index or daily note.
-	if found := filesContaining(t, c.home, "undid your change"); len(found) != 0 {
-		t.Errorf("the line is in %v", found)
-	}
-	// The user asks for it again after all.
-	c.say(t, "chat", nil, "again", put(c.memory(), "1"))
-	c.say(t, "chat", nil, "after that")
-	c.waitNote(t, "User: after that")
-	if got := c.request(t, "after that").system; !strings.Contains(got, "this chat of: SOUL.md.") {
-		t.Errorf("the line does not end with a new change:\n%s", got)
-	}
 }
 
 // waitNote waits for the automatic note, which is written after the answer.

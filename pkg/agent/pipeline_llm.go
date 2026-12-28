@@ -143,7 +143,7 @@ func (p *Pipeline) CallLLM(
 		defer al.activeRequestsDec()
 
 		// Last, so that the hooks, the history and every retry work with the original text.
-		messagesForCall = ts.agent.Outside.Mark(messagesForCall)
+		messagesForCall = ts.forModel(messagesForCall, exec.currentTurnStart)
 
 		exec.calledProvider, exec.calledModel = exec.activeProvider, exec.llmModel
 		activeTools := ts.agent.Tools.UsableBy(exec.activeProvider, toolDefsForCall)
@@ -389,7 +389,7 @@ func (p *Pipeline) CallLLM(
 					}
 					return rebuilt
 				},
-				ts.agent.ContextWindow,
+				ts.historyWindow(),
 				exec.providerToolDefs,
 				ts.agent.MaxTokens,
 				contextBudgetMinTurns,

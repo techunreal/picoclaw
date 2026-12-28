@@ -261,11 +261,11 @@ type turnState struct {
 	outside *outsideState
 
 	// For the turn of a chat, see file_changes.go.
-	endedAt        time.Time
-	rewoundTo      *time.Time // when the user wrote the message that this turn answers again
-	replacedFiles  []string   // IDs of the changes that it took over
-	filesChanged   bool
-	undoneFilesRef []string
+	endedAt       time.Time
+	rewoundTo     *time.Time // when the user wrote the message that this turn answers again
+	replacedFiles []string   // IDs of the changes that it took over
+	filesChanged  bool
+	undoNote      string // see forModel
 
 	// See standAside: what the turn holds while it works.
 	slot       *slot
