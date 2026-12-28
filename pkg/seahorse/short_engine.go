@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -23,16 +22,6 @@ type Config struct {
 	StatelessSessionPatterns []string `json:"statelessSessionPatterns,omitempty"`
 }
 
-// CompleteFn is the LLM completion function type.
-type CompleteFn func(ctx context.Context, prompt string, opts CompleteOptions) (string, error)
-
-// CompleteOptions holds LLM completion parameters.
-type CompleteOptions struct {
-	Model       string
-	MaxTokens   int
-	Temperature float64
-}
-
 // IngestResult is the result of message ingestion.
 type IngestResult struct {
 	MessageCount int `json:"messageCount"`
@@ -41,14 +30,14 @@ type IngestResult struct {
 
 // AssembleInput controls context assembly.
 type AssembleInput struct {
-	Budget int    `json:"budget"`
-	Query  string `json:"query,omitempty"`
+	// PositionsOnly leaves out the messages, for a caller that has them already.
+	PositionsOnly bool
 }
 
 // AssembleResult contains assembled context.
 type AssembleResult struct {
 	Messages []Message `json:"messages"`
-	Summary  string    `json:"summary"` // formatted XML summaries + system prompt addition
+	Summary  string    `json:"summary"`
 	// Positions says where in the conversation the messages are, counted from its start.
 	Positions []int `json:"-"`
 	// Total is how many messages the conversation has.
@@ -60,7 +49,6 @@ const numSessionShards = 256
 // Engine is the main short-term memory engine.
 type Engine struct {
 	store             *Store
-	compaction        *CompactionEngine
 	assembler         *Assembler
 	retrieval         *RetrievalEngine
 	ignorePatterns    []*regexp.Regexp
@@ -70,17 +58,7 @@ type Engine struct {
 	}
 }
 
-// CompactionEngine handles LLM-based summarization (defined in short_compaction.go).
-type CompactionEngine struct {
-	store          *Store
-	config         Config
-	complete       CompleteFn
-	condensing     sync.Map // map[int64]struct{} — dedup for async condensed goroutines
-	shutdownCtx    context.Context
-	shutdownCancel context.CancelFunc
-}
-
-// Assembler handles budget-aware context assembly (defined in short_assembler.go).
+// Assembler handles context assembly (defined in short_assembler.go).
 type Assembler struct {
 	store  *Store
 	config Config
@@ -98,7 +76,7 @@ func (r *RetrievalEngine) Store() *Store {
 }
 
 // NewEngine creates a new short-term memory engine.
-func NewEngine(config Config, completeFn CompleteFn) (*Engine, error) {
+func NewEngine(config Config) (*Engine, error) {
 	dir := filepath.Dir(config.DBPath)
 	if dir != "" && dir != "." {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -119,27 +97,19 @@ func NewEngine(config Config, completeFn CompleteFn) (*Engine, error) {
 	// often did not run.
 	tidyWAL(db, "open")
 
-	return newEngine(&Store{db: db}, config, completeFn), nil
+	return newEngine(&Store{db: db}, config), nil
 }
 
 // newEngine creates all parts at once. Chats use them at the same time, so nothing may be
 // set later.
-func newEngine(store *Store, config Config, completeFn CompleteFn) *Engine {
+func newEngine(store *Store, config Config) *Engine {
 	// Prepend hardcoded ignore patterns (spec lines 1326-1328)
 	ignorePatterns := make([]string, 0, 1+len(config.IgnoreSessionPatterns))
 	ignorePatterns = append(ignorePatterns, "heartbeat")
 	ignorePatterns = append(ignorePatterns, config.IgnoreSessionPatterns...)
 
-	shutdownCtx, shutdownCancel := context.WithCancel(context.Background())
 	return &Engine{
-		store: store,
-		compaction: &CompactionEngine{
-			store:          store,
-			config:         config,
-			complete:       completeFn,
-			shutdownCtx:    shutdownCtx,
-			shutdownCancel: shutdownCancel,
-		},
+		store:             store,
 		assembler:         &Assembler{store: store, config: config},
 		retrieval:         &RetrievalEngine{store: store, config: config},
 		ignorePatterns:    compileSessionPatterns(ignorePatterns),
@@ -297,8 +267,6 @@ func (e *Engine) Ingest(ctx context.Context, sessionKey string, messages []Messa
 
 // Close releases resources.
 func (e *Engine) Close() error {
-	// Signal compaction goroutines to stop
-	e.compaction.Close()
 	if e.store != nil && e.store.db != nil {
 		tidyWAL(e.store.db, "close")
 		return e.store.db.Close()
@@ -311,60 +279,16 @@ func (e *Engine) GetRetrieval() *RetrievalEngine {
 	return e.retrieval
 }
 
-// Assemble builds budget-constrained context for a session.
+// Assemble returns what the model reads of a session.
 func (e *Engine) Assemble(ctx context.Context, sessionKey string, input AssembleInput) (*AssembleResult, error) {
 	if e.shouldIgnoreSession(sessionKey) {
 		return nil, nil
 	}
-
 	conv, err := e.store.GetOrCreateConversation(ctx, sessionKey)
 	if err != nil {
 		return nil, fmt.Errorf("get conversation: %w", err)
 	}
-
-	result, err := e.assembler.Assemble(ctx, conv.ConversationID, input)
-	if err != nil {
-		return nil, err
-	}
-	ids, err := e.store.messageIDs(ctx, conv.ConversationID)
-	if err != nil {
-		return nil, err
-	}
-	result.Total = len(ids)
-	result.Positions = make([]int, len(result.Messages))
-	for i, msg := range result.Messages {
-		result.Positions[i], _ = slices.BinarySearch(ids, msg.ID)
-	}
-	return result, nil
-}
-
-// Compact compresses conversation history for a session.
-func (e *Engine) Compact(ctx context.Context, sessionKey string, input CompactInput) (*CompactResult, error) {
-	if e.shouldIgnoreSession(sessionKey) || e.isStatelessSession(sessionKey) {
-		return &CompactResult{}, nil
-	}
-
-	conv, err := e.store.GetOrCreateConversation(ctx, sessionKey)
-	if err != nil {
-		return nil, fmt.Errorf("get conversation: %w", err)
-	}
-
-	return e.compaction.Compact(ctx, conv.ConversationID, input)
-}
-
-// CompactUntilUnder aggressively compacts until context is under budget.
-// Used for emergency compaction after LLM overflow (retry reason).
-func (e *Engine) CompactUntilUnder(ctx context.Context, sessionKey string, budget int) (*CompactResult, error) {
-	if e.shouldIgnoreSession(sessionKey) || e.isStatelessSession(sessionKey) {
-		return &CompactResult{}, nil
-	}
-
-	conv, err := e.store.GetOrCreateConversation(ctx, sessionKey)
-	if err != nil {
-		return nil, fmt.Errorf("get conversation: %w", err)
-	}
-
-	return e.compaction.CompactUntilUnder(ctx, conv.ConversationID, budget)
+	return e.assembler.Assemble(ctx, conv.ConversationID, input)
 }
 
 // IngestMessages is an alias for Ingest.
@@ -383,20 +307,6 @@ func (e *Engine) ClearSession(ctx context.Context, sessionKey string) error {
 		return nil // session never ingested, nothing to clear
 	}
 	return e.store.ClearConversation(ctx, conv.ConversationID)
-}
-
-// ReplaceSession gives a session a new history. When it or beforeCommit fails, the old
-// history and its summaries stay.
-func (e *Engine) ReplaceSession(
-	ctx context.Context, sessionKey string, messages []Message, beforeCommit func() error,
-) error {
-	if e.shouldIgnoreSession(sessionKey) || e.isStatelessSession(sessionKey) {
-		return beforeCommit()
-	}
-	mu := e.getSessionMutex(sessionKey)
-	mu.Lock()
-	defer mu.Unlock()
-	return e.store.ReplaceConversation(ctx, sessionKey, messages, beforeCommit)
 }
 
 // Bootstrap reconciles a session's messages with the database.

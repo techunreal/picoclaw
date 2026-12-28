@@ -33,9 +33,13 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 		}
 		if resp, err := p.ContextManager.Assemble(ctx, &AssembleRequest{
 			SessionKey: ts.sessionKey,
-			Budget:     ts.agent.ContextWindow,
-			MaxTokens:  ts.agent.MaxTokens,
-		}); err == nil && resp != nil {
+		}); err != nil {
+			// Better a long chat than one that the agent knows nothing of.
+			logger.WarnCF("agent", "Could not read the context of the chat", map[string]any{
+				"session_key": ts.sessionKey, "error": ts.errorForLog(err),
+			})
+			history = ts.agent.Sessions.GetHistory(ts.sessionKey)
+		} else if resp != nil {
 			history = resp.History
 			summary = resp.Summary
 		}
@@ -62,84 +66,6 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 	}
 
 	messages = resolveMediaRefs(messages, p.MediaStore, maxMediaSize, currentTurnStart)
-
-	if !ts.opts.NoHistory {
-		toolDefs := filterToolsByTurnProfile(ts.agent.Tools.ToProviderDefs(), ts.profile)
-		if isOverContextBudget(ts.agent.promptTokens, ts.historyWindow(), messages, toolDefs, ts.agent.MaxTokens) {
-			logger.WarnCF("agent", "Proactive compression: context budget exceeded before LLM call",
-				map[string]any{"session_key": ts.sessionKey})
-			if err := p.ContextManager.Compact(ctx, &CompactRequest{
-				SessionKey: ts.sessionKey,
-				Reason:     ContextCompressReasonProactive,
-				Budget:     ts.agent.ContextWindow,
-			}); err != nil {
-				logger.WarnCF("agent", "Proactive compact failed", map[string]any{
-					"session_key": ts.sessionKey,
-					"error":       err.Error(),
-				})
-			}
-			ts.refreshRestorePointFromSession(ts.agent)
-			if resp, err := p.ContextManager.Assemble(ctx, &AssembleRequest{
-				SessionKey: ts.sessionKey,
-				Budget:     ts.agent.ContextWindow,
-				MaxTokens:  ts.agent.MaxTokens,
-			}); err == nil && resp != nil {
-				history = resp.History
-				summary = resp.Summary
-			}
-			originalHistoryCount := len(history)
-			var fit bool
-			history, messages, fit = trimHistoryToFitContextWindow(
-				ts.agent.promptTokens,
-				history,
-				func(trimmedHistory []providers.Message) []providers.Message {
-					rebuildPromptReq := promptBuildRequestForTurn(
-						ts,
-						trimmedHistory,
-						summary,
-						ts.userMessage,
-						ts.media,
-						cfg,
-					)
-					rebuildPromptReq.ActiveSkills = append([]string(nil), contextualSkills...)
-					rebuilt := ts.agent.ContextBuilder.BuildMessagesFromPrompt(rebuildPromptReq)
-					rebuiltCurrentTurnStart := len(rebuilt)
-					if strings.TrimSpace(ts.userMessage) != "" || len(ts.media) > 0 {
-						rebuiltCurrentTurnStart = len(rebuilt) - 1
-					}
-					return resolveMediaRefs(rebuilt, p.MediaStore, maxMediaSize, rebuiltCurrentTurnStart)
-				},
-				ts.historyWindow(),
-				toolDefs,
-				ts.agent.MaxTokens,
-				contextBudgetMinTurns,
-			)
-			if dropped := originalHistoryCount - len(history); dropped > 0 {
-				logger.WarnCF("agent", "Trimmed rebuilt history after proactive compaction", map[string]any{
-					"session_key":     ts.sessionKey,
-					"dropped_msgs":    dropped,
-					"remaining_msgs":  len(history),
-					"context_window":  ts.agent.ContextWindow,
-					"max_tokens":      ts.agent.MaxTokens,
-					"still_overlimit": !fit,
-				})
-				if fit {
-					p.al.publishContextTrimNotice(ctx, ts.channel, ts.chatID, ts.sessionKey, dropped)
-				}
-			}
-			if !fit {
-				promptTokens := ts.agent.promptTokens(messages, toolDefs) + ts.undoNoteTokens()
-				logger.WarnCF("agent", "Context still exceeds budget after compaction and trimming; refusing to call the model", map[string]any{
-					"session_key":    ts.sessionKey,
-					"history_msgs":   len(history),
-					"context_window": ts.agent.ContextWindow,
-					"max_tokens":     ts.agent.MaxTokens,
-					"prompt_tokens":  promptTokens,
-				})
-				return nil, newContextBudgetError(ts.agent.ContextWindow, ts.agent.MaxTokens, promptTokens)
-			}
-		}
-	}
 
 	if !ts.opts.NoHistory && (strings.TrimSpace(ts.userMessage) != "" || len(ts.media) > 0) {
 		rootMsg := ts.inputMessage()

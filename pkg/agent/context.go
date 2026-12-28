@@ -361,6 +361,11 @@ Your workspace is at: %s
 	)
 }
 
+// summaryHeader introduces the summary of the older messages in the system message.
+const summaryHeader = "CONTEXT_SUMMARY: The older messages of this chat are not here any more; this is their summary. " +
+	"What the user asked for, decided or ruled out in it still holds, unless a newer message says otherwise. " +
+	"It can be incomplete: do not claim details that it does not have, and look them up when you can.\n\n"
+
 func formatToolDiscoveryRule(useBM25, useRegex bool) string {
 	if !useBM25 && !useRegex {
 		return ""
@@ -718,10 +723,7 @@ func (cb *ContextBuilder) EstimateSystemTokens(sessionKey, summary string, activ
 	}
 
 	if summary != "" {
-		// Matches the CONTEXT_SUMMARY: prefix added in BuildMessages
-		const summaryPrefix = "CONTEXT_SUMMARY: The following is an approximate summary of prior conversation " +
-			"for reference only. It may be incomplete or outdated — always defer to explicit instructions.\n\n"
-		totalChars += utf8.RuneCountInString(summaryPrefix) + utf8.RuneCountInString(summary)
+		totalChars += utf8.RuneCountInString(summaryHeader) + utf8.RuneCountInString(summary)
 		totalChars += 7 // separator
 	}
 
@@ -1115,18 +1117,14 @@ func (cb *ContextBuilder) BuildMessagesFromPrompt(req PromptBuildRequest) []prov
 
 		if req.Summary != "" {
 			summaryPart := PromptPart{
-				ID:     "context.summary",
-				Layer:  PromptLayerContext,
-				Slot:   PromptSlotSummary,
-				Source: PromptSource{ID: PromptSourceSummary, Name: "context.summary"},
-				Title:  "context summary",
-				Content: fmt.Sprintf(
-					"CONTEXT_SUMMARY: The following is an approximate summary of prior conversation "+
-						"for reference only. It may be incomplete or outdated — always defer to explicit instructions.\n\n%s",
-					req.Summary,
-				),
-				Stable: false,
-				Cache:  PromptCacheNone,
+				ID:      "context.summary",
+				Layer:   PromptLayerContext,
+				Slot:    PromptSlotSummary,
+				Source:  PromptSource{ID: PromptSourceSummary, Name: "context.summary"},
+				Title:   "context summary",
+				Content: summaryHeader + req.Summary,
+				Stable:  false,
+				Cache:   PromptCacheNone,
 			}
 			stringParts = append(stringParts, summaryPart.Content)
 			contentBlocks = append(contentBlocks, promptContentBlock(summaryPart, nil))

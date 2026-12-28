@@ -87,31 +87,33 @@ type LLMRetryPayload struct {
 	Backoff    time.Duration
 }
 
-// ContextCompressReason identifies why emergency compression ran.
+// ContextCompressReason says why older messages were taken out of the prompt.
 type ContextCompressReason string
 
 const (
-	// ContextCompressReasonProactive indicates compression before the first LLM call.
+	// ContextCompressReasonProactive: the prompt fills the percentage in the settings.
 	ContextCompressReasonProactive ContextCompressReason = "proactive_budget"
-	// ContextCompressReasonRetry indicates compression during context-error retry handling.
+	// ContextCompressReasonRetry: the provider refused the prompt as too long.
 	ContextCompressReasonRetry ContextCompressReason = "llm_retry"
-	// ContextCompressReasonSummarize indicates post-turn async summarization.
-	ContextCompressReasonSummarize ContextCompressReason = "summarize"
+	// ContextCompressReasonManual: the user asked for it.
+	ContextCompressReasonManual ContextCompressReason = "manual"
 )
 
-// ContextCompressPayload describes a forced history compression.
+// ContextCompressPayload describes a prompt that was made shorter.
 type ContextCompressPayload struct {
-	Reason            ContextCompressReason
-	DroppedMessages   int
-	RemainingMessages int
+	Reason             ContextCompressReason
+	SummarizedMessages int
+	DroppedMessages    int // left out without a summary
+	RemainingMessages  int
+	TokensBefore       int
+	TokensAfter        int
 }
 
-// SessionSummarizePayload describes a completed async session summarization.
+// SessionSummarizePayload describes a summary that took the place of older messages.
 type SessionSummarizePayload struct {
 	SummarizedMessages int
 	KeptMessages       int
 	SummaryLen         int
-	OmittedOversized   bool
 }
 
 // ToolExecStartPayload describes a tool execution request.

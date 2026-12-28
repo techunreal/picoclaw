@@ -21,7 +21,6 @@ func resolveTurnProfileOptions(cfg *config.Config, opts processOptions) (process
 	opts.TurnProfile = profile
 	if profile.HistoryMode == config.TurnProfileModeOff {
 		opts.NoHistory = true
-		opts.EnableSummary = false
 	}
 	return opts, nil
 }

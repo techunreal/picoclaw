@@ -511,8 +511,6 @@ func (al *AgentLoop) askSideQuestion(
 	if opts != nil && !opts.NoHistory {
 		if resp, err := al.contextManager.Assemble(ctx, &AssembleRequest{
 			SessionKey: opts.SessionKey,
-			Budget:     agent.ContextWindow,
-			MaxTokens:  agent.MaxTokens,
 			Beside:     true,
 		}); err == nil && resp != nil {
 			history = resp.History

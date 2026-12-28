@@ -58,6 +58,9 @@ type SessionMeta struct {
 	// WaitingForUser is set while a turn waits for a permission. When it is still set at
 	// the start, PicoClaw was closed in between.
 	WaitingForUser bool `json:"waiting_for_user,omitempty"`
+	// Compactions are the summaries of older messages, oldest first. With the seahorse
+	// context manager they are in its database.
+	Compactions []Compaction `json:"compactions,omitempty"`
 }
 
 // JSONLStore implements Store using append-only JSONL files.
@@ -551,6 +554,7 @@ func (s *JSONLStore) promoteAliasHistoryLocked(
 	canonicalMeta.UpdatedAt = now
 	if aliasSummary != "" {
 		canonicalMeta.Summary = aliasSummary
+		canonicalMeta.Compactions = aliasMeta.Compactions
 	}
 
 	if err := s.rewriteJSONL(sessionKey, aliasHistory); err != nil {
@@ -855,6 +859,7 @@ func (s *JSONLStore) TruncateHistory(
 	})
 	activeRetainedCount := len(retainedRawLines) - activeStart
 
+	meta.Compactions = nil // their positions are wrong now
 	switch {
 	case keepLast <= 0 || activeRetainedCount == 0:
 		meta.Skip = meta.Count
@@ -875,7 +880,8 @@ func (s *JSONLStore) SetHistory(
 	return s.replaceHistory(sessionKey, history, false)
 }
 
-// ReplaceHistory is SetHistory that also drops the summary, in the same step.
+// ReplaceHistory is SetHistory that also drops the summary, in the same step, unless it only
+// stands for messages that the new history still has.
 func (s *JSONLStore) ReplaceHistory(_ context.Context, sessionKey string, history []providers.Message) error {
 	return s.replaceHistory(sessionKey, history, true)
 }
@@ -899,15 +905,10 @@ func (s *JSONLStore) replaceHistory(sessionKey string, history []providers.Messa
 	meta.Skip = 0
 	meta.Count = len(history)
 	meta.UpdatedAt = now
-	if dropSummary {
+	if dropSummary && len(meta.Compactions) == 0 {
 		meta.Summary = ""
 	}
-
-	for i := range history {
-		if history[i].CreatedAt == nil {
-			history[i].CreatedAt = &now
-		}
-	}
+	meta.keepCompactions(len(history))
 
 	// Write meta BEFORE rewriting the JSONL file. If we crash between
 	// the two writes, meta has Skip=0 and the old file is still intact,

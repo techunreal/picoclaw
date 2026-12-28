@@ -30,6 +30,13 @@ type stepProvider struct {
 	release  chan struct{}
 	// usage makes up what the model says that it has read. It gets the estimated size.
 	usage func(estimated int) *providers.UsageInfo
+	// summarize answers the requests for a summary, which are not in requests.
+	summarize func(ctx context.Context, request stepRequest) (*providers.LLMResponse, error)
+	summaries []stepRequest
+	// byResults finds the next call by the results that were ever given for the task, not by
+	// those that the model still reads.
+	byResults bool
+	given     map[string]int
 }
 
 type stepRequest struct {
@@ -37,21 +44,25 @@ type stepRequest struct {
 	system   string
 	all      string
 	messages []providers.Message
+	tools    []providers.ToolDefinition
+	opts     map[string]any
 }
 
 func (p *stepProvider) Chat(
-	ctx context.Context, messages []providers.Message, defs []providers.ToolDefinition, _ string, _ map[string]any,
+	ctx context.Context, messages []providers.Message, defs []providers.ToolDefinition, _ string, opts map[string]any,
 ) (*providers.LLMResponse, error) {
-	response, err := p.answer(ctx, messages)
+	response, err := p.answer(ctx, messages, defs, opts)
 	if response != nil && p.usage != nil {
 		response.Usage = p.usage(estimateSent(messages, defs))
 	}
 	return response, err
 }
 
-func (p *stepProvider) answer(ctx context.Context, messages []providers.Message) (*providers.LLMResponse, error) {
+func (p *stepProvider) answer(
+	ctx context.Context, messages []providers.Message, defs []providers.ToolDefinition, opts map[string]any,
+) (*providers.LLMResponse, error) {
 	task, done := 0, 0
-	request := stepRequest{messages: slices.Clone(messages)}
+	request := stepRequest{messages: slices.Clone(messages), tools: defs, opts: opts}
 	for i, msg := range messages {
 		request.all += msg.Role + ": " + msg.Content + "\n"
 		switch {
@@ -64,9 +75,33 @@ func (p *stepProvider) answer(ctx context.Context, messages []providers.Message)
 		}
 	}
 	request.task = unsent(messages[task].Content)
+	if strings.Contains(messages[len(messages)-1].Content, summaryHeadings) {
+		p.mu.Lock()
+		p.summaries = append(p.summaries, request)
+		number, summarize := len(p.summaries), p.summarize
+		p.mu.Unlock()
+		if summarize != nil {
+			return summarize(ctx, request)
+		}
+		return &providers.LLMResponse{Content: "## Done so far\nSUMMARY" + strconv.Itoa(number), FinishReason: "stop"}, nil
+	}
 	p.mu.Lock()
 	p.requests = append(p.requests, request)
 	p.mu.Unlock()
+
+	if p.byResults {
+		p.mu.Lock()
+		if p.given == nil {
+			p.given = make(map[string]int)
+		}
+		if messages[len(messages)-1].Role == "tool" {
+			p.given[request.task]++
+		} else {
+			p.given[request.task] = 0
+		}
+		done = p.given[request.task]
+		p.mu.Unlock()
+	}
 
 	step := 0
 	for _, line := range strings.Split(request.task, "\n") {

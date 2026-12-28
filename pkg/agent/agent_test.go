@@ -1980,7 +1980,6 @@ func TestRunAgentLoop_ResponseHandledToolPublishesForUserWhenSendResponseDisable
 			},
 		},
 		DefaultResponse: defaultResponse,
-		EnableSummary:   false,
 		SendResponse:    false,
 	})
 	if err != nil {
@@ -6549,7 +6548,6 @@ func TestRunAgentLoop_PicoSkipsInterimPublishWhenNotAllowed(t *testing.T) {
 		ChatID:                  "session-1",
 		UserMessage:             "run with tools",
 		DefaultResponse:         defaultResponse,
-		EnableSummary:           false,
 		SendResponse:            false,
 		AllowInterimPicoPublish: false,
 		SuppressToolFeedback:    true,

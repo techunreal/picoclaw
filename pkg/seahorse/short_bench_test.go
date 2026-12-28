@@ -80,7 +80,7 @@ func BenchmarkAssemble_MessagesOnly(b *testing.B) {
 	}
 
 	a := &Assembler{store: s}
-	input := AssembleInput{Budget: 50000}
+	input := AssembleInput{}
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
@@ -121,48 +121,7 @@ func BenchmarkAssemble_WithSummaries(b *testing.B) {
 	}
 
 	a := &Assembler{store: s}
-	input := AssembleInput{Budget: 10000}
-
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		_, err := a.Assemble(ctx, convID, input)
-		if err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-func BenchmarkAssemble_BudgetEviction(b *testing.B) {
-	s, cleanup := newBenchStore(b)
-	defer cleanup()
-	ctx := context.Background()
-	conv, _ := s.GetOrCreateConversation(ctx, "bench:assemble-evict")
-	convID := conv.ConversationID
-
-	now := time.Now().UTC()
-
-	// Add 50 leaf summaries (more than budget can hold)
-	for i := 0; i < 50; i++ {
-		sum, _ := s.CreateSummary(ctx, CreateSummaryInput{
-			ConversationID: convID,
-			Kind:           SummaryKindLeaf,
-			Depth:          0,
-			Content:        fmt.Sprintf("Summary %d", i),
-			TokenCount:     300,
-			EarliestAt:     &now,
-			LatestAt:       &now,
-		})
-		s.AppendContextSummary(ctx, convID, sum.SummaryID)
-	}
-
-	// Add fresh tail
-	for i := 0; i < FreshTailCount; i++ {
-		m, _ := s.AddMessage(ctx, convID, "user", "fresh", 10)
-		s.AppendContextMessage(ctx, convID, m.ID)
-	}
-
-	a := &Assembler{store: s}
-	input := AssembleInput{Budget: 5000} // Force eviction
+	input := AssembleInput{}
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {

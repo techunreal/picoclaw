@@ -305,17 +305,6 @@ func TestUndoNoteWhenOldMessagesAreLeftOut(t *testing.T) {
 	expectNote(t, request, "question", "memory/MEMORY.md")
 }
 
-func TestTheNoteCountsForTheContextWindow(t *testing.T) {
-	ts := &turnState{agent: &AgentInstance{ContextWindow: 1000}}
-	if got := ts.historyWindow(); got != 1000 {
-		t.Errorf("window = %d without a note", got)
-	}
-	ts.undoNote = strings.Repeat("x", 250)
-	if got := ts.historyWindow(); got > 900 || got < 800 {
-		t.Errorf("window = %d with a note of about 100 tokens", got)
-	}
-}
-
 type noteHook struct{ seen chan string }
 
 func (h noteHook) BeforeLLM(_ context.Context, req *LLMHookRequest) (*LLMHookRequest, HookDecision, error) {

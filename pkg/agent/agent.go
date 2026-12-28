@@ -78,6 +78,8 @@ type AgentLoop struct {
 	usage          *usageStore
 	permissions    *permissions
 	fileChanges    *agentfiles.Tracker
+	// compactionMemos remembers, by session key, when a summary failed or did not help.
+	compactionMemos sync.Map
 
 	turnSeq atomic.Uint64
 
@@ -111,7 +113,6 @@ type processOptions struct {
 	Media                   []string               // media:// refs from inbound message
 	InitialSteeringMessages []providers.Message    // Steering messages from refactor/agent
 	DefaultResponse         string                 // Response when LLM returns empty
-	EnableSummary           bool                   // Whether to trigger summarization
 	SendResponse            bool                   // Whether to send response via bus
 	AllowInterimPicoPublish bool                   // Whether pico tool-call interim text can be published when SendResponse is false
 	SuppressToolFeedback    bool                   // Whether to suppress inline tool feedback messages

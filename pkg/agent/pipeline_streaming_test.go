@@ -1148,7 +1148,6 @@ func configuredStreamingProcessOptions(channel string) processOptions {
 		ChatID:                  "session-1",
 		UserMessage:             "hello",
 		DefaultResponse:         defaultResponse,
-		EnableSummary:           false,
 		SendResponse:            false,
 		AllowInterimPicoPublish: true,
 		NoHistory:               true,

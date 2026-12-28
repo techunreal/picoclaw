@@ -135,6 +135,3 @@ func (ts *turnState) undoNoteTokens() int {
 	}
 	return ts.agent.tokens(EstimateMessageTokens(providers.Message{Content: ts.undoNote}))
 }
-
-// historyWindow is the room for everything but the note, which is added last.
-func (ts *turnState) historyWindow() int { return ts.agent.ContextWindow - ts.undoNoteTokens() }

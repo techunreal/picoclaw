@@ -443,7 +443,6 @@ func TestAgentLoop_Hooks_ObserverAndLLMInterceptor(t *testing.T) {
 		ChatID:          "direct",
 		UserMessage:     "hello",
 		DefaultResponse: defaultResponse,
-		EnableSummary:   false,
 		SendResponse:    false,
 		InboundContext: &bus.InboundContext{
 			Channel:  "cli",
@@ -529,7 +528,6 @@ func TestAgentLoop_Hooks_RuntimeObserverReceivesEvents(t *testing.T) {
 		ChatID:          "direct",
 		UserMessage:     "hello",
 		DefaultResponse: defaultResponse,
-		EnableSummary:   false,
 		SendResponse:    false,
 		InboundContext: &bus.InboundContext{
 			Channel:   "cli",
@@ -766,7 +764,6 @@ func TestAgentLoop_Hooks_ToolInterceptorCanRewrite(t *testing.T) {
 		ChatID:          "direct",
 		UserMessage:     "run tool",
 		DefaultResponse: defaultResponse,
-		EnableSummary:   false,
 		SendResponse:    false,
 	})
 	if err != nil {
@@ -821,7 +818,6 @@ func TestAgentLoop_Hooks_ToolFeedbackUsesRewrittenToolName(t *testing.T) {
 		ChatID:          "direct",
 		UserMessage:     "run tool",
 		DefaultResponse: defaultResponse,
-		EnableSummary:   false,
 		SendResponse:    false,
 	})
 	if err != nil {
@@ -879,7 +875,6 @@ func TestAgentLoop_Hooks_ToolApproverCanDeny(t *testing.T) {
 		ChatID:          "direct",
 		UserMessage:     "run tool",
 		DefaultResponse: defaultResponse,
-		EnableSummary:   false,
 		SendResponse:    false,
 	})
 	if err != nil {
@@ -960,7 +955,6 @@ func TestAgentLoop_Hooks_ToolRespondAction(t *testing.T) {
 		ChatID:          "direct",
 		UserMessage:     "run tool",
 		DefaultResponse: defaultResponse,
-		EnableSummary:   false,
 		SendResponse:    false,
 	})
 	if err != nil {
@@ -1064,7 +1058,6 @@ func TestAgentLoop_Hooks_ToolDenyAction(t *testing.T) {
 		ChatID:          "direct",
 		UserMessage:     "run tool",
 		DefaultResponse: defaultResponse,
-		EnableSummary:   false,
 		SendResponse:    false,
 	})
 	if err != nil {
@@ -1187,7 +1180,6 @@ func TestAgentLoop_HookRespond_MediaError(t *testing.T) {
 		ChatID:          "chat1",
 		UserMessage:     "send media",
 		DefaultResponse: defaultResponse,
-		EnableSummary:   false,
 		SendResponse:    false,
 	})
 	if err != nil {
@@ -1247,7 +1239,6 @@ func TestAgentLoop_HookRespond_BusFallback(t *testing.T) {
 		ChatID:          "chat1",
 		UserMessage:     "send media",
 		DefaultResponse: defaultResponse,
-		EnableSummary:   false,
 		SendResponse:    false,
 	})
 	if err != nil {
@@ -1319,7 +1310,6 @@ func TestAgentLoop_HookRespond_ResponseHandledMediaPreservesOutboundContext(t *t
 			UserMessage: "send media",
 		},
 		DefaultResponse: defaultResponse,
-		EnableSummary:   false,
 		SendResponse:    false,
 	})
 	if err != nil {

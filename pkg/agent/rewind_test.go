@@ -105,8 +105,8 @@ func TestFailedRewindOfTheDatabaseChangesNothing(t *testing.T) {
 	for _, flag := range []string{"regenerate", "edit_last"} {
 		t.Run(flag, func(t *testing.T) {
 			r := newRewindTest(t)
-			if _, err := r.database(t).Exec(`CREATE TRIGGER broken BEFORE INSERT ON messages
-				WHEN new.content = 'first question' BEGIN SELECT RAISE(ABORT, 'injected'); END`); err != nil {
+			if _, err := r.database(t).Exec(`CREATE TRIGGER broken BEFORE DELETE ON messages
+				WHEN old.content = 'second question' BEGIN SELECT RAISE(ABORT, 'injected'); END`); err != nil {
 				t.Fatal(err)
 			}
 			r.sendRaw(t, "", "chat", "second question, edited", map[string]string{flag: "true"})

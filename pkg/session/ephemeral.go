@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sipeed/picoclaw/pkg/memory"
 	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
@@ -15,6 +16,7 @@ const maxEphemeralSessions = 64
 type ephemeralSession struct {
 	messages      []providers.Message
 	summary       string
+	compactions   []Compaction
 	scope         *SessionScope
 	aliases       []string
 	memoryEnabled *bool
@@ -231,6 +233,7 @@ func (b *JSONLBackend) ephemeralSetHistory(sessionKey string, history []provider
 		return false
 	}
 	state.messages = append([]providers.Message(nil), history...)
+	state.compactions = memory.KeepCompactions(state.compactions, len(history))
 	return true
 }
 

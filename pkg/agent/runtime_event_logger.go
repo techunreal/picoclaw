@@ -286,13 +286,13 @@ func appendRuntimeEventPayloadSummary(fields map[string]any, payload any) {
 		fields["backoff_ms"] = payload.Backoff.Milliseconds()
 	case ContextCompressPayload:
 		fields["reason"] = payload.Reason
+		fields["summarized_messages"] = payload.SummarizedMessages
 		fields["dropped_messages"] = payload.DroppedMessages
 		fields["remaining_messages"] = payload.RemainingMessages
 	case SessionSummarizePayload:
 		fields["summarized_messages"] = payload.SummarizedMessages
 		fields["kept_messages"] = payload.KeptMessages
 		fields["summary_len"] = payload.SummaryLen
-		fields["omitted_oversized"] = payload.OmittedOversized
 	case ToolExecStartPayload:
 		fields["tool"] = payload.Tool
 		fields["args_count"] = len(payload.Arguments)

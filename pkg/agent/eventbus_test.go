@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -179,7 +180,6 @@ func TestAgentLoop_EmitsMinimalTurnEvents(t *testing.T) {
 		ChatID:          "direct",
 		UserMessage:     "run tool",
 		DefaultResponse: defaultResponse,
-		EnableSummary:   false,
 		SendResponse:    false,
 		InboundContext: &bus.InboundContext{
 			Channel:  "cli",
@@ -451,7 +451,7 @@ func TestAgentLoop_EmitsContextCompressEventOnRetry(t *testing.T) {
 
 	defaultAgent.Sessions.SetHistory("session-1", []providers.Message{
 		{Role: "user", Content: "Old message 1"},
-		{Role: "assistant", Content: "Old response 1"},
+		{Role: "assistant", Content: strings.Repeat("Old response 1 ", 400)},
 		{Role: "user", Content: "Old message 2"},
 		{Role: "assistant", Content: "Old response 2"},
 		{Role: "user", Content: "Trigger message"},
@@ -472,7 +472,6 @@ func TestAgentLoop_EmitsContextCompressEventOnRetry(t *testing.T) {
 		ChatID:          "direct",
 		UserMessage:     "Trigger message",
 		DefaultResponse: defaultResponse,
-		EnableSummary:   false,
 		SendResponse:    false,
 	})
 	if err != nil {
@@ -511,68 +510,6 @@ func TestAgentLoop_EmitsContextCompressEventOnRetry(t *testing.T) {
 	}
 	if payload.DroppedMessages == 0 {
 		t.Fatal("expected dropped messages to be recorded")
-	}
-}
-
-func TestAgentLoop_EmitsSessionSummarizeEvent(t *testing.T) {
-	tmpDir, err := os.MkdirTemp("", "agent-eventbus-summary-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
-	defer os.RemoveAll(tmpDir)
-
-	cfg := &config.Config{
-		Agents: config.AgentsConfig{
-			Defaults: config.AgentDefaults{
-				Workspace:         tmpDir,
-				ModelName:         "test-model",
-				MaxTokens:         4096,
-				MaxToolIterations: 10,
-				ContextWindow:     8000,
-
-				SummarizeTokenPercent: 75,
-			},
-		},
-	}
-
-	msgBus := bus.NewMessageBus()
-	al := NewAgentLoop(cfg, msgBus, &simpleMockProvider{response: "summary text"})
-	defaultAgent := al.registry.GetDefaultAgent()
-	if defaultAgent == nil {
-		t.Fatal("expected default agent")
-	}
-
-	defaultAgent.Sessions.SetHistory("session-1", []providers.Message{
-		{Role: "user", Content: "Question one"},
-		{Role: "assistant", Content: "Answer one"},
-		{Role: "user", Content: "Question two"},
-		{Role: "assistant", Content: "Answer two"},
-		{Role: "user", Content: "Question three"},
-		{Role: "assistant", Content: "Answer three"},
-	})
-
-	runtimeCh, closeRuntimeEvents := subscribeRuntimeEventsForTest(
-		t,
-		al,
-		16,
-		runtimeevents.KindAgentSessionSummarize,
-	)
-	defer closeRuntimeEvents()
-
-	lcm := &legacyContextManager{al: al}
-	lcm.summarizeSession(defaultAgent, "session-1")
-
-	events := collectRuntimeEventStream(runtimeCh)
-	summaryEvt, ok := findRuntimeEvent(events, runtimeevents.KindAgentSessionSummarize)
-	if !ok {
-		t.Fatal("expected session summarize event")
-	}
-	payload, ok := summaryEvt.Payload.(SessionSummarizePayload)
-	if !ok {
-		t.Fatalf("expected SessionSummarizePayload, got %T", summaryEvt.Payload)
-	}
-	if payload.SummaryLen == 0 {
-		t.Fatal("expected non-empty summary length")
 	}
 }
 
@@ -637,7 +574,6 @@ func TestAgentLoop_EmitsFollowUpQueuedEvent(t *testing.T) {
 		ChatID:          "direct",
 		UserMessage:     "run async tool",
 		DefaultResponse: defaultResponse,
-		EnableSummary:   false,
 		SendResponse:    false,
 	})
 	if err != nil {

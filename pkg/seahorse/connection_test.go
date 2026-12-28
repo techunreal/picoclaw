@@ -14,7 +14,7 @@ import (
 func newFileEngine(t *testing.T) (*Engine, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "seahorse.db")
-	engine, err := NewEngine(Config{DBPath: path}, mockCompleteFn)
+	engine, err := NewEngine(Config{DBPath: path})
 	if err != nil {
 		t.Fatalf("NewEngine: %v", err)
 	}
@@ -83,7 +83,7 @@ func TestParallelSessionsDoNotLockEachOtherOut(t *testing.T) {
 
 func TestWALIsEmptiedOnOpenAndClose(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "seahorse.db")
-	engine, err := NewEngine(Config{DBPath: path}, mockCompleteFn)
+	engine, err := NewEngine(Config{DBPath: path})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestWALIsEmptiedOnOpenAndClose(t *testing.T) {
 		t.Errorf("WAL after Close = %d bytes, want 0", size)
 	}
 
-	killed, err := NewEngine(Config{DBPath: path}, mockCompleteFn)
+	killed, err := NewEngine(Config{DBPath: path})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestWALIsEmptiedOnOpenAndClose(t *testing.T) {
 		t.Fatal("the test did not write to the WAL")
 	}
 	_ = killed.store.db.Close() // no checkpoint: other still holds the file
-	reopened, err := NewEngine(Config{DBPath: path}, mockCompleteFn)
+	reopened, err := NewEngine(Config{DBPath: path})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestDatabasePathWithSpecialCharacters(t *testing.T) {
 		name += "?x=1"
 	}
 	path := filepath.Join(t.TempDir(), name, "seahorse.db")
-	engine, err := NewEngine(Config{DBPath: path}, mockCompleteFn)
+	engine, err := NewEngine(Config{DBPath: path})
 	if err != nil {
 		t.Fatal(err)
 	}

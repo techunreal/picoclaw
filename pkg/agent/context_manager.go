@@ -9,17 +9,16 @@ import (
 	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
-// ContextManager manages conversation context via a pluggable strategy.
+// ContextManager knows what the model reads of a chat. When a chat gets too long is decided
+// in compaction.go; a ContextManager only keeps the summary that was written then.
 // Exactly ONE ContextManager is active per AgentLoop, selected by config.
-// The default ("legacy") preserves current summarization behavior.
 type ContextManager interface {
-	// Assemble builds budget-aware context from the ContextManager's own storage.
-	// Called before BuildMessages. Returns assembled messages ready for LLM.
+	// Assemble returns the messages that no summary stands for, and the summary.
 	Assemble(ctx context.Context, req *AssembleRequest) (*AssembleResponse, error)
 
-	// Compact compresses conversation history.
-	// Called after turn completes (may be async internally) and on context overflow (sync).
-	Compact(ctx context.Context, req *CompactRequest) error
+	// Summarize puts a summary in the place of messages and of the summary before it. The
+	// messages stay in the session. When it fails, nothing changes.
+	Summarize(ctx context.Context, req *SummarizeRequest) error
 
 	// Ingest records a message into the ContextManager's own storage.
 	// Called after each message is persisted to session JSONL.
@@ -33,8 +32,6 @@ type ContextManager interface {
 // AssembleRequest is the input to Assemble.
 type AssembleRequest struct {
 	SessionKey string // session identifier
-	Budget     int    // context window in tokens
-	MaxTokens  int    // max response tokens
 	// Beside is set for a question that does not belong to the running turn of the chat,
 	// which can write to the session at the same time.
 	Beside bool
@@ -46,11 +43,16 @@ type AssembleResponse struct {
 	Summary string              // conversation summary embedded into system prompt by BuildMessages
 }
 
-// CompactRequest is the input to Compact.
-type CompactRequest struct {
-	SessionKey string                // session identifier
-	Reason     ContextCompressReason // proactive_budget | llm_retry | summarize
-	Budget     int                   // context window budget (used for retry aggressive compaction)
+// SummarizeRequest is the input to Summarize.
+type SummarizeRequest struct {
+	SessionKey string
+	Messages   []int // positions in the history that Assemble returned
+	Summary    string
+	Model      string // that wrote it
+	// TokensBefore and TokensAfter are the sizes of the whole prompt.
+	TokensBefore int
+	TokensAfter  int
+	LeftOut      int // messages that are not in the summary, because none could be written
 }
 
 // IngestRequest is the input to Ingest.

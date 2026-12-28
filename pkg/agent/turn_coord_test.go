@@ -270,7 +270,6 @@ func makeTestProcessOpts(sessionKey string) processOptions {
 		ChatID:          "test-chat",
 		UserMessage:     "test message",
 		DefaultResponse: "I couldn't process your request.",
-		EnableSummary:   false,
 		SendResponse:    false,
 		NoHistory:       false,
 	}

@@ -228,7 +228,7 @@ func (l *stopLoop) history() string {
 func (l *stopLoop) context() string {
 	l.t.Helper()
 	resp, err := l.al.contextManager.Assemble(context.Background(), &AssembleRequest{
-		SessionKey: l.delegate.sessionKey, Budget: 100000, MaxTokens: 4096,
+		SessionKey: l.delegate.sessionKey,
 	})
 	if err != nil {
 		l.t.Fatal(err)

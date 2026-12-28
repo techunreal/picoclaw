@@ -12,7 +12,6 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/config"
-	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
 	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
@@ -251,8 +250,6 @@ func TestLegacyAssemble_Passthrough(t *testing.T) {
 
 	resp, err := al.contextManager.Assemble(context.Background(), &AssembleRequest{
 		SessionKey: "test-session",
-		Budget:     8000,
-		MaxTokens:  4096,
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -273,191 +270,12 @@ func TestLegacyAssemble_EmptyHistory(t *testing.T) {
 
 	resp, err := al.contextManager.Assemble(context.Background(), &AssembleRequest{
 		SessionKey: "test-session",
-		Budget:     8000,
-		MaxTokens:  4096,
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if len(resp.History) != 0 {
 		t.Fatalf("expected empty messages, got %d", len(resp.History))
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Legacy Compact overflow tests
-// ---------------------------------------------------------------------------
-
-func TestLegacyCompact_Overflow(t *testing.T) {
-	cfg := testConfig(t)
-	al := newCMTestAgentLoop(cfg)
-
-	defaultAgent := al.registry.GetDefaultAgent()
-	if defaultAgent == nil {
-		t.Fatal("expected default agent")
-	}
-
-	history := []providers.Message{
-		{Role: "user", Content: "msg 1"},
-		{Role: "assistant", Content: "resp 1"},
-		{Role: "user", Content: "msg 2"},
-		{Role: "assistant", Content: "resp 2"},
-		{Role: "user", Content: "msg 3"},
-	}
-	defaultAgent.Sessions.SetHistory("session-overflow", history)
-
-	runtimeCh, closeRuntimeEvents := subscribeRuntimeEventsForTest(
-		t,
-		al,
-		16,
-		runtimeevents.KindAgentContextCompress,
-	)
-	defer closeRuntimeEvents()
-
-	err := al.contextManager.Compact(context.Background(), &CompactRequest{
-		SessionKey: "session-overflow",
-		Reason:     ContextCompressReasonRetry,
-	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	// After overflow compression, history should be shorter
-	newHistory := defaultAgent.Sessions.GetHistory("session-overflow")
-	if len(newHistory) >= len(history) {
-		t.Fatalf("expected compressed history, got %d messages (was %d)", len(newHistory), len(history))
-	}
-
-	// Summary should contain compression note
-	summary := defaultAgent.Sessions.GetSummary("session-overflow")
-	if !strings.Contains(summary, "Emergency compression") {
-		t.Fatalf("expected compression note in summary, got %q", summary)
-	}
-
-	// Event should carry the proactive reason
-	events := collectRuntimeEventStream(runtimeCh)
-	compressEvt, ok := findRuntimeEvent(events, runtimeevents.KindAgentContextCompress)
-	if !ok {
-		t.Fatal("expected context compress event")
-	}
-	payload, ok := compressEvt.Payload.(ContextCompressPayload)
-	if !ok {
-		t.Fatalf("expected ContextCompressPayload, got %T", compressEvt.Payload)
-	}
-	if payload.Reason != ContextCompressReasonRetry {
-		t.Fatalf("expected retry reason, got %q", payload.Reason)
-	}
-}
-
-func TestLegacyCompact_Overflow_ProactiveReason(t *testing.T) {
-	cfg := testConfig(t)
-	al := newCMTestAgentLoop(cfg)
-
-	defaultAgent := al.registry.GetDefaultAgent()
-	if defaultAgent == nil {
-		t.Fatal("expected default agent")
-	}
-
-	history := []providers.Message{
-		{Role: "user", Content: "msg 1"},
-		{Role: "assistant", Content: "resp 1"},
-		{Role: "user", Content: "msg 2"},
-		{Role: "assistant", Content: "resp 2"},
-		{Role: "user", Content: "msg 3"},
-	}
-	defaultAgent.Sessions.SetHistory("session-proactive", history)
-
-	runtimeCh, closeRuntimeEvents := subscribeRuntimeEventsForTest(
-		t,
-		al,
-		16,
-		runtimeevents.KindAgentContextCompress,
-	)
-	defer closeRuntimeEvents()
-
-	err := al.contextManager.Compact(context.Background(), &CompactRequest{
-		SessionKey: "session-proactive",
-		Reason:     ContextCompressReasonProactive,
-	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	events := collectRuntimeEventStream(runtimeCh)
-	compressEvt, ok := findRuntimeEvent(events, runtimeevents.KindAgentContextCompress)
-	if !ok {
-		t.Fatal("expected context compress event")
-	}
-	payload, ok := compressEvt.Payload.(ContextCompressPayload)
-	if !ok {
-		t.Fatalf("expected ContextCompressPayload, got %T", compressEvt.Payload)
-	}
-	if payload.Reason != ContextCompressReasonProactive {
-		t.Fatalf("expected proactive reason, got %q", payload.Reason)
-	}
-}
-
-func TestLegacyCompact_Overflow_TooShortToCompress(t *testing.T) {
-	cfg := testConfig(t)
-	al := newCMTestAgentLoop(cfg)
-
-	defaultAgent := al.registry.GetDefaultAgent()
-	if defaultAgent == nil {
-		t.Fatal("expected default agent")
-	}
-
-	history := []providers.Message{
-		{Role: "user", Content: "only one"},
-	}
-	defaultAgent.Sessions.SetHistory("session-tiny", history)
-
-	err := al.contextManager.Compact(context.Background(), &CompactRequest{
-		SessionKey: "session-tiny",
-		Reason:     ContextCompressReasonRetry,
-	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	// History should be unchanged (too short to compress)
-	newHistory := defaultAgent.Sessions.GetHistory("session-tiny")
-	if len(newHistory) != len(history) {
-		t.Fatalf("expected history unchanged, got %d messages (was %d)", len(newHistory), len(history))
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Legacy Compact post-turn tests
-// ---------------------------------------------------------------------------
-
-func TestLegacyCompact_PostTurn_BelowThreshold(t *testing.T) {
-	cfg := testConfig(t)
-	al := newCMTestAgentLoop(cfg)
-
-	defaultAgent := al.registry.GetDefaultAgent()
-	if defaultAgent == nil {
-		t.Fatal("expected default agent")
-	}
-
-	// Small history, below summarization thresholds
-	history := []providers.Message{
-		{Role: "user", Content: "hi"},
-		{Role: "assistant", Content: "hello"},
-	}
-	defaultAgent.Sessions.SetHistory("session-small", history)
-
-	err := al.contextManager.Compact(context.Background(), &CompactRequest{
-		SessionKey: "session-small",
-		Reason:     ContextCompressReasonSummarize,
-	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	// History should remain unchanged
-	newHistory := defaultAgent.Sessions.GetHistory("session-small")
-	if len(newHistory) != len(history) {
-		t.Fatalf("expected unchanged history, got %d messages (was %d)", len(newHistory), len(history))
 	}
 }
 
@@ -515,8 +333,6 @@ func TestAgentLoop_UsesCustomContextManager(t *testing.T) {
 	// Direct method calls
 	_, err := mock.Assemble(context.Background(), &AssembleRequest{
 		SessionKey: "s1",
-		Budget:     8000,
-		MaxTokens:  4096,
 	})
 	if err != nil {
 		t.Fatalf("Assemble error: %v", err)
@@ -525,15 +341,14 @@ func TestAgentLoop_UsesCustomContextManager(t *testing.T) {
 		t.Fatalf("expected 1 assemble call, got %d", mock.assembleCalls.Load())
 	}
 
-	err = mock.Compact(context.Background(), &CompactRequest{
+	err = mock.Summarize(context.Background(), &SummarizeRequest{
 		SessionKey: "s1",
-		Reason:     ContextCompressReasonRetry,
 	})
 	if err != nil {
-		t.Fatalf("Compact error: %v", err)
+		t.Fatalf("Summarize error: %v", err)
 	}
-	if mock.compactCalls.Load() != 1 {
-		t.Fatalf("expected 1 compact call, got %d", mock.compactCalls.Load())
+	if mock.summarizeCalls.Load() != 1 {
+		t.Fatalf("expected 1 summarize call, got %d", mock.summarizeCalls.Load())
 	}
 
 	err = mock.Ingest(context.Background(), &IngestRequest{
@@ -586,7 +401,6 @@ func TestIngestCalledDuringTurn(t *testing.T) {
 		ChatID:          "direct",
 		UserMessage:     "test ingest",
 		DefaultResponse: defaultResponse,
-		EnableSummary:   false,
 		SendResponse:    false,
 	})
 	if err != nil {
@@ -685,41 +499,6 @@ func TestClearCommandRoutedAgentCallsContextManagerClear(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// forceCompression edge cases (via legacy Compact)
-// ---------------------------------------------------------------------------
-
-func TestLegacyCompact_Overflow_SingleTurnKeepsLastUserMessage(t *testing.T) {
-	cfg := testConfig(t)
-	al := newCMTestAgentLoop(cfg)
-
-	defaultAgent := al.registry.GetDefaultAgent()
-	if defaultAgent == nil {
-		t.Fatal("expected default agent")
-	}
-
-	// History with only 2 messages — forceCompression should still handle it
-	history := []providers.Message{
-		{Role: "user", Content: "first question"},
-		{Role: "assistant", Content: "first answer"},
-	}
-	defaultAgent.Sessions.SetHistory("session-2msg", history)
-
-	err := al.contextManager.Compact(context.Background(), &CompactRequest{
-		SessionKey: "session-2msg",
-		Reason:     ContextCompressReasonRetry,
-	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	newHistory := defaultAgent.Sessions.GetHistory("session-2msg")
-	// With 2 messages, forceCompression returns false (len <= 2), so no compression
-	if len(newHistory) != len(history) {
-		t.Fatalf("expected no compression for 2-message history, got %d", len(newHistory))
-	}
-}
-
-// ---------------------------------------------------------------------------
 // Test helpers
 // ---------------------------------------------------------------------------
 
@@ -729,21 +508,21 @@ type noopContextManager struct{}
 func (m *noopContextManager) Assemble(_ context.Context, req *AssembleRequest) (*AssembleResponse, error) {
 	return &AssembleResponse{}, nil
 }
-func (m *noopContextManager) Compact(_ context.Context, _ *CompactRequest) error { return nil }
-func (m *noopContextManager) Ingest(_ context.Context, _ *IngestRequest) error   { return nil }
-func (m *noopContextManager) Clear(_ context.Context, _ string) error            { return nil }
+func (m *noopContextManager) Summarize(_ context.Context, _ *SummarizeRequest) error { return nil }
+func (m *noopContextManager) Ingest(_ context.Context, _ *IngestRequest) error       { return nil }
+func (m *noopContextManager) Clear(_ context.Context, _ string) error                { return nil }
 
 // trackingContextManager tracks call counts for each method.
 type trackingContextManager struct {
-	assembleCalls atomic.Int64
-	compactCalls  atomic.Int64
-	ingestCalls   atomic.Int64
-	clearCalls    atomic.Int64
-	mu            sync.Mutex
-	lastAssemble  *AssembleRequest
-	lastCompact   *CompactRequest
-	lastIngest    *IngestRequest
-	lastClearKey  string
+	assembleCalls  atomic.Int64
+	summarizeCalls atomic.Int64
+	ingestCalls    atomic.Int64
+	clearCalls     atomic.Int64
+	mu             sync.Mutex
+	lastAssemble   *AssembleRequest
+	lastSummarize  *SummarizeRequest
+	lastIngest     *IngestRequest
+	lastClearKey   string
 }
 
 func (m *trackingContextManager) Assemble(_ context.Context, req *AssembleRequest) (*AssembleResponse, error) {
@@ -754,10 +533,10 @@ func (m *trackingContextManager) Assemble(_ context.Context, req *AssembleReques
 	return &AssembleResponse{}, nil
 }
 
-func (m *trackingContextManager) Compact(_ context.Context, req *CompactRequest) error {
-	m.compactCalls.Add(1)
+func (m *trackingContextManager) Summarize(_ context.Context, req *SummarizeRequest) error {
+	m.summarizeCalls.Add(1)
 	m.mu.Lock()
-	m.lastCompact = req
+	m.lastSummarize = req
 	m.mu.Unlock()
 	return nil
 }

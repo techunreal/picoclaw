@@ -14,28 +14,6 @@ import (
 	"github.com/sipeed/picoclaw/pkg/seahorse"
 )
 
-// seahorseTestProvider implements providers.LLMProvider for seahorse tests.
-type seahorseTestProvider struct {
-	chatFn func(ctx context.Context, messages []providers.Message, tools []providers.ToolDefinition, model string, options map[string]any) (*providers.LLMResponse, error)
-}
-
-func (m *seahorseTestProvider) Chat(
-	ctx context.Context,
-	messages []providers.Message,
-	tools []providers.ToolDefinition,
-	model string,
-	options map[string]any,
-) (*providers.LLMResponse, error) {
-	if m.chatFn != nil {
-		return m.chatFn(ctx, messages, tools, model, options)
-	}
-	return &providers.LLMResponse{Content: "mock response"}, nil
-}
-
-func (m *seahorseTestProvider) GetDefaultModel() string {
-	return "mock-model"
-}
-
 func TestSeahorseCMRegistration(t *testing.T) {
 	factory, ok := lookupContextManager("seahorse")
 	if !ok {
@@ -296,7 +274,7 @@ func TestSeahorseToProviderMessagesWithToolCalls(t *testing.T) {
 func TestSeahorseAssemblePreservesActiveToolTurnAcrossSanitization(t *testing.T) {
 	engine, err := seahorse.NewEngine(seahorse.Config{
 		DBPath: t.TempDir() + "/seahorse.db",
-	}, nil)
+	})
 	if err != nil {
 		t.Fatalf("NewEngine: %v", err)
 	}
@@ -344,16 +322,17 @@ func TestSeahorseAssemblePreservesActiveToolTurnAcrossSanitization(t *testing.T)
 		t.Fatalf("Ingest: %v", err)
 	}
 
-	result, err := engine.Assemble(ctx, sessionKey, seahorse.AssembleInput{Budget: 210})
+	result, err := engine.Assemble(ctx, sessionKey, seahorse.AssembleInput{})
 	if err != nil {
 		t.Fatalf("Assemble: %v", err)
 	}
 
 	sanitized := sanitizeHistoryForProvider(seahorseToProviderMessages(result))
-	if len(sanitized) != 4 {
-		t.Fatalf("sanitized history len = %d, want 4 protected-turn messages", len(sanitized))
+	if len(sanitized) != 5 {
+		t.Fatalf("sanitized history len = %d, want all 5 messages", len(sanitized))
 	}
-	assertRoles(t, sanitized, "user", "assistant", "tool", "assistant")
+	assertRoles(t, sanitized, "assistant", "user", "assistant", "tool", "assistant")
+	sanitized = sanitized[1:]
 	if len(sanitized[1].ToolCalls) != 1 || sanitized[1].ToolCalls[0].ID != "tc_1" {
 		t.Fatalf("assistant tool calls = %+v, want preserved tool call tc_1", sanitized[1].ToolCalls)
 	}
@@ -390,64 +369,10 @@ func TestSeahorseToProviderMessagesToolResult(t *testing.T) {
 
 // --- providerToCompleteFn tests ---
 
-func TestProviderToCompleteFn(t *testing.T) {
-	var capturedMessages []providers.Message
-	var capturedModel string
-	var capturedOptions map[string]any
-
-	mp := &seahorseTestProvider{
-		chatFn: func(ctx context.Context, messages []providers.Message, tools []providers.ToolDefinition, model string, options map[string]any) (*providers.LLMResponse, error) {
-			capturedMessages = messages
-			capturedModel = model
-			capturedOptions = options
-			return &providers.LLMResponse{Content: "summary of conversation"}, nil
-		},
-	}
-
-	completeFn := providerToCompleteFn(mp, "test-model-v1")
-	result, err := completeFn(context.Background(), "Summarize this text", seahorse.CompleteOptions{
-		MaxTokens:   500,
-		Temperature: 0.3,
-	})
-	if err != nil {
-		t.Fatalf("completeFn: %v", err)
-	}
-	if result != "summary of conversation" {
-		t.Errorf("result = %q, want 'summary of conversation'", result)
-	}
-
-	// Verify prompt passed as user message
-	if len(capturedMessages) != 1 {
-		t.Fatalf("captured messages = %d, want 1", len(capturedMessages))
-	}
-	if capturedMessages[0].Role != "user" {
-		t.Errorf("message role = %q, want user", capturedMessages[0].Role)
-	}
-	if capturedMessages[0].Content != "Summarize this text" {
-		t.Errorf("message content = %q, want 'Summarize this text'", capturedMessages[0].Content)
-	}
-
-	// Verify model
-	if capturedModel != "test-model-v1" {
-		t.Errorf("model = %q, want 'test-model-v1'", capturedModel)
-	}
-
-	// Verify options
-	if capturedOptions["max_tokens"] != 500 {
-		t.Errorf("max_tokens = %v, want 500", capturedOptions["max_tokens"])
-	}
-	if capturedOptions["temperature"] != 0.3 {
-		t.Errorf("temperature = %v, want 0.3", capturedOptions["temperature"])
-	}
-	if capturedOptions["prompt_cache_key"] != "seahorse" {
-		t.Errorf("prompt_cache_key = %v, want 'seahorse'", capturedOptions["prompt_cache_key"])
-	}
-}
-
 func TestSeahorseRewindRemovesTail(t *testing.T) {
 	engine, err := seahorse.NewEngine(seahorse.Config{
 		DBPath: t.TempDir() + "/test.db",
-	}, nil)
+	})
 	if err != nil {
 		t.Fatalf("NewEngine: %v", err)
 	}
@@ -474,7 +399,7 @@ func TestSeahorseRewindRemovesTail(t *testing.T) {
 	if err := mgr.Rewind(ctx, key, prefix, func() error { return nil }); err != nil {
 		t.Fatalf("Rewind: %v", err)
 	}
-	resp, err := mgr.Assemble(ctx, &AssembleRequest{SessionKey: key, Budget: 10000, MaxTokens: 1000})
+	resp, err := mgr.Assemble(ctx, &AssembleRequest{SessionKey: key})
 	if err != nil {
 		t.Fatalf("Assemble: %v", err)
 	}
@@ -493,7 +418,7 @@ func TestSeahorseIgnoreHeartbeat(t *testing.T) {
 	// This tests the hardcoded ignore pattern from spec lines 1326-1328
 	engine, err := seahorse.NewEngine(seahorse.Config{
 		DBPath: t.TempDir() + "/test.db",
-	}, nil)
+	})
 	if err != nil {
 		t.Fatalf("NewEngine: %v", err)
 	}
@@ -512,134 +437,6 @@ func TestSeahorseIgnoreHeartbeat(t *testing.T) {
 	}
 }
 
-func TestProviderToCompleteFnError(t *testing.T) {
-	mp := &seahorseTestProvider{
-		chatFn: func(ctx context.Context, messages []providers.Message, tools []providers.ToolDefinition, model string, options map[string]any) (*providers.LLMResponse, error) {
-			return nil, context.Canceled
-		},
-	}
-
-	completeFn := providerToCompleteFn(mp, "test-model")
-	_, err := completeFn(context.Background(), "test prompt", seahorse.CompleteOptions{})
-	if err == nil {
-		t.Error("expected error from canceled context")
-	}
-}
-
-func TestSeahorseAdapterAssembleSubtractsMaxTokens(t *testing.T) {
-	// Create a real seahorse engine with temp DB
-	engine, err := seahorse.NewEngine(seahorse.Config{
-		DBPath: t.TempDir() + "/test.db",
-	}, nil)
-	if err != nil {
-		t.Fatalf("NewEngine: %v", err)
-	}
-	defer engine.Close()
-
-	ctx := context.Background()
-	mgr := &seahorseContextManager{engine: engine}
-
-	// Ingest lots of large messages (~35 tokens each, 120 total = ~4200 tokens)
-	for i := 0; i < 60; i++ {
-		content := fmt.Sprintf(
-			"This is message number %d. It contains enough text to represent a meaningful conversation turn with the user asking about various topics in software engineering and system design principles that require careful consideration.",
-			i,
-		)
-		_ = mgr.Ingest(ctx, &IngestRequest{
-			SessionKey: "budget-sub",
-			Message:    protocoltypes.Message{Role: "user", Content: content},
-		})
-		_ = mgr.Ingest(ctx, &IngestRequest{
-			SessionKey: "budget-sub",
-			Message:    protocoltypes.Message{Role: "assistant", Content: "Response"},
-		})
-	}
-
-	// Call adapter Assemble with Budget=5000, MaxTokens=2000
-	// Should use effective budget = 5000 - 2000 = 3000
-	resp, err := mgr.Assemble(ctx, &AssembleRequest{
-		SessionKey: "budget-sub",
-		Budget:     5000,
-		MaxTokens:  2000,
-	})
-	if err != nil {
-		t.Fatalf("Assemble: %v", err)
-	}
-	if resp == nil {
-		t.Fatal("expected non-nil response")
-	}
-
-	// Directly call engine with budget=3000 to get baseline
-	baseline, err := engine.Assemble(ctx, "budget-sub", seahorse.AssembleInput{Budget: 3000})
-	if err != nil {
-		t.Fatalf("engine.Assemble baseline: %v", err)
-	}
-
-	// The adapter result should have same message count as engine with budget 3000
-	if len(resp.History) != len(baseline.Messages) {
-		t.Errorf("adapter Budget=5000 MaxTokens=2000 gave %d messages, engine Budget=3000 gave %d",
-			len(resp.History), len(baseline.Messages))
-	}
-}
-
-func TestSeahorseCompactRetryUsesCompactUntilUnder(t *testing.T) {
-	// Track which engine method was called
-	var compactCalled, compactUntilCalled bool
-
-	engine, err := seahorse.NewEngine(seahorse.Config{
-		DBPath: t.TempDir() + "/test.db",
-	}, nil)
-	if err != nil {
-		t.Fatalf("NewEngine: %v", err)
-	}
-	defer engine.Close()
-
-	// Wrap engine to track calls
-	_ = compactCalled // track via adapter behavior
-	_ = compactUntilCalled
-
-	mgr := &seahorseContextManager{engine: engine}
-
-	ctx := context.Background()
-
-	// Ingest messages so there's something to compact
-	for i := 0; i < 40; i++ {
-		content := fmt.Sprintf(
-			"message %d with enough text to have meaningful token count that fills up the budget nicely",
-			i,
-		)
-		_ = mgr.Ingest(ctx, &IngestRequest{
-			SessionKey: "compact-test",
-			Message:    protocoltypes.Message{Role: "user", Content: content},
-		})
-		_ = mgr.Ingest(ctx, &IngestRequest{
-			SessionKey: "compact-test",
-			Message:    protocoltypes.Message{Role: "assistant", Content: "ok"},
-		})
-	}
-
-	// Compact with retry reason and budget should succeed
-	err = mgr.Compact(ctx, &CompactRequest{
-		SessionKey: "compact-test",
-		Reason:     ContextCompressReasonRetry,
-		Budget:     5000,
-	})
-	if err != nil {
-		t.Fatalf("Compact retry: %v", err)
-	}
-
-	// Verify context was actually compacted (should have fewer tokens)
-	result, err := engine.Assemble(ctx, "compact-test", seahorse.AssembleInput{Budget: 5000})
-	if err != nil {
-		t.Fatalf("Assemble after compact: %v", err)
-	}
-	if result == nil {
-		t.Fatal("expected non-nil assemble result")
-	}
-	// Compaction attempted — no assertion on exact count since no LLM
-	_ = result.Summary
-}
-
 // TestSeahorseRealLoopNoDuplicateMessages tests the real-world scenario:
 // 1. Start AgentLoop with seahorse context manager
 // 2. Run a turn (user message -> LLM response)
@@ -651,7 +448,6 @@ func TestSeahorseRealLoopNoDuplicateMessages(t *testing.T) {
 			Defaults: config.AgentDefaults{
 				Workspace:         t.TempDir(),
 				ModelName:         "test-model",
-				MaxTokens:         4096,
 				MaxToolIterations: 10,
 				ContextManager:    "seahorse",
 			},
@@ -677,7 +473,6 @@ func TestSeahorseRealLoopNoDuplicateMessages(t *testing.T) {
 		ChatID:          "direct",
 		UserMessage:     "hello",
 		DefaultResponse: defaultResponse,
-		EnableSummary:   false,
 		SendResponse:    false,
 	})
 	if err != nil {
@@ -736,7 +531,7 @@ func TestSeahorseAssembleReturnsAllSummaries(t *testing.T) {
 	// Create a real seahorse engine with temp DB
 	engine, err := seahorse.NewEngine(seahorse.Config{
 		DBPath: t.TempDir() + "/test.db",
-	}, nil)
+	})
 	if err != nil {
 		t.Fatalf("NewEngine: %v", err)
 	}
@@ -802,35 +597,22 @@ func TestSeahorseAssembleReturnsAllSummaries(t *testing.T) {
 	// Assemble and check summaries
 	resp, err := mgr.Assemble(ctx, &AssembleRequest{
 		SessionKey: sessionKey,
-		Budget:     50000,
-		MaxTokens:  4096,
 	})
 	if err != nil {
 		t.Fatalf("Assemble: %v", err)
 	}
 
 	// Check seahorse engine directly for how many summaries exist
-	result, err := engine.Assemble(ctx, sessionKey, seahorse.AssembleInput{Budget: 50000})
+	result, err := engine.Assemble(ctx, sessionKey, seahorse.AssembleInput{})
 	if err != nil {
 		t.Fatalf("engine.Assemble: %v", err)
 	}
 
 	t.Logf("Seahorse returned Summary with %d chars", len(result.Summary))
 
-	// The Summary field should contain XML summaries with metadata (depth, kind)
-	// The assembler generates this from the Summaries list
-	if len(resp.Summary) > 0 {
-		// Should contain XML tag
-		if !strings.Contains(resp.Summary, "<summary") {
-			t.Error("Summary field should contain <summary XML tags")
-		}
-		// Should contain depth attribute
-		if !strings.Contains(resp.Summary, `depth="`) {
-			t.Error("Summary field should contain depth attribute")
-		}
-		// Should contain kind attribute
-		if !strings.Contains(resp.Summary, `kind="`) {
-			t.Error("Summary field should contain kind attribute")
+	for _, summary := range testSummaries {
+		if !strings.Contains(resp.Summary, summary.content) {
+			t.Errorf("the summary does not have %q", summary.content)
 		}
 	}
 }
@@ -924,7 +706,7 @@ func TestSeahorseToProviderMessagesRebuildsContentFromParts(t *testing.T) {
 func TestSeahorseAssembleSummaryNotInMessages(t *testing.T) {
 	engine, err := seahorse.NewEngine(seahorse.Config{
 		DBPath: t.TempDir() + "/test.db",
-	}, nil)
+	})
 	if err != nil {
 		t.Fatalf("NewEngine: %v", err)
 	}
@@ -969,8 +751,6 @@ func TestSeahorseAssembleSummaryNotInMessages(t *testing.T) {
 	// Assemble
 	resp, err := mgr.Assemble(ctx, &AssembleRequest{
 		SessionKey: sessionKey,
-		Budget:     50000,
-		MaxTokens:  4096,
 	})
 	if err != nil {
 		t.Fatalf("Assemble: %v", err)
@@ -1003,7 +783,6 @@ func TestSeahorseSteeringMessageIngested(t *testing.T) {
 			Defaults: config.AgentDefaults{
 				Workspace:         t.TempDir(),
 				ModelName:         "test-model",
-				MaxTokens:         4096,
 				MaxToolIterations: 10,
 				ContextManager:    "seahorse",
 			},
@@ -1029,7 +808,6 @@ func TestSeahorseSteeringMessageIngested(t *testing.T) {
 		ChatID:          "direct",
 		UserMessage:     "hello",
 		DefaultResponse: defaultResponse,
-		EnableSummary:   false,
 		SendResponse:    false,
 	})
 	if err != nil {
@@ -1052,7 +830,6 @@ func TestSeahorseSteeringMessageIngested(t *testing.T) {
 		ChatID:          "direct",
 		UserMessage:     "continue",
 		DefaultResponse: defaultResponse,
-		EnableSummary:   false,
 		SendResponse:    false,
 	})
 	if err != nil {
@@ -1097,121 +874,5 @@ func TestSeahorseSteeringMessageIngested(t *testing.T) {
 
 	if !foundSteering {
 		t.Error("STEERING MESSAGE NOT IN SEAHORSE DB: steering message should be ingested into SQLite")
-	}
-}
-
-// TestSeahorseSummarizeSkipsCondensedWhenBelowThreshold verifies that when
-// Summarize is triggered but tokens are below ContextWindow threshold,
-// condensed compaction should NOT run.
-func TestSeahorseSummarizeSkipsCondensedWhenBelowThreshold(t *testing.T) {
-	// Large enough that the proactive context-budget guard does not reject the
-	// turn; this test only checks that condensation stays below threshold.
-	contextWindow := 60000
-	cfg := &config.Config{
-		Agents: config.AgentsConfig{
-			Defaults: config.AgentDefaults{
-				Workspace:         t.TempDir(),
-				ModelName:         "test-model",
-				MaxTokens:         4096,
-				MaxToolIterations: 10,
-				ContextManager:    "seahorse",
-				ContextWindow:     contextWindow,
-			},
-		},
-	}
-
-	msgBus := bus.NewMessageBus()
-	provider := &seahorseTestProvider{}
-	al := NewAgentLoop(cfg, msgBus, provider)
-	defer al.Close()
-	defaultAgent := al.registry.GetDefaultAgent()
-	if defaultAgent == nil {
-		t.Fatal("expected default agent")
-	}
-
-	ctx := context.Background()
-	sessionKey := "test-summarize-skip-condensed"
-
-	seahorseCM, ok := al.contextManager.(*seahorseContextManager)
-	if !ok {
-		t.Fatal("expected seahorseContextManager")
-	}
-	store := seahorseCM.engine.GetRetrieval().Store()
-
-	conv, err := store.GetOrCreateConversation(ctx, sessionKey)
-	if err != nil {
-		t.Fatalf("GetOrCreateConversation: %v", err)
-	}
-
-	// Insert leaf summaries directly (bypass leaf compaction requirement)
-	for i := 0; i < seahorse.CondensedMinFanout; i++ {
-		now := time.Now().UTC()
-		summary, sumErr := store.CreateSummary(ctx, seahorse.CreateSummaryInput{
-			ConversationID: conv.ConversationID,
-			Kind:           seahorse.SummaryKindLeaf,
-			Depth:          0,
-			Content:        fmt.Sprintf("leaf summary %d", i),
-			TokenCount:     50,
-			EarliestAt:     &now,
-			LatestAt:       &now,
-		})
-		if sumErr != nil {
-			t.Fatalf("CreateSummary %d: %v", i, sumErr)
-		}
-		if appendErr := store.AppendContextSummary(ctx, conv.ConversationID, summary.SummaryID); appendErr != nil {
-			t.Fatalf("AppendContextSummary %d: %v", i, appendErr)
-		}
-	}
-
-	// Add fresh messages (required for condensation candidates)
-	for i := 0; i < seahorse.FreshTailCount+1; i++ {
-		m, msgErr := store.AddMessage(ctx, conv.ConversationID, "user", "fresh", 5)
-		if msgErr != nil {
-			t.Fatalf("AddMessage %d: %v", i, msgErr)
-		}
-		if appendErr := store.AppendContextMessage(ctx, conv.ConversationID, m.ID); appendErr != nil {
-			t.Fatalf("AppendContextMessage %d: %v", i, appendErr)
-		}
-	}
-
-	tokensBefore, err := store.GetContextTokenCount(ctx, conv.ConversationID)
-	if err != nil {
-		t.Fatalf("GetContextTokenCount: %v", err)
-	}
-	threshold := int(float64(contextWindow) * seahorse.ContextThreshold)
-	t.Logf("Tokens before: %d, threshold: %d", tokensBefore, threshold)
-
-	// Trigger Summarize
-	_, err = al.runAgentLoop(ctx, defaultAgent, processOptions{
-		SessionKey:      sessionKey,
-		Channel:         "cli",
-		ChatID:          "direct",
-		UserMessage:     "trigger",
-		DefaultResponse: defaultResponse,
-		EnableSummary:   true,
-		SendResponse:    false,
-	})
-	if err != nil {
-		t.Fatalf("runAgentLoop: %v", err)
-	}
-
-	time.Sleep(500 * time.Millisecond)
-
-	summaries, err := store.GetSummariesByConversation(ctx, conv.ConversationID)
-	if err != nil {
-		t.Fatalf("GetSummariesByConversation: %v", err)
-	}
-
-	condensedCount := 0
-	for _, sum := range summaries {
-		if sum.Kind == seahorse.SummaryKindCondensed {
-			condensedCount++
-		}
-	}
-
-	t.Logf("Condensed summaries: %d", condensedCount)
-
-	if tokensBefore < threshold && condensedCount > 0 {
-		t.Errorf("BUG: condensed created when tokens (%d) < threshold (%d)", tokensBefore, threshold)
 	}
 }

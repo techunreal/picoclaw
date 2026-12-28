@@ -1123,18 +1123,6 @@ func TestStore_SetsCreatedAtWhenNil(t *testing.T) {
 				return 1
 			},
 		},
-		{
-			name: "SetHistory",
-			fn: func(store *JSONLStore, key string) int {
-				if err := store.SetHistory(context.Background(), key, []providers.Message{
-					{Role: "user", Content: "msg1"},
-					{Role: "assistant", Content: "msg2"},
-				}); err != nil {
-					t.Fatalf("SetHistory: %v", err)
-				}
-				return 2
-			},
-		},
 	}
 
 	for _, op := range ops {
@@ -1282,5 +1270,59 @@ func BenchmarkGetHistory_1000(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		_, _ = store.GetHistory(ctx, "bench")
+	}
+}
+
+// A time that is made up would be told to the model as the time when the user wrote.
+func TestSetHistoryDoesNotMakeUpTimes(t *testing.T) {
+	store := newTestStore(t)
+	for _, set := range []func(context.Context, string, []providers.Message) error{store.SetHistory, store.ReplaceHistory} {
+		if err := set(t.Context(), "s", []providers.Message{{Role: "user", Content: "old"}}); err != nil {
+			t.Fatal(err)
+		}
+		history, err := store.GetHistory(t.Context(), "s")
+		if err != nil || len(history) != 1 || history[0].CreatedAt != nil {
+			t.Errorf("%+v, %v", history, err)
+		}
+	}
+}
+
+func TestCompactionsFollowTheHistory(t *testing.T) {
+	store := newTestStore(t)
+	ctx := t.Context()
+	var history []providers.Message
+	for _, text := range []string{"0", "1", "2", "3", "4", "5"} {
+		history = append(history, providers.Message{Role: "user", Content: text})
+	}
+	if err := store.SetHistory(ctx, "s", history); err != nil {
+		t.Fatal(err)
+	}
+	first := Compaction{Summary: "first"}
+	first.Cover([]int{0, 1})
+	second := Compaction{Summary: "second", Ranges: first.Ranges}
+	second.Cover([]int{4, 2})
+	if len(second.Ranges) != 2 || second.Ranges[0] != [2]int{0, 3} || second.Ranges[1] != [2]int{4, 5} {
+		t.Fatalf("ranges = %v", second.Ranges)
+	}
+	if rest, positions := second.Remaining(history); len(rest) != 2 || rest[0].Content != "3" || positions[1] != 5 {
+		t.Errorf("%v at %v", rest, positions)
+	}
+	for _, c := range []Compaction{first, second} {
+		if err := store.AddCompaction(ctx, "s", c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tt := range []struct {
+		keep, compactions int
+		summary           string
+	}{{6, 2, "second"}, {5, 2, "second"}, {4, 1, "first"}, {1, 0, ""}} {
+		if err := store.ReplaceHistory(ctx, "s", history[:tt.keep]); err != nil {
+			t.Fatal(err)
+		}
+		all, err := store.Compactions(ctx, "s")
+		summary, _ := store.GetSummary(ctx, "s")
+		if err != nil || len(all) != tt.compactions || summary != tt.summary {
+			t.Errorf("%d messages: %d summaries, the last is %q, %v", tt.keep, len(all), summary, err)
+		}
 	}
 }

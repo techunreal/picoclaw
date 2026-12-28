@@ -6,12 +6,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/channels"
+	"github.com/sipeed/picoclaw/pkg/constants"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/tools"
@@ -109,44 +109,20 @@ func (al *AgentLoop) PublishResponseIfNeeded(ctx context.Context, channel, chatI
 		})
 }
 
-// publishContextTrimNotice shows a transient notice in the WebUI chat when the
-// prompt had to be trimmed to fit the context window. Best effort: publish
-// failures never fail the turn.
-func (al *AgentLoop) publishContextTrimNotice(ctx context.Context, channel, chatID, sessionKey string, dropped int) {
-	if dropped <= 0 || !strings.EqualFold(strings.TrimSpace(channel), "pico") {
+// publishContextNotice tells the user something about the length of the chat. In the web chat
+// it is a passing note; other chats get a message. Best effort: it never fails the turn.
+func (al *AgentLoop) publishContextNotice(ctx context.Context, ts *turnState, text string) {
+	if ts.chatID == "" || constants.IsInternalChannel(ts.channel) || ts.parentTurnState != nil || ctx.Err() != nil {
 		return
 	}
-	if strings.TrimSpace(chatID) == "" || ctx.Err() != nil {
-		return
+	pubCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	msg := outboundMessageForTurn(ts, "\u26a0\ufe0f "+text)
+	if ts.channel == "pico" {
+		msg.Context.Raw = map[string]string{metadataKeyMessageKind: messageKindToolFeedback}
 	}
-
-	pubCtx, pubCancel := context.WithTimeout(ctx, 5*time.Second)
-	defer pubCancel()
-
-	raw := map[string]string{metadataKeyMessageKind: messageKindToolFeedback}
-	content := fmt.Sprintf(
-		"\u26a0\ufe0f Context window was full: %d older message(s) were trimmed; the summary and the last %d turns were kept. Start a new chat for long tasks.",
-		dropped,
-		contextBudgetMinTurns,
-	)
-
-	if err := al.bus.PublishOutbound(pubCtx, bus.OutboundMessage{
-		Context: bus.InboundContext{
-			Channel: channel,
-			ChatID:  chatID,
-			Raw:     raw,
-		},
-		SessionKey: sessionKey,
-		Content:    content,
-	}); err != nil {
-		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) ||
-			errors.Is(err, bus.ErrBusClosed) {
-			return
-		}
-		logger.DebugCF("agent", "Failed to publish context trim notice (best-effort)", map[string]any{
-			"channel": channel,
-			"error":   err.Error(),
-		})
+	if err := al.bus.PublishOutbound(pubCtx, msg); err != nil {
+		logger.DebugCF("agent", "Could not send a note about the context", map[string]any{"error": err.Error()})
 	}
 }
 

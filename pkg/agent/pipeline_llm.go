@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,6 +39,14 @@ func (p *Pipeline) CallLLM(
 	exec.gracefulTerminal, _ = ts.gracefulInterruptRequested()
 	exec.providerToolDefs = ts.agent.Tools.ToProviderDefs()
 	exec.providerToolDefs = filterToolsByTurnProfile(exec.providerToolDefs, ts.profile)
+
+	if err := p.fitContext(turnCtx, ts, exec); err != nil {
+		if ts.hardAbortRequested() {
+			exec.abortedByHardAbort = true
+			return ControlBreak, nil
+		}
+		return ControlBreak, err
+	}
 
 	exec.callMessages = exec.messages
 	if exec.gracefulTerminal {
@@ -269,18 +278,8 @@ func (p *Pipeline) CallLLM(
 			)
 		}
 
-		errMsg := strings.ToLower(err.Error())
 		retryReason, isTransientError := transientLLMRetryReason(err)
-		isContextError := !isTransientError && (strings.Contains(errMsg, "context_length_exceeded") ||
-			strings.Contains(errMsg, "context window") ||
-			strings.Contains(errMsg, "context_window") ||
-			strings.Contains(errMsg, "maximum context length") ||
-			strings.Contains(errMsg, "token limit") ||
-			strings.Contains(errMsg, "too many tokens") ||
-			strings.Contains(errMsg, "max_tokens") ||
-			strings.Contains(errMsg, "invalidparameter") ||
-			strings.Contains(errMsg, "prompt is too long") ||
-			strings.Contains(errMsg, "request too large"))
+		isContextError := !isTransientError && isContextLengthError(err)
 
 		if isTransientError && retry < maxRetries {
 			backoff := time.Duration(retry+1) * time.Duration(backoffSecs) * time.Second
@@ -312,7 +311,7 @@ func (p *Pipeline) CallLLM(
 			continue
 		}
 
-		if isContextError && retry < maxRetries && !ts.opts.NoHistory {
+		if isContextError && retry < maxRetries {
 			al.emitEvent(
 				runtimeevents.KindAgentLLMRetry,
 				ts.eventMeta("runTurn", "turn.llm.retry"),
@@ -339,97 +338,19 @@ func (p *Pipeline) CallLLM(
 				))
 			}
 
-			if compactErr := p.ContextManager.Compact(ctx, &CompactRequest{
-				SessionKey: ts.sessionKey,
-				Reason:     ContextCompressReasonRetry,
-				Budget:     ts.agent.ContextWindow,
-			}); compactErr != nil {
-				logger.WarnCF("agent", "Context overflow compact failed", map[string]any{
-					"session_key": ts.sessionKey,
-					"error":       ts.errorForLog(compactErr),
-				})
+			if !p.recoverContext(turnCtx, ts, exec) {
+				if ts.hardAbortRequested() {
+					exec.abortedByHardAbort = true
+					return ControlBreak, nil
+				}
+				if retry > 0 { // the first time the provider may have meant something else
+					err = fmt.Errorf("the chat cannot be made shorter: %w", err)
+					break
+				}
 			}
-			ts.refreshRestorePointFromSession(ts.agent)
-			if asmResp, asmErr := p.ContextManager.Assemble(ctx, &AssembleRequest{
-				SessionKey: ts.sessionKey,
-				Budget:     ts.agent.ContextWindow,
-				MaxTokens:  ts.agent.MaxTokens,
-			}); asmErr == nil && asmResp != nil {
-				exec.history = asmResp.History
-				exec.summary = asmResp.Summary
-			}
-			contextualSkills := ts.activeSkills
-			if ts.agent.ContextBuilder != nil {
-				contextualSkills = ts.agent.ContextBuilder.ResolveActiveSkillsForContext(ts.activeSkills)
-			}
-			ts.recordSkillContextSnapshot(skillContextTriggerContextRetryRebuild, contextualSkills)
-			stableHistory, protectedTurnTail := splitHistoryForActiveTurn(
-				exec.history,
-				ts.persistedMessagesSnapshot(),
-			)
-			buildMessages := func(trimmedHistory []providers.Message) []providers.Message {
-				fullHistory := append(append([]providers.Message(nil), trimmedHistory...), protectedTurnTail...)
-				rebuildPromptReq := promptBuildRequestForTurn(ts, fullHistory, exec.summary, "", nil, p.Cfg)
-				rebuildPromptReq.ActiveSkills = append([]string(nil), contextualSkills...)
-				rebuilt := ts.agent.ContextBuilder.BuildMessagesFromPrompt(rebuildPromptReq)
-				return resolveMediaRefs(
-					rebuilt,
-					p.MediaStore,
-					maxMediaSize,
-					len(rebuilt)-len(protectedTurnTail),
-				)
-			}
-			originalHistoryCount := len(exec.history)
-			var fit bool
-			var trimmedStableHistory []providers.Message
-			trimmedStableHistory, exec.callMessages, fit = trimHistoryToFitContextWindow(
-				ts.agent.promptTokens,
-				stableHistory,
-				func(trimmedHistory []providers.Message) []providers.Message {
-					rebuilt := buildMessages(trimmedHistory)
-					if exec.gracefulTerminal {
-						return append(append([]providers.Message(nil), rebuilt...), ts.interruptHintMessage())
-					}
-					return rebuilt
-				},
-				ts.historyWindow(),
-				exec.providerToolDefs,
-				ts.agent.MaxTokens,
-				contextBudgetMinTurns,
-			)
-			exec.history = append(trimmedStableHistory, protectedTurnTail...)
-			exec.messages = buildMessages(trimmedStableHistory)
-			exec.currentTurnStart = len(exec.messages) - len(protectedTurnTail)
+			exec.callMessages = exec.messages
 			if exec.gracefulTerminal {
-				msgs := append([]providers.Message(nil), exec.messages...)
-				exec.callMessages = append(msgs, ts.interruptHintMessage())
-			}
-			if dropped := originalHistoryCount - len(exec.history); dropped > 0 {
-				logger.WarnCF("agent", "Trimmed rebuilt history after context retry compaction", map[string]any{
-					"session_key":     ts.sessionKey,
-					"retry":           retry,
-					"dropped_msgs":    dropped,
-					"remaining_msgs":  len(exec.history),
-					"context_window":  ts.agent.ContextWindow,
-					"max_tokens":      ts.agent.MaxTokens,
-					"still_overlimit": !fit,
-				})
-			} else if !fit {
-				logger.WarnCF("agent", "Context still exceeds budget after retry compaction rebuild", map[string]any{
-					"session_key":         ts.sessionKey,
-					"retry":               retry,
-					"history_msgs":        len(exec.history),
-					"protected_turn_msgs": len(protectedTurnTail),
-					"context_window":      ts.agent.ContextWindow,
-					"max_tokens":          ts.agent.MaxTokens,
-				})
-			}
-			if !fit {
-				err = fmt.Errorf(
-					"context window still exceeded after retry compaction; refusing to drop active turn messages: %w",
-					err,
-				)
-				break
+				exec.callMessages = append(slices.Clone(exec.messages), ts.interruptHintMessage())
 			}
 			continue
 		}
@@ -751,6 +672,14 @@ func providerForFallbackCandidate(
 		return nil, fmt.Errorf("fallback model %q has no active provider", candidate.Model)
 	}
 	return activeProvider, nil
+}
+
+func isContextLengthError(err error) bool {
+	text := strings.ToLower(err.Error())
+	return slices.ContainsFunc([]string{
+		"context_length_exceeded", "context window", "context_window", "maximum context length", "token limit",
+		"too many tokens", "max_tokens", "invalidparameter", "prompt is too long", "request too large",
+	}, func(sign string) bool { return strings.Contains(text, sign) })
 }
 
 func transientLLMRetryReason(err error) (string, bool) {

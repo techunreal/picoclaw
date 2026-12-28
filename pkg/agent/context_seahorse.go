@@ -35,13 +35,10 @@ func newSeahorseContextManager(_ json.RawMessage, al *AgentLoop) (ContextManager
 	agent := al.registry.GetDefaultAgent()
 	dbPath := filepath.Join(agent.Workspace, "sessions", seahorse.DatabaseFile)
 
-	// Create CompleteFn from provider
-	completeFn := providerToCompleteFn(agent.Provider, agent.Model)
-
 	// Create engine
 	engine, err := seahorse.NewEngine(seahorse.Config{
 		DBPath: dbPath,
-	}, completeFn)
+	})
 	if err != nil {
 		return nil, fmt.Errorf("seahorse: create engine: %w", err)
 	}
@@ -68,90 +65,79 @@ func newSeahorseContextManager(_ json.RawMessage, al *AgentLoop) (ContextManager
 	return mgr, nil
 }
 
-// providerToCompleteFn wraps providers.LLMProvider as a seahorse.CompleteFn.
-func providerToCompleteFn(provider providers.LLMProvider, model string) seahorse.CompleteFn {
-	return func(ctx context.Context, prompt string, opts seahorse.CompleteOptions) (string, error) {
-		resp, err := provider.Chat(
-			ctx,
-			[]providers.Message{{Role: "user", Content: prompt}},
-			nil, // no tools for summarization
-			model,
-			map[string]any{
-				"max_tokens":       opts.MaxTokens,
-				"temperature":      opts.Temperature,
-				"prompt_cache_key": "seahorse",
-			},
-		)
-		if err != nil {
-			return "", err
-		}
-		return resp.Content, nil
-	}
-}
-
-// Assemble builds budget-aware context from seahorse SQLite.
+// Assemble returns what the model reads of a chat.
 func (m *seahorseContextManager) Assemble(ctx context.Context, req *AssembleRequest) (*AssembleResponse, error) {
 	if req == nil {
 		return nil, fmt.Errorf("seahorse assemble: nil request")
 	}
 	if agent := m.incognitoAgent(req.SessionKey); agent != nil {
-		return &AssembleResponse{
-			History: agent.Sessions.GetHistory(req.SessionKey),
-			Summary: agent.Sessions.GetSummary(req.SessionKey),
-		}, nil
+		resp, _ := assembleSession(agent.Sessions, req.SessionKey)
+		return resp, nil
 	}
-
 	if m.forgotten(req.SessionKey) {
 		return &AssembleResponse{}, nil
 	}
 
-	budget := req.Budget
-	if budget <= 0 {
-		budget = 100000
-	}
-
-	// Reserve space for model response (spec lines 1400-1410)
-	effectiveBudget := budget - req.MaxTokens
-	if effectiveBudget <= 0 {
-		// MaxTokens >= budget is a configuration problem
-		// Use 50% as minimum to avoid guaranteed overflow
-		logger.WarnCF("agent", "MaxTokens >= budget, using 50% fallback",
-			map[string]any{"budget": budget, "max_tokens": req.MaxTokens})
-		effectiveBudget = budget / 2
-	}
-
-	input := seahorse.AssembleInput{Budget: effectiveBudget}
-	result, err := m.engine.Assemble(ctx, req.SessionKey, input)
+	// The database says which messages the model still reads. The messages themselves come
+	// from the session, which also knows when they were sent and by whom.
+	positions := seahorse.AssembleInput{PositionsOnly: true}
+	result, err := m.engine.Assemble(ctx, req.SessionKey, positions)
 	if err != nil {
 		return nil, fmt.Errorf("seahorse assemble: %w", err)
 	}
 	if result == nil {
 		return &AssembleResponse{}, nil
 	}
-
-	// The database says which messages the model still reads. The messages themselves come
-	// from the session, which also knows when they were sent and by whom.
 	stored := m.storedHistory(req.SessionKey)
 	if len(stored) > 0 && result.Total != len(stored) && !req.Beside {
 		if err := m.ReconcileHistory(ctx, req.SessionKey, stored); err != nil {
 			return nil, fmt.Errorf("seahorse assemble: %w", err)
 		}
-		if result, err = m.engine.Assemble(ctx, req.SessionKey, input); err != nil {
+		if result, err = m.engine.Assemble(ctx, req.SessionKey, positions); err != nil {
 			return nil, fmt.Errorf("seahorse assemble: %w", err)
 		}
 	}
-	history := seahorseToProviderMessages(result)
 	if result.Total == len(stored) {
+		history := make([]providers.Message, len(result.Positions))
 		for i, position := range result.Positions {
 			history[i] = stored[position]
 		}
+		return &AssembleResponse{History: history, Summary: result.Summary}, nil
 	}
+	if result, err = m.engine.Assemble(ctx, req.SessionKey, seahorse.AssembleInput{}); err != nil {
+		return nil, fmt.Errorf("seahorse assemble: %w", err)
+	}
+	return &AssembleResponse{History: seahorseToProviderMessages(result), Summary: result.Summary}, nil
+}
 
-	// Summary is already formatted as XML with system prompt addition by assembler
-	return &AssembleResponse{
-		History: history,
-		Summary: result.Summary,
-	}, nil
+// Summarize implements ContextManager.
+func (m *seahorseContextManager) Summarize(ctx context.Context, req *SummarizeRequest) error {
+	if agent := m.incognitoAgent(req.SessionKey); agent != nil {
+		return summarizeSession(agent.Sessions, req)
+	}
+	if m.forgotten(req.SessionKey) {
+		return nil
+	}
+	result, err := m.engine.Assemble(ctx, req.SessionKey, seahorse.AssembleInput{PositionsOnly: true})
+	if err != nil {
+		return err
+	}
+	if result == nil {
+		return nil
+	}
+	covered := make([]int, len(req.Messages))
+	for n, i := range req.Messages {
+		if i < 0 || i >= len(result.Positions) {
+			return fmt.Errorf("summary of message %d of %d", i, len(result.Positions))
+		}
+		covered[n] = result.Positions[i]
+	}
+	_, err = m.engine.Summarize(ctx, req.SessionKey, seahorse.SummaryInput{
+		Positions: covered, Content: req.Summary, Model: req.Model,
+		TokenCount:   tokenizer.EstimateMessageTokens(providers.Message{Content: req.Summary}),
+		TokensBefore: req.TokensBefore, TokensAfter: req.TokensAfter, LeftOut: req.LeftOut,
+	})
+	return err
 }
 
 func (m *seahorseContextManager) storedHistory(sessionKey string) []providers.Message {
@@ -191,38 +177,6 @@ func (m *seahorseContextManager) incognitoAgent(sessionKey string) *AgentInstanc
 // not store it again.
 func (m *seahorseContextManager) forgotten(sessionKey string) bool {
 	return m.al != nil && m.al.isSessionForgotten(sessionKey)
-}
-
-// Compact compresses conversation history via seahorse summarization.
-func (m *seahorseContextManager) Compact(ctx context.Context, req *CompactRequest) error {
-	if req == nil {
-		return nil
-	}
-	if agent := m.incognitoAgent(req.SessionKey); agent != nil {
-		// Summaries live in the database, so an incognito chat drops its oldest
-		// turns instead, and only when it no longer fits.
-		if req.Reason != ContextCompressReasonSummarize {
-			compressSessionHistory(agent, req.SessionKey)
-		}
-		return nil
-	}
-
-	if m.forgotten(req.SessionKey) {
-		return nil
-	}
-
-	// For retry (LLM overflow), use aggressive CompactUntilUnder to guarantee
-	// context shrinks below budget (spec lines ~1410).
-	if req.Reason == ContextCompressReasonRetry && req.Budget > 0 {
-		_, err := m.engine.CompactUntilUnder(ctx, req.SessionKey, req.Budget)
-		return err
-	}
-
-	_, err := m.engine.Compact(ctx, req.SessionKey, seahorse.CompactInput{
-		Force:  req.Reason == ContextCompressReasonRetry,
-		Budget: &req.Budget,
-	})
-	return err
 }
 
 // Ingest records a message into seahorse SQLite.
@@ -285,7 +239,7 @@ func (m *seahorseContextManager) Rewind(
 	for index, message := range history {
 		msgs[index] = providerToSeahorseMessage(message)
 	}
-	return m.engine.ReplaceSession(ctx, sessionKey, msgs, replaceFile)
+	return m.engine.RewindSession(ctx, sessionKey, msgs, replaceFile)
 }
 
 // ReconcileHistory implements historyReconciler. Messages up to the first

@@ -712,19 +712,6 @@ func (ts *turnState) persistedMessagesSnapshot() []providers.Message {
 	return append([]providers.Message(nil), ts.persistedMessages...)
 }
 
-func (ts *turnState) refreshRestorePointFromSession(agent *AgentInstance) {
-	history := agent.Sessions.GetHistory(ts.sessionKey)
-	summary := agent.Sessions.GetSummary(ts.sessionKey)
-
-	persisted := ts.persistedMessagesSnapshot()
-
-	if matched := matchingTurnMessageTail(history, persisted); matched > 0 {
-		history = append([]providers.Message(nil), history[:len(history)-matched]...)
-	}
-
-	ts.captureRestorePoint(history, summary)
-}
-
 // ingestMessage calls the ContextManager's Ingest method for a persisted message.
 // Errors are logged but never block the turn.
 func (ts *turnState) ingestMessage(ctx context.Context, al *AgentLoop, msg providers.Message) {
@@ -761,20 +748,6 @@ func matchingTurnMessageTail(history, persisted []providers.Message) int {
 		}
 	}
 	return 0
-}
-
-func splitHistoryForActiveTurn(
-	history []providers.Message,
-	persisted []providers.Message,
-) ([]providers.Message, []providers.Message) {
-	matched := matchingTurnMessageTail(history, persisted)
-	if matched <= 0 {
-		return append([]providers.Message(nil), history...), nil
-	}
-
-	stable := append([]providers.Message(nil), history[:len(history)-matched]...)
-	protected := append([]providers.Message(nil), history[len(history)-matched:]...)
-	return stable, protected
 }
 
 func messageSlicesEquivalent(a, b []providers.Message) bool {

@@ -117,7 +117,6 @@ func (al *AgentLoop) processBackgroundResult(ctx context.Context, msg bus.Inboun
 		InputOrigin:             result.Origin,
 		SenderID:                msg.SenderID,
 		DefaultResponse:         "Background task completed.",
-		EnableSummary:           true,
 		AllowInterimPicoPublish: true,
 	})
 	if err != nil {

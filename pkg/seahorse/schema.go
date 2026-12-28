@@ -166,6 +166,22 @@ func runSchema(db *sql.DB) error {
 	if err := ensureMessagesModelNameColumn(db); err != nil {
 		return err
 	}
+	return ensureSummaryColumns(db)
+}
+
+// ensureSummaryColumns adds what the chat page shows of a summary. Older versions name the
+// columns that they use, so they still work with the database.
+func ensureSummaryColumns(db *sql.DB) error {
+	for _, column := range []string{"tokens_before", "tokens_after", "left_out"} {
+		if has, err := tableHasColumn(db, "summaries", column); err != nil {
+			return fmt.Errorf("check summaries.%s: %w", column, err)
+		} else if has {
+			continue
+		}
+		if _, err := db.Exec("ALTER TABLE summaries ADD COLUMN " + column + " INTEGER NOT NULL DEFAULT 0"); err != nil {
+			return fmt.Errorf("add summaries.%s: %w", column, err)
+		}
+	}
 	return nil
 }
 

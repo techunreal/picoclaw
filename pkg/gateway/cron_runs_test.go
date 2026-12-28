@@ -29,7 +29,8 @@ func (removingProvider) Chat(
 	_ context.Context, messages []providers.Message, _ []providers.ToolDefinition, _ string, _ map[string]any,
 ) (*providers.LLMResponse, error) {
 	last := messages[len(messages)-1]
-	if id, ok := strings.CutPrefix(last.Content, "remove "); ok && last.Role == "user" {
+	text, _, _ := strings.Cut(last.Content, "\n\n[Sent on ")
+	if id, ok := strings.CutPrefix(text, "remove "); ok && last.Role == "user" {
 		return &providers.LLMResponse{ToolCalls: []providers.ToolCall{{
 			ID: "c1", Name: "cron", Arguments: map[string]any{"action": "remove", "job_id": id},
 		}}}, nil

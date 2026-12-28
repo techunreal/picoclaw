@@ -18,7 +18,7 @@ func newTestEngine(t *testing.T) *Engine {
 	if err := runSchema(db); err != nil {
 		t.Fatalf("migration: %v", err)
 	}
-	return newEngine(&Store{db: db}, Config{}, nil)
+	return newEngine(&Store{db: db}, Config{})
 }
 
 func prepareBootstrapRepairConversation(
@@ -155,7 +155,7 @@ func TestNewEngine(t *testing.T) {
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "short.db")
 
-	eng, err := NewEngine(Config{DBPath: dbPath}, nil)
+	eng, err := NewEngine(Config{DBPath: dbPath})
 	if err != nil {
 		t.Fatalf("NewEngine: %v", err)
 	}
@@ -191,7 +191,7 @@ func TestNewEngineWithPatterns(t *testing.T) {
 		DBPath:                   dbPath,
 		IgnoreSessionPatterns:    []string{"cron:**"},
 		StatelessSessionPatterns: []string{"agent:*:sub:**"},
-	}, nil)
+	})
 	if err != nil {
 		t.Fatalf("NewEngine: %v", err)
 	}
@@ -391,7 +391,7 @@ func TestEngineIngestPreservesReasoningContent(t *testing.T) {
 		t.Errorf("stored[0].ModelName = %q, want %q", stored[0].ModelName, "gpt-5.4-mini")
 	}
 
-	result, err := eng.Assemble(ctx, "agent:reasoning", AssembleInput{Budget: 1000})
+	result, err := eng.Assemble(ctx, "agent:reasoning", AssembleInput{})
 	if err != nil {
 		t.Fatalf("Assemble: %v", err)
 	}
@@ -642,7 +642,7 @@ func TestEngineIngestWithPartsPreservesReasoningContent(t *testing.T) {
 		)
 	}
 
-	result, err := eng.Assemble(ctx, "agent:parts-reasoning", AssembleInput{Budget: 1000})
+	result, err := eng.Assemble(ctx, "agent:parts-reasoning", AssembleInput{})
 	if err != nil {
 		t.Fatalf("Assemble: %v", err)
 	}
@@ -677,7 +677,7 @@ func TestEngineIngestAssemblePreservesParts(t *testing.T) {
 	})
 
 	// Assemble should return messages with parts intact
-	result, err := eng.Assemble(ctx, "agent:parts-roundtrip", AssembleInput{Budget: 1000})
+	result, err := eng.Assemble(ctx, "agent:parts-roundtrip", AssembleInput{})
 	if err != nil {
 		t.Fatalf("Assemble: %v", err)
 	}
@@ -1338,7 +1338,7 @@ func TestAssemblerSummaryRoleNotUser(t *testing.T) {
 	eng.store.AppendContextSummary(ctx, conv.ConversationID, sum.SummaryID)
 
 	// Assemble and check summary message role
-	result, err := eng.Assemble(ctx, "agent:summary-role-test", AssembleInput{Budget: 1000})
+	result, err := eng.Assemble(ctx, "agent:summary-role-test", AssembleInput{})
 	if err != nil {
 		t.Fatalf("Assemble: %v", err)
 	}
@@ -1361,7 +1361,7 @@ func TestAssemblerSummaryRoleNotUser(t *testing.T) {
 func newTestEngineForConcurrency(t *testing.T) *Engine {
 	t.Helper()
 	dbPath := filepath.Join(t.TempDir(), "race_test.db")
-	eng, err := NewEngine(Config{DBPath: dbPath}, nil)
+	eng, err := NewEngine(Config{DBPath: dbPath})
 	if err != nil {
 		t.Fatalf("NewEngine: %v", err)
 	}
@@ -1402,7 +1402,7 @@ func TestEngineConcurrentIngestAndAssemble(t *testing.T) {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			_, err := eng.Assemble(ctx, sessionKey, AssembleInput{Budget: 500})
+			_, err := eng.Assemble(ctx, sessionKey, AssembleInput{})
 			if err != nil {
 				errCh <- err
 			}
@@ -1421,56 +1421,6 @@ func TestEngineConcurrentIngestAndAssemble(t *testing.T) {
 	msgs, _ := eng.store.GetMessages(ctx, conv.ConversationID, 100, 0)
 	if len(msgs) < 6 { // 1 initial + 5 ingest
 		t.Errorf("expected at least 6 messages, got %d", len(msgs))
-	}
-}
-
-func TestEngineConcurrentCompactAndAssemble(t *testing.T) {
-	// Concurrent Compact + Assemble should not panic
-	eng := newTestEngineForConcurrency(t)
-	defer eng.Close()
-	ctx := context.Background()
-	sessionKey := "agent:compact-race"
-
-	// Ingest enough messages for compaction
-	for i := 0; i < 10; i++ {
-		eng.Ingest(ctx, sessionKey, []Message{
-			{Role: "user", Content: fmt.Sprintf("msg-%d", i), TokenCount: 50},
-			{Role: "assistant", Content: fmt.Sprintf("reply-%d", i), TokenCount: 50},
-		})
-	}
-
-	var wg sync.WaitGroup
-	errCh := make(chan error, 10)
-
-	// Concurrent Compact (will use truncation fallback since no LLM)
-	for i := 0; i < 3; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			_, err := eng.Compact(ctx, sessionKey, CompactInput{})
-			if err != nil {
-				errCh <- err
-			}
-		}()
-	}
-
-	// Concurrent Assemble
-	for i := 0; i < 3; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			_, err := eng.Assemble(ctx, sessionKey, AssembleInput{Budget: 500})
-			if err != nil {
-				errCh <- err
-			}
-		}()
-	}
-
-	wg.Wait()
-	close(errCh)
-
-	for err := range errCh {
-		t.Errorf("concurrent compact/assemble error: %v", err)
 	}
 }
 
@@ -1806,6 +1756,49 @@ func TestBootstrapAnchorWithDuplicateContent(t *testing.T) {
 	}
 }
 
+// --- First use by several chats at once ---
+
+// --- selectShallowestCondensationCandidate with non-consecutive depths ---
+
+func TestAssemblerLazyInitRace(t *testing.T) {
+	// Several chats can assemble their first context at the same moment. The assembler
+	// was once created by the first of them, which was a data race.
+
+	// Run multiple iterations to increase chance of catching race
+	for i := 0; i < 30; i++ {
+		// Create fresh engine with nil assembler
+		e := newTestEngine(t)
+
+		ctx := context.Background()
+		sessionKey := fmt.Sprintf("race-test-%d", i)
+
+		// Add message first (avoid SQLite concurrency issues)
+		_, err := e.Ingest(ctx, sessionKey, []Message{
+			{Role: "user", Content: "hello", TokenCount: 5},
+		})
+		if err != nil {
+			t.Fatalf("Ingest: %v", err)
+		}
+
+		// Use a barrier to ensure all goroutines start at the same time
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+
+		for j := 0; j < 20; j++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start // Wait for all goroutines to be ready
+				e.Assemble(ctx, sessionKey, AssembleInput{})
+			}()
+		}
+
+		// Start all goroutines simultaneously
+		close(start)
+		wg.Wait()
+	}
+}
+
 func TestBootstrapAnchorWithDuplicateContent_Simple(t *testing.T) {
 	// Simpler test for the duplicate message bug fix
 	e := newTestEngine(t)
@@ -1862,144 +1855,5 @@ func TestBootstrapAnchorWithDuplicateContent_Simple(t *testing.T) {
 	lastMsg := stored[len(stored)-1]
 	if lastMsg.Content != "D" {
 		t.Errorf("last message content = %q, want 'D'", lastMsg.Content)
-	}
-}
-
-// --- First use by several chats at once ---
-
-func TestAssemblerLazyInitRace(t *testing.T) {
-	// Several chats can assemble their first context at the same moment. The assembler
-	// was once created by the first of them, which was a data race.
-
-	// Run multiple iterations to increase chance of catching race
-	for i := 0; i < 30; i++ {
-		// Create fresh engine with nil assembler
-		e := newTestEngine(t)
-
-		ctx := context.Background()
-		sessionKey := fmt.Sprintf("race-test-%d", i)
-
-		// Add message first (avoid SQLite concurrency issues)
-		_, err := e.Ingest(ctx, sessionKey, []Message{
-			{Role: "user", Content: "hello", TokenCount: 5},
-		})
-		if err != nil {
-			t.Fatalf("Ingest: %v", err)
-		}
-
-		// Use a barrier to ensure all goroutines start at the same time
-		start := make(chan struct{})
-		var wg sync.WaitGroup
-
-		for j := 0; j < 20; j++ {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				<-start // Wait for all goroutines to be ready
-				e.Assemble(ctx, sessionKey, AssembleInput{Budget: 1000})
-			}()
-		}
-
-		// Start all goroutines simultaneously
-		close(start)
-		wg.Wait()
-	}
-}
-
-// The compaction engine is shared in the same way.
-func TestCompactionFirstUseRace(t *testing.T) {
-	for i := 0; i < 30; i++ {
-		e := newTestEngine(t)
-		ctx := context.Background()
-		sessionKey := fmt.Sprintf("race-test-%d", i)
-		if _, err := e.Ingest(ctx, sessionKey, []Message{{Role: "user", Content: "hello", TokenCount: 5}}); err != nil {
-			t.Fatalf("Ingest: %v", err)
-		}
-		budget := 1000
-		start := make(chan struct{})
-		var wg sync.WaitGroup
-		for j := 0; j < 20; j++ {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				<-start
-				if j%2 == 0 {
-					e.Compact(ctx, sessionKey, CompactInput{Budget: &budget})
-				} else {
-					e.CompactUntilUnder(ctx, sessionKey, budget)
-				}
-			}()
-		}
-		close(start)
-		wg.Wait()
-	}
-}
-
-// --- selectShallowestCondensationCandidate with non-consecutive depths ---
-
-func TestSelectShallowestCondensationWithNonConsecutiveDepths(t *testing.T) {
-	e := newTestEngineForConcurrency(t)
-	defer e.Close()
-	ctx := context.Background()
-	sessionKey := "test-non-consecutive-depths"
-
-	// Create conversation
-	conv, err := e.store.GetOrCreateConversation(ctx, sessionKey)
-	if err != nil {
-		t.Fatalf("GetOrCreateConversation: %v", err)
-	}
-
-	// Create summaries with non-consecutive depths: 0 and 1 have < 5, 2 is missing, 3 has >= 5
-	// This tests the bug: when depth=2 is missing, the loop breaks and depth=3 is never checked
-	// Need > FreshTailCount(32) summaries so they are not all in fresh tail
-	// Depth 0: 3 summaries (not enough), Depth 1: 3 summaries (not enough)
-	// Depth 2: 0 summaries (missing), Depth 3: 40 summaries (enough)
-	depths := []int{0, 0, 0, 1, 1, 1}
-	for i := 0; i < 40; i++ {
-		depths = append(depths, 3)
-	}
-	now := time.Now().UTC()
-
-	for i, depth := range depths {
-		sum, createErr := e.store.CreateSummary(ctx, CreateSummaryInput{
-			ConversationID: conv.ConversationID,
-			Kind:           SummaryKindLeaf,
-			Depth:          depth,
-			Content:        fmt.Sprintf("summary depth %d #%d", depth, i),
-			TokenCount:     10,
-			EarliestAt:     &now,
-			LatestAt:       &now,
-		})
-		if createErr != nil {
-			t.Fatalf("CreateSummary: %v", createErr)
-		}
-		// Add to context items (not in fresh tail)
-		if appendErr := e.store.AppendContextSummary(ctx, conv.ConversationID, sum.SummaryID); appendErr != nil {
-			t.Fatalf("AppendContextSummary: %v", appendErr)
-		}
-	}
-
-	// Call selectShallowestCondensationCandidate
-	candidates, err := e.compaction.selectShallowestCondensationCandidate(ctx, conv.ConversationID, false)
-	if err != nil {
-		t.Fatalf("selectShallowestCondensationCandidate: %v", err)
-	}
-
-	// Should find depth=0 (shallowest) with 5 summaries
-	if candidates == nil {
-		t.Fatal("expected candidates, got nil")
-	}
-	if len(candidates) < CondensedMinFanout {
-		t.Errorf("expected at least %d candidates, got %d", CondensedMinFanout, len(candidates))
-	}
-
-	// Verify all returned summaries have the same depth
-	if len(candidates) > 0 {
-		expectedDepth := candidates[0].Depth
-		for _, c := range candidates[1:] {
-			if c.Depth != expectedDepth {
-				t.Errorf("candidates have mixed depths: %d vs %d", expectedDepth, c.Depth)
-			}
-		}
 	}
 }

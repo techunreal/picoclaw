@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -66,6 +67,9 @@ func (s *modelServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer := map[string]any{"role": "assistant", "content": "ANSWER"}
+	if strings.Contains(textOf(last["content"]), summaryHeadings) {
+		answer["content"] = "## Done so far\nSUMMARYTEXT"
+	}
 	reason := "stop"
 	if last["role"] == "user" {
 		var calls []any
@@ -252,12 +256,14 @@ func (f *requestTest) sessionKey(t *testing.T) string {
 }
 
 // compact summarizes the whole chat and returns the requests for that.
-func (f *requestTest) compact(t *testing.T, budget int) []map[string]any {
+// compact summarizes the chat as /compact does and returns the requests for that.
+func (f *requestTest) compact(t *testing.T) []map[string]any {
 	t.Helper()
 	before := len(f.requests())
-	if err := f.al.contextManager.Compact(context.Background(), &CompactRequest{
-		SessionKey: f.sessionKey(t), Reason: ContextCompressReasonRetry, Budget: budget,
-	}); err != nil {
+	key := f.sessionKey(t)
+	opts := processOptions{Dispatch: DispatchRequest{SessionKey: key}}
+	normalizeProcessOptionsInPlace(&opts)
+	if _, _, err := f.al.compactChat(context.Background(), f.al.agentForSession(key), opts, ""); err != nil {
 		t.Fatal(err)
 	}
 	return f.requests()[before:]
@@ -331,13 +337,13 @@ func TestImageDataIsOnlyInTheImageField(t *testing.T) {
 		t.Errorf("the image is stored %d times, %v", copies, err)
 	}
 
-	summary := f.compact(t, 100)
+	summary := f.compact(t)
 	if len(summary) == 0 {
 		t.Fatal("nothing was summarized")
 	}
 	f.expectClean(t, "summary", summary, "base64", image[100:140])
-	if all := fmt.Sprint(summary); !strings.Contains(all, "PELICAN") || !strings.Contains(all, "[image: image/jpeg, 146 KB]") {
-		t.Error("the summary does not know the image")
+	if !strings.Contains(userTexts(summary[0]), "PELICAN") {
+		t.Error("the summary does not know the question about the image")
 	}
 }
 
@@ -370,7 +376,7 @@ func TestImageDataOfOldRecordsStaysInside(t *testing.T) {
 	for range 4 {
 		all = append(all, f.ask(t, "more", nil)...)
 	}
-	all = append(all, f.compact(t, 100)...)
+	all = append(all, f.compact(t)...)
 	f.expectClean(t, "old record", all, "base64", image[100:140])
 
 	var content string
@@ -440,7 +446,7 @@ func TestToolCallsGoBackAsTheModelWroteThem(t *testing.T) {
 	}
 	search := f.ask(t, `call: short_grep {"pattern":"FILECONTENT"}`, nil)
 	expand := f.ask(t, `call: short_expand {"message_ids":["1","2","3","4","5","6"]}`, nil)
-	all := append(append(search, expand...), f.compact(t, 100)...)
+	all := append(append(search, expand...), f.compact(t)...)
 	f.expectClean(t, "search, expand and summary", all, wrappers...)
 	if summary := fmt.Sprint(all[len(all)-1]); !strings.Contains(summary, "read_file") || !strings.Contains(summary, "FILECONTENT") {
 		t.Error("the summary does not know the tool call")
@@ -476,7 +482,7 @@ func TestToolCallsOfOldRecords(t *testing.T) {
 	expectPairs(t, "old records", next)
 	all := append([]map[string]any{next}, f.ask(t, `call: short_grep {"pattern":"FILECONTENT"}`, nil)...)
 	all = append(all, f.ask(t, `call: short_expand {"message_ids":["1","2","3"]}`, nil)...)
-	all = append(all, f.compact(t, 100)...)
+	all = append(all, f.compact(t)...)
 	f.expectClean(t, "old records", all, wrappers...)
 
 	// The session file is the same chat: nothing is rebuilt.
@@ -497,7 +503,7 @@ func TestStoredTokensMatchWhatTheModelGets(t *testing.T) {
 	f.ask(t, readNote+"\n"+readNote, nil)
 	f.ask(t, "and now?", nil)
 	got, err := f.al.contextManager.Assemble(context.Background(), &AssembleRequest{
-		SessionKey: f.sessionKey(t), Budget: 100_000, MaxTokens: 1000,
+		SessionKey: f.sessionKey(t),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -536,35 +542,30 @@ func TestToolCallsKeepTheirResultsWhenTheContextIsCut(t *testing.T) {
 	}
 	check("whole history")
 	// Every possible place for the cut.
-	for budget := 1100; budget < 6000; budget += 37 {
-		got, err := f.al.contextManager.Assemble(context.Background(), &AssembleRequest{
-			SessionKey: key, Budget: budget, MaxTokens: 1000,
-		})
-		if err != nil {
-			t.Fatal(err)
+	history := agent.Sessions.GetHistory(key)
+	places := map[int]bool{}
+	for window := 3000; window < 60000; window += 370 {
+		small := *agent
+		small.ContextWindow, small.MaxTokens = window, 1000
+		job := &compactionJob{
+			ts: &turnState{agent: &small}, history: history, turnStart: len(history), room: small.contextRoom(),
 		}
-		open := map[string]bool{}
-		for _, msg := range sanitizeHistoryForProvider(got.History) {
-			if msg.Role == "tool" {
-				if !open[msg.ToolCallID] {
-					t.Fatalf("budget %d: result %s has no call", budget, msg.ToolCallID)
-				}
-				delete(open, msg.ToolCallID)
-				continue
-			}
-			if len(open) > 0 {
-				t.Fatalf("budget %d: calls without a result: %v", budget, open)
-			}
-			for _, call := range msg.ToolCalls {
-				open[call.ID] = true
+		chosen := job.choose()
+		places[len(chosen)] = true
+		var rest []providers.Message
+		for i, msg := range history {
+			if !slices.Contains(chosen, i) {
+				rest = append(rest, msg)
 			}
 		}
+		if sent := sanitizeHistoryForProvider(rest); len(sent) != len(rest) || len(rest) == 0 || rest[0].Role != "user" {
+			t.Fatalf("window %d: %d messages stay, but %d can be sent", window, len(rest), len(sent))
+		}
 	}
-	if err := f.al.contextManager.Compact(context.Background(), &CompactRequest{
-		SessionKey: key, Reason: ContextCompressReasonSummarize, Budget: agent.ContextWindow,
-	}); err != nil {
-		t.Fatal(err)
+	if len(places) < 2 {
+		t.Errorf("the cut is always at %v", places)
 	}
+	f.compact(t)
 	var summaries int
 	if err := f.database(t).QueryRow(`SELECT COUNT(*) FROM summaries`).Scan(&summaries); err != nil || summaries == 0 {
 		t.Fatalf("%d summaries, %v", summaries, err)

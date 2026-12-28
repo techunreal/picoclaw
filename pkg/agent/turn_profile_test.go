@@ -118,7 +118,6 @@ func TestTurnProfile_DisabledPreservesDefaultHistoryAndPrompt(t *testing.T) {
 		SessionKey:      sessionKey,
 		UserMessage:     "new user",
 		DefaultResponse: defaultResponse,
-		EnableSummary:   false,
 	})
 	if err != nil {
 		t.Fatalf("runAgentLoop() error = %v", err)
@@ -168,7 +167,6 @@ func TestTurnProfile_HistoryOffSuppressesHistoryAndPersistence(t *testing.T) {
 		SessionKey:      sessionKey,
 		UserMessage:     "new user",
 		DefaultResponse: defaultResponse,
-		EnableSummary:   true,
 	})
 	if err != nil {
 		t.Fatalf("runAgentLoop() error = %v", err)
