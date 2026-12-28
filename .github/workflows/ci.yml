@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 # No job needs a secret or writes to the repository. Failed tests are written as
 # annotations, which everyone can read without signing in (scripts/ci-annotate).
