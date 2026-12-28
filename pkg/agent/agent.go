@@ -62,7 +62,9 @@ type AgentLoop struct {
 	steering       *steeringQueue
 	pendingSkills  sync.Map
 	pendingStops   sync.Map
-	mu             sync.RWMutex
+	// waitingCompacts holds the /compact of chats that are busy, see queueCompact.
+	waitingCompacts sync.Map
+	mu              sync.RWMutex
 
 	// workerSem limits concurrent turn processing workers.
 	workerSem chan struct{}
@@ -218,6 +220,10 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 					continue
 				}
 
+				if al.queueCompact(ctx, msg, sessionKey) {
+					continue
+				}
+
 				if isRewindRequest(msg.Context.Raw) {
 					al.rejectRewindDuringTurn(ctx, msg, sessionKey)
 					continue
@@ -256,7 +262,9 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 			// draining the inbound channel. The goroutine blocks on the semaphore.
 			go func(m bus.InboundMessage, ph *turnState) {
 				channel, chatID := messageOrigin(m)
-				// Deferred first, so the end is reported after all other cleanup.
+				// Deferred first, so the end is reported after all other cleanup. Only then the
+				// next thing may start.
+				defer al.startWaitingCompact(ctx, sessionKey)
 				defer al.reportTurn(channel, chatID)()
 				// Acquire semaphore slot (blocks if at capacity)
 				place := newSlot(al.workerSem)

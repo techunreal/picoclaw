@@ -92,6 +92,11 @@ func (al *AgentLoop) ProcessAsAgent(
 		defer al.forgetFinishedRun(sessionKey)
 	}
 
+	defer func() {
+		if target, err := al.buildContinuationTarget(msg); err == nil && target != nil {
+			al.startWaitingCompact(ctx, target.SessionKey)
+		}
+	}()
 	response, err := al.processMessage(ctx, msg)
 	if err != nil {
 		return response, err

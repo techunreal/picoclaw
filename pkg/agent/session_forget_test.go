@@ -74,6 +74,32 @@ type forgetTest struct {
 	provider *blockingProvider
 	home     string
 	replies  chan string // chat IDs of the answers to barrier messages
+	said     *saidLog
+}
+
+// saidLog keeps what was sent to the chats.
+type saidLog struct {
+	mu   sync.Mutex
+	msgs []bus.OutboundMessage
+}
+
+func (l *saidLog) add(msg bus.OutboundMessage) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.msgs = append(l.msgs, msg)
+}
+
+// in returns the texts that a chat got, one per line.
+func (l *saidLog) in(chat string) string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var texts []string
+	for _, msg := range l.msgs {
+		if msg.ChatID == "pico:"+chat {
+			texts = append(texts, msg.Content)
+		}
+	}
+	return strings.Join(texts, "\n")
 }
 
 func newForgetTest(t *testing.T) *forgetTest {
@@ -103,11 +129,13 @@ func startForgetTest(t *testing.T, home string, cfg *config.Config, provider pro
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	replies := make(chan string, 64)
+	said := &saidLog{}
 	go func() { defer close(done); _ = al.Run(ctx) }()
 	go func() {
 		for {
 			select {
 			case msg := <-msgBus.OutboundChan():
+				said.add(msg)
 				if strings.HasPrefix(msg.ChatID, "pico:barrier") {
 					replies <- msg.ChatID
 				}
@@ -117,7 +145,7 @@ func startForgetTest(t *testing.T, home string, cfg *config.Config, provider pro
 		}
 	}()
 	t.Cleanup(func() { cancel(); <-done; al.Close() })
-	return &forgetTest{al: al, home: home, replies: replies}
+	return &forgetTest{al: al, home: home, replies: replies, said: said}
 }
 
 func (f *forgetTest) send(t *testing.T, agentID, chat, text string) {

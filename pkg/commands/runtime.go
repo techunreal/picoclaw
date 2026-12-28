@@ -65,5 +65,6 @@ type Runtime struct {
 	SwitchChannel      func(value string) error
 	ClearHistory       func() error
 	ReloadConfig       func() error
+	CompactChat        func(ctx context.Context, focus string) (reply string)
 	StopActiveTurn     func() (StopResult, error)
 }

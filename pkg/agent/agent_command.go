@@ -316,6 +316,12 @@ func (al *AgentLoop) buildCommandsRuntime(
 			return al.contextManager.Clear(ctx, opts.SessionKey)
 		}
 
+		if opts != nil {
+			rt.CompactChat = func(ctx context.Context, focus string) string {
+				return al.compactForUser(ctx, agent, *opts, focus)
+			}
+		}
+
 		rt.AskSideQuestion = func(ctx context.Context, question string) (string, error) {
 			return al.askSideQuestion(ctx, agent, opts, question)
 		}
