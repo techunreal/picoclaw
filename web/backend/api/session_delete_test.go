@@ -85,7 +85,7 @@ func (e *deletionEnv) addToDatabase(key, text string) {
 	e.t.Helper()
 	engine, err := seahorse.NewEngine(seahorse.Config{
 		DBPath: filepath.Join(e.sessionsDir("main"), seahorse.DatabaseFile),
-	}, nil)
+	})
 	if err != nil {
 		e.t.Fatal(err)
 	}
