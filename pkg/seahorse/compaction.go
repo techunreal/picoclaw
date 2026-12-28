@@ -14,6 +14,9 @@ import (
 // SummaryInput is a summary that takes the place of messages, and of all earlier summaries,
 // in what the model reads. The messages stay in the database, also for the search.
 type SummaryInput struct {
+	// ID and CreatedAt are made up when they are missing.
+	ID        string
+	CreatedAt time.Time
 	// Positions are the places of the messages in the conversation, counted from its start.
 	Positions  []int
 	Content    string
@@ -86,8 +89,13 @@ func (s *Store) summarize(ctx context.Context, convID int64, input SummaryInput)
 		}
 	}
 
-	now := time.Now().UTC()
-	id := generateSummaryID(input.Content, now)
+	now, id := input.CreatedAt.UTC(), input.ID
+	if input.CreatedAt.IsZero() {
+		now = time.Now().UTC()
+	}
+	if id == "" {
+		id = generateSummaryID(input.Content, now)
+	}
 	kind, depth, descendants, descendantTokens := SummaryKindLeaf, 0, 0, 0
 	for _, parent := range parents {
 		var parentDepth, count, tokens, own int

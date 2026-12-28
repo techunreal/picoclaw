@@ -73,6 +73,8 @@ type sessionChatMessage struct {
 	Stopped     bool                    `json:"stopped,omitempty"`
 	// FileChanges are what the answer to this message changed.
 	FileChanges []agentfiles.View `json:"file_changes,omitempty"`
+	// Compactions are the summaries that were made after this message.
+	Compactions []memory.CompactionView `json:"compactions,omitempty"`
 }
 
 type sessionChatAttachment struct {
@@ -1122,6 +1124,7 @@ func (h *Handler) handleGetSession(w http.ResponseWriter, r *http.Request) {
 	messages := detailSessionMessages(sess.Messages, toolFeedbackMaxArgsLength)
 	if key != "" {
 		addFileChanges(messages, agentfiles.ChangesPath(dir, sanitizeSessionKey(key)))
+		h.addCompactions(r.Context(), messages, dir, key)
 	}
 
 	w.Header().Set("Content-Type", "application/json")

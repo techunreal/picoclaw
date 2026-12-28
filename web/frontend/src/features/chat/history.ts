@@ -1,5 +1,6 @@
 import { getSessionHistory } from "@/api/sessions"
 import { parseAttachmentBlocks } from "@/features/chat/attachment-blocks"
+import { withoutStoredCompactions } from "@/features/chat/compaction"
 import { mergeFileChanges } from "@/features/chat/file-changes"
 import { normalizeUnixTimestamp } from "@/features/chat/state"
 import {
@@ -82,6 +83,7 @@ export async function loadSessionMessages(
       modelName: message.model_name,
       stopped: message.stopped,
       ...(message.file_changes ? { fileChanges: message.file_changes } : {}),
+      ...(message.compactions ? { compactions: message.compactions } : {}),
       toolCalls:
         message.role === "assistant"
           ? parseToolCallsValue(message.tool_calls)
@@ -141,13 +143,13 @@ export function isStoredForm(stored: ChatMessage, live: ChatMessage): boolean {
 // Reports how much of the history the page knew before this message was written. The same
 // text further up is an older message, not this one.
 function knownBefore(
-  live: ChatMessage,
+  liveId: string,
   current: ChatMessage[],
   history: ChatMessage[],
 ): number {
   let known = 0
   for (const message of current) {
-    if (message === live) break
+    if (message.id === liveId) break
     const index = /^hist-(\d+)-/.exec(message.id)?.[1]
     if (index === undefined) continue
     const stored = history[Number(index)]
@@ -168,10 +170,10 @@ export function mergeHistoryMessages(
   const merged: ChatMessage[] = []
   let next = 0
   let unstored: ChatMessage[] = []
-  for (const live of current) {
+  for (const live of withoutStoredCompactions(current, history)) {
     if (live.id.startsWith(HISTORY_ID_PREFIX)) continue
     const start = live.unconfirmed
-      ? Math.max(next, knownBefore(live, current, history))
+      ? Math.max(next, knownBefore(live.id, current, history))
       : next
     const found = history.findIndex(
       (stored, index) => index >= start && isStoredForm(stored, live),
@@ -185,6 +187,11 @@ export function mergeHistoryMessages(
     merged.push(...history.slice(next, found), ...unstored, {
       ...stored,
       ...(fileChanges ? { fileChanges } : {}),
+      ...(live.compactions
+        ? {
+            compactions: [...(stored.compactions ?? []), ...live.compactions],
+          }
+        : {}),
       // Later updates of the gateway name the live message.
       id: live.id,
       attachments: stored.attachments ?? live.attachments,

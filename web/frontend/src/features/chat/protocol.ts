@@ -5,6 +5,13 @@ import {
   parseAssistantMessageUpdateState,
 } from "@/features/chat/assistant-message-state"
 import {
+  type CompactionState,
+  addCompaction,
+  parseCompaction,
+  parseCompactionState,
+  removeMessage,
+} from "@/features/chat/compaction"
+import {
   applyFileChanges,
   parseFileChangesUpdate,
 } from "@/features/chat/file-changes"
@@ -32,6 +39,7 @@ export interface ChatSessionSnapshot {
   isTurnActive: boolean
   pendingRewind?: PendingRewind
   contextUsage?: ContextUsage
+  compaction?: CompactionState
   /** Only for background caches: messages arrived, but the history was never loaded. */
   incomplete?: boolean
 }
@@ -290,7 +298,7 @@ export function handlePicoMessage(
       }
 
       apply((prev) => ({
-        messages: prev.messages.filter((msg) => msg.id !== messageId),
+        messages: removeMessage(prev.messages, messageId),
       }))
       break
     }
@@ -309,6 +317,8 @@ export function handlePicoMessage(
       apply({
         isTurnActive: active,
         isTyping: active,
+        // When there is something to say about it, that comes next.
+        compaction: undefined,
         ...(active ? {} : { pendingRewind: undefined }),
       })
       break
@@ -317,6 +327,21 @@ export function handlePicoMessage(
     case "files.changed": {
       const update = parseFileChangesUpdate(payload)
       apply((prev) => ({ messages: applyFileChanges(prev.messages, update) }))
+      break
+    }
+
+    case "compaction.state":
+      apply({ compaction: parseCompactionState(payload) })
+      break
+
+    case "compaction.done": {
+      const compaction = parseCompaction(payload)
+      const contextUsage = parseContextUsage(payload)
+      if (!compaction) break
+      apply((prev) => ({
+        messages: addCompaction(prev.messages, compaction),
+        ...(contextUsage ? { contextUsage } : {}),
+      }))
       break
     }
 

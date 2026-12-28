@@ -78,6 +78,7 @@ export function usePicoChat(agentId?: string) {
     isTurnActive,
     activeSessionId,
     contextUsage,
+    compaction,
   } = chat
 
   useEffect(() => {
@@ -92,6 +93,7 @@ export function usePicoChat(agentId?: string) {
     canRewind: canRewindLastTurn(chat),
     activeSessionId,
     contextUsage,
+    compaction,
     sendMessage,
     sendAgain,
     stopActiveTurn,

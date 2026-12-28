@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 
-export function TypingIndicator() {
+/** With a label it says that instead of the steps. */
+export function TypingIndicator({ label }: { label?: string }) {
   const { t } = useTranslation()
   const thinkingSteps = [
     t("chat.thinking.step1"),
@@ -33,10 +34,10 @@ export function TypingIndicator() {
         </div>
 
         <p
-          key={stepIndex}
+          key={label ?? stepIndex}
           className="text-muted-foreground animate-[fadeSlideIn_0.4s_ease-out] text-xs"
         >
-          {thinkingSteps[stepIndex]}
+          {label ?? thinkingSteps[stepIndex]}
         </p>
       </div>
     </div>

@@ -18,6 +18,7 @@ import TextareaAutosize from "react-textarea-autosize"
 
 import { ContextUsageRing } from "@/components/chat/context-usage-ring"
 import { Button } from "@/components/ui/button"
+import type { CompactionState } from "@/features/chat/compaction"
 import type { DraftItem } from "@/features/chat/draft"
 import { cn } from "@/lib/utils"
 import type { ContextUsage } from "@/store/chat"
@@ -79,6 +80,8 @@ interface ChatComposerProps {
   // The session list reports a running turn. It is polled, so it can be late.
   turnRunning?: boolean
   onContextDetail?: () => void
+  onCompact?: () => void
+  compaction?: CompactionState
   inputDisabledReason: ChatInputDisabledReason | null
   canSend: boolean
   isDragActive: boolean
@@ -103,6 +106,8 @@ export function ChatComposer({
   isTurnActive,
   turnRunning,
   onContextDetail,
+  onCompact,
+  compaction,
   inputDisabledReason,
   canSend,
   isDragActive,
@@ -257,6 +262,9 @@ export function ChatComposer({
                 <ContextUsageRing
                   usage={contextUsage}
                   onDetailClick={onContextDetail}
+                  onCompact={onCompact}
+                  compaction={compaction}
+                  canCompact={inputDisabledReason === null}
                 />
               )}
               {(isTyping || isTurnActive || turnRunning) && !hasInput ? (

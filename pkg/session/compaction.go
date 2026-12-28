@@ -11,6 +11,9 @@ import (
 // Compaction is a summary that the model reads in place of older messages.
 type Compaction = memory.Compaction
 
+// CompactionView is what the chat shows of a summary.
+type CompactionView = memory.CompactionView
+
 // CompactionStore keeps the summaries of a session next to its history. Those of an
 // incognito session are only in memory.
 type CompactionStore interface {

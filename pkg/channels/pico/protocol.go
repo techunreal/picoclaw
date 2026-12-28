@@ -25,8 +25,13 @@ const (
 	// TypeFilesChanged has the changes of an answer in memory, agent files and skills. It is
 	// sent when the answer ends, and when a change is undone.
 	TypeFilesChanged = "files.changed"
-	TypeError        = "error"
-	TypePong         = "pong"
+	// TypeCompactionState tells whether the chat is being summarized ("running"), will be
+	// after the answer ("waiting"), or neither. A new connection only gets the first two.
+	TypeCompactionState = "compaction.state"
+	// TypeCompactionDone has the summary that the model reads from now on.
+	TypeCompactionDone = "compaction.done"
+	TypeError          = "error"
+	TypePong           = "pong"
 
 	PayloadKeyContent     = "content"
 	PayloadKeyThought     = "thought"

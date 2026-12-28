@@ -8,6 +8,7 @@ import {
   DEFAULT_CHAT_DISPLAY,
   chatDisplayStorage,
 } from "@/features/chat/chat-display"
+import type { Compaction, CompactionState } from "@/features/chat/compaction"
 import {
   clearStoredSessionId,
   getInitialActiveSessionId,
@@ -57,6 +58,8 @@ export interface ChatMessage {
   unconfirmed?: boolean
   /** At a question: what its answer changed in memory, agent files and skills. */
   fileChanges?: FileChange[]
+  /** Summaries of the messages up to this one, made after it. */
+  compactions?: Compaction[]
 }
 
 export interface ContextUsage {
@@ -96,6 +99,8 @@ export interface ChatStoreState {
   activeSessionId: string
   hasHydratedActiveSession: boolean
   contextUsage?: ContextUsage
+  /** The chat is being summarized, or will be after the answer. */
+  compaction?: CompactionState
   /** Set while the user is asked whether to stop the work of an incognito chat. */
   incognitoLeave?: { answer: (leave: boolean) => void }
 }

@@ -133,7 +133,7 @@ func (m *seahorseContextManager) Summarize(ctx context.Context, req *SummarizeRe
 		covered[n] = result.Positions[i]
 	}
 	_, err = m.engine.Summarize(ctx, req.SessionKey, seahorse.SummaryInput{
-		Positions: covered, Content: req.Summary, Model: req.Model,
+		ID: req.ID, CreatedAt: req.CreatedAt, Positions: covered, Content: req.Summary, Model: req.Model,
 		TokenCount:   tokenizer.EstimateMessageTokens(providers.Message{Content: req.Summary}),
 		TokensBefore: req.TokensBefore, TokensAfter: req.TokensAfter, LeftOut: req.LeftOut,
 	})

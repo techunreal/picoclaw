@@ -3,11 +3,16 @@ import { Link } from "@tanstack/react-router"
 import { useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
+import { Button } from "@/components/ui/button"
+import type { CompactionState } from "@/features/chat/compaction"
 import type { ContextUsage } from "@/store/chat"
 
 interface ContextUsageRingProps {
   usage: ContextUsage
   onDetailClick?: () => void
+  onCompact?: () => void
+  compaction?: CompactionState
+  canCompact?: boolean
 }
 
 function formatTokens(n: number): string {
@@ -18,6 +23,9 @@ function formatTokens(n: number): string {
 export function ContextUsageRing({
   usage,
   onDetailClick,
+  onCompact,
+  compaction,
+  canCompact = true,
 }: ContextUsageRingProps) {
   const { t } = useTranslation()
   const [intent, setIntent] = useState(false) // user wants open
@@ -166,14 +174,6 @@ export function ContextUsageRing({
                 </span>
               </div>
             )}
-            <div className="flex items-center justify-between text-[10px]">
-              <span className="text-muted-foreground">
-                {t("chat.contextCompressAt")}
-              </span>
-              <span className="tabular-nums">
-                {formatTokens(usage.compress_at_tokens)}
-              </span>
-            </div>
             {usage.summarize_at_tokens != null &&
               usage.summarize_at_tokens > 0 && (
                 <div className="flex items-center justify-between text-[10px]">
@@ -187,6 +187,21 @@ export function ContextUsageRing({
               )}
           </div>
 
+          {onCompact && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="touch:h-10 mt-3 h-7 w-full text-xs"
+              disabled={compaction !== undefined || !canCompact}
+              onClick={() => {
+                onCompact()
+                setIntent(false)
+              }}
+            >
+              {t(`chat.compaction.${compaction ?? "now"}`)}
+            </Button>
+          )}
           <button
             type="button"
             onClick={handleDetail}

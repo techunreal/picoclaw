@@ -6,6 +6,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/agentfiles"
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/commands"
+	"github.com/sipeed/picoclaw/pkg/session"
 )
 
 // TypingCapable — channels that can show a typing/thinking indicator.
@@ -27,6 +28,18 @@ type FileChangesCapable interface {
 	FileChangesUpdated(chatID string, update agentfiles.Update)
 	// FileChangesForgotten is called when an incognito chat was closed.
 	FileChangesForgotten(chatID string)
+}
+
+// CompactionCapable — channels whose clients show that a chat is being summarized, and the
+// summary itself. The user of any other channel gets a text.
+type CompactionCapable interface {
+	// CompactionWaiting tells whether a summary that the user asked for waits for the answer.
+	CompactionWaiting(chatID string, waiting bool)
+	// CompactionRunning tells whether a summary is being written.
+	CompactionRunning(chatID string, running bool)
+	Compacted(chatID string, summary session.CompactionView, usage *bus.ContextUsage)
+	// CompactionsForgotten is called when an incognito chat was closed.
+	CompactionsForgotten(chatID string)
 }
 
 // OpenChatCapable — channels that know whether a chat is open at this moment.

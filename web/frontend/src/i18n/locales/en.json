@@ -92,6 +92,14 @@
       "noLines": "Only blank space or line ends changed.",
       "truncated": "The rest is not shown."
     },
+    "compaction": {
+      "now": "Compact now",
+      "running": "Compacting…",
+      "waiting": "Will compact after this answer",
+      "done": "Older messages were summarized · {{before}} → {{after}}",
+      "leftOut": "{{messages}} older messages were left out · {{before}} → {{after}}",
+      "hint": "The model reads this instead of the messages above. They are still in the chat and in the search."
+    },
     "incognitoLeave": {
       "title": "Leave this incognito chat?",
       "description": "It is still working. If you leave, the answer and its subagents are stopped and the messages are gone for good.",
@@ -156,7 +164,6 @@
     "composeHint": "Press Enter to send, Shift + Enter for a new line",
     "contextTitle": "Context",
     "contextDetail": "View Details",
-    "contextCompressAt": "Compress at",
     "contextSummarizeAt": "Summarize at",
     "attachImage": "Add images",
     "dropImagesActive": "Release to add images",

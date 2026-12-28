@@ -103,6 +103,7 @@ func (al *AgentLoop) CloseIncognitoChat(
 	}
 	al.permissions.chats.ForgetChat(channel, chatID)
 	al.withFileChanges(channel, func(target channels.FileChangesCapable) { target.FileChangesForgotten(chatID) })
+	al.withCompactions(channel, func(target channels.CompactionCapable) { target.CompactionsForgotten(chatID) })
 	for _, key := range keys {
 		al.ReleaseIncognitoSession(key)
 		al.subagentRuns.hideRunsOf(key)

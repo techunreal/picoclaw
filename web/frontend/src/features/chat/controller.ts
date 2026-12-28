@@ -73,6 +73,7 @@ const NO_ACTIVE_TURN = {
   isTyping: false,
   isTurnActive: false,
   pendingRewind: undefined,
+  compaction: undefined,
 }
 
 const connections = new Map<string, SessionConnection>()
@@ -120,6 +121,7 @@ function snapshotActiveSession(): ChatSessionSnapshot {
     isTurnActive: state.isTurnActive,
     pendingRewind: state.pendingRewind,
     contextUsage: state.contextUsage,
+    compaction: state.compaction,
   }
 }
 
@@ -215,6 +217,7 @@ function applySessionPatch(sessionId: string): ApplyChatSessionPatch {
         "pendingRewind" in next ? next.pendingRewind : prev.pendingRewind,
       contextUsage:
         next.contextUsage !== undefined ? next.contextUsage : prev.contextUsage,
+      compaction: "compaction" in next ? next.compaction : prev.compaction,
       incomplete: prev.incomplete,
     })
   }
@@ -1092,6 +1095,7 @@ export async function switchChatSession(
     isTurnActive: cached?.isTurnActive ?? false,
     pendingRewind: cached?.pendingRewind,
     contextUsage: cached?.contextUsage,
+    compaction: cached?.compaction,
     historyState: cached && !cached.incomplete ? "ready" : "loading",
     hasHydratedActiveSession: true,
   })

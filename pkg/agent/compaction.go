@@ -8,9 +8,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	runtimeevents "github.com/sipeed/picoclaw/pkg/events"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/session"
 )
 
 // A chat stays as it is until its prompt fills a percentage of the context, or until the
@@ -368,9 +371,15 @@ func (j *compactionJob) apply(ctx context.Context, chosen []int, text string, le
 	if leftOut == 0 && after >= j.tokens {
 		return errSummaryNotShorter
 	}
-	if !ts.opts.NoHistory && !j.p.al.isTurnForgotten(ts) {
+	view := session.CompactionView{
+		ID: "sum_" + uuid.NewString(), CreatedAt: time.Now().UTC(), Summary: text,
+		TokensBefore: j.tokens, TokensAfter: after, LeftOut: leftOut,
+	}
+	stored := !ts.opts.NoHistory && !j.p.al.isTurnForgotten(ts)
+	if stored {
 		if err := j.p.ContextManager.Summarize(ctx, &SummarizeRequest{
-			SessionKey: ts.sessionKey, Messages: chosen, Summary: text, Model: ts.agent.Model,
+			SessionKey: ts.sessionKey, ID: view.ID, CreatedAt: view.CreatedAt,
+			Messages: chosen, Summary: text, Model: ts.agent.Model,
 			TokensBefore: j.tokens, TokensAfter: after, LeftOut: leftOut,
 		}); err != nil {
 			return fmt.Errorf("store the summary: %w", err)
@@ -396,7 +405,9 @@ func (j *compactionJob) apply(ctx context.Context, chosen []int, text string, le
 		"remaining": len(rest), "tokens_before": j.tokens, "tokens_after": after,
 	})
 	j.history, j.sizes, j.summary, j.turnStart, j.tokens = rest, nil, text, turnStart, after
-	j.p.al.compactionStored(ts)
+	if stored {
+		j.p.al.compactionStored(ts, view)
+	}
 	return nil
 }
 

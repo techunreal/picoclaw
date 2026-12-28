@@ -30,6 +30,7 @@ import {
 import { ChatEmptyState } from "@/components/chat/chat-empty-state"
 import { ChatHistoryState } from "@/components/chat/chat-history-state"
 import { ChatMemoryToggle } from "@/components/chat/chat-memory-toggle"
+import { CompactionNote } from "@/components/chat/compaction-note"
 import { EditUserMessageDialog } from "@/components/chat/edit-user-message-dialog"
 import { FileChangeNotes } from "@/components/chat/file-change-notes"
 import { IncognitoLeaveDialog } from "@/components/chat/incognito-leave-dialog"
@@ -54,6 +55,7 @@ import {
   hasFileTransfer,
 } from "@/features/chat/attachment-input"
 import { detailBlockKeys, displayModeFor } from "@/features/chat/chat-display"
+import { isCompactCommand } from "@/features/chat/compaction"
 import { leaveIncognitoChat } from "@/features/chat/controller"
 import {
   addFilesToDraft,
@@ -206,6 +208,7 @@ export function ChatPage() {
     canRewind,
     activeSessionId,
     contextUsage,
+    compaction,
     sendMessage,
     sendAgain,
     stopActiveTurn,
@@ -250,6 +253,8 @@ export function ChatPage() {
               message.role === "assistant" &&
               displayModeFor(chatDisplay, message.kind) !== "hidden",
           )?.id ?? "")
+  const canRewindMessage =
+    canRewind && !isCompactCommand(messages[lastUserIndex])
   const blockKeys = detailBlockKeys(messages)
   const editMessage =
     editMessageId === null
@@ -663,8 +668,16 @@ export function ChatPage() {
                 changes={changes}
               />
             )
+            const compactions = msg.compactions?.map((summary) => (
+              <CompactionNote key={summary.id} compaction={summary} />
+            ))
             if (mode === "hidden") {
-              return notes ?? null
+              return notes || compactions ? (
+                <Fragment key={msg.id}>
+                  {notes}
+                  {compactions}
+                </Fragment>
+              ) : null
             }
             const blockKey = `${activeSessionId}:${blockKeys.get(msg.id)}`
             const expanded = toggledBlocks[blockKey] ?? mode === "expanded"
@@ -688,7 +701,9 @@ export function ChatPage() {
                         }))
                       }
                       timestamp={msg.timestamp}
-                      canRegenerate={canRewind && msg.id === lastAssistantId}
+                      canRegenerate={
+                        canRewindMessage && msg.id === lastAssistantId
+                      }
                       onRegenerate={() => void regenerateLast()}
                     />
                   ) : (
@@ -697,7 +712,7 @@ export function ChatPage() {
                       attachments={msg.attachments}
                       timestamp={msg.timestamp}
                       canEdit={
-                        canRewind &&
+                        canRewindMessage &&
                         lastUserIndex >= 0 &&
                         msg.id === messages[lastUserIndex]?.id
                       }
@@ -708,13 +723,25 @@ export function ChatPage() {
                   )}
                 </div>
                 {notes}
+                {compactions}
               </Fragment>
             )
           })}
 
           <ChatHistoryState historyState={historyState} />
 
-          {isWaiting ? <WaitingNote /> : isTyping && <TypingIndicator />}
+          {isWaiting ? (
+            <WaitingNote />
+          ) : compaction === "running" ? (
+            <TypingIndicator label={t("chat.compaction.running")} />
+          ) : (
+            isTyping && <TypingIndicator />
+          )}
+          {compaction === "waiting" && (
+            <p role="status" className="text-muted-foreground -mt-4 text-xs">
+              {t("chat.compaction.waiting")}
+            </p>
+          )}
         </div>
       </div>
 
@@ -775,6 +802,12 @@ export function ChatPage() {
             sendMessage({ content: "/context", attachments: [] }),
           ).then((sent) => sent && follow())
         }}
+        onCompact={() => {
+          void Promise.resolve(
+            sendMessage({ content: "/compact", attachments: [] }),
+          ).then((sent) => sent && follow())
+        }}
+        compaction={compaction}
         inputDisabledReason={inputDisabledReason}
         canSend={canSubmit}
         isDragActive={isDragActive}

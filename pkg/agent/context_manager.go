@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/providers"
 )
@@ -46,6 +47,8 @@ type AssembleResponse struct {
 // SummarizeRequest is the input to Summarize.
 type SummarizeRequest struct {
 	SessionKey string
+	ID         string
+	CreatedAt  time.Time
 	Messages   []int // positions in the history that Assemble returned
 	Summary    string
 	Model      string // that wrote it

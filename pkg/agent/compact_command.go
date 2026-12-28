@@ -15,6 +15,8 @@ import (
 func (al *AgentLoop) compactForUser(ctx context.Context, agent *AgentInstance, opts processOptions, focus string) string {
 	before, after, err := al.compactChat(ctx, agent, opts, focus)
 	switch {
+	case err == nil && al.showsCompactions(opts.Dispatch.Channel()):
+		return "" // the chat has a line for it
 	case err == nil:
 		return fmt.Sprintf("Older messages were summarized · %s → %s tokens", shortTokens(before), shortTokens(after))
 	case ctx.Err() != nil: // PicoClaw ends
@@ -44,7 +46,9 @@ func (al *AgentLoop) queueCompact(ctx context.Context, msg bus.InboundMessage, s
 		return false
 	}
 	al.waitingCompacts.Store(sessionKey, msg)
-	if msg.Channel != "pico" {
+	if al.showsCompactions(msg.Channel) {
+		al.compactionWaiting(msg, true)
+	} else {
 		al.PublishResponseIfNeeded(ctx, msg.Channel, msg.ChatID, sessionKey, "Will compact after this answer.")
 	}
 	if al.getActiveTurnState(sessionKey) == nil {
@@ -58,7 +62,11 @@ func (al *AgentLoop) queueCompact(ctx context.Context, msg bus.InboundMessage, s
 // startWaitingCompact sends a /compact again, once the chat has nothing else to do.
 func (al *AgentLoop) startWaitingCompact(ctx context.Context, sessionKey string) {
 	waiting, ok := al.waitingCompacts.LoadAndDelete(sessionKey)
-	if !ok || ctx.Err() != nil {
+	if !ok {
+		return
+	}
+	al.compactionWaiting(waiting.(bus.InboundMessage), false)
+	if ctx.Err() != nil {
 		return
 	}
 	if err := al.bus.PublishInbound(ctx, waiting.(bus.InboundMessage)); err != nil {

@@ -1,5 +1,6 @@
 import type { FileChange } from "@/api/file-changes"
 import { launcherFetch } from "@/api/http"
+import type { Compaction } from "@/features/chat/compaction"
 
 export interface SessionSummary {
   id: string
@@ -23,6 +24,7 @@ export interface SessionDetail {
     model_name?: string
     stopped?: boolean
     file_changes?: FileChange[]
+    compactions?: Compaction[]
     media?: string[]
     attachments?: {
       type?: "image" | "audio" | "video" | "file"

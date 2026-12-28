@@ -4,11 +4,18 @@ package agent
 
 import (
 	"context"
+	"fmt"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/seahorse"
+	"github.com/sipeed/picoclaw/pkg/session"
 )
 
 // sendAs sends a message from another channel than the web chat, which shows less as text.
@@ -217,4 +224,111 @@ func TestMeterCountsWhatTheModelReads(t *testing.T) {
 			}
 		})
 	}
+}
+
+// compactionPage is an open page of the Web UI. It writes down what it is told.
+type compactionPage struct {
+	fakeChannel
+	mu    sync.Mutex
+	log   []string
+	done  []session.CompactionView
+	usage *bus.ContextUsage
+}
+
+func (p *compactionPage) note(chatID, text string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.log = append(p.log, strings.TrimPrefix(chatID, "pico:")+" "+text)
+}
+
+func (p *compactionPage) told() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return strings.Join(p.log, ", ")
+}
+
+func (p *compactionPage) CompactionWaiting(chatID string, waiting bool) {
+	p.note(chatID, fmt.Sprintf("waiting=%v", waiting))
+}
+
+func (p *compactionPage) CompactionRunning(chatID string, running bool) {
+	p.note(chatID, fmt.Sprintf("running=%v", running))
+}
+
+func (p *compactionPage) Compacted(chatID string, summary session.CompactionView, usage *bus.ContextUsage) {
+	p.note(chatID, "done")
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.done, p.usage = append(p.done, summary), usage
+}
+
+func (p *compactionPage) CompactionsForgotten(chatID string) { p.note(chatID, "forgotten") }
+
+type compactionManager struct {
+	recordingChannelManager
+	page *compactionPage
+}
+
+func (m *compactionManager) GetChannel(name string) (channels.Channel, bool) {
+	return m.page, name == "pico"
+}
+
+func (c *compactionTest) openPage() *compactionPage {
+	page := &compactionPage{}
+	c.al.channelManager = &compactionManager{page: page}
+	return page
+}
+
+func TestPagesShowTheSummary(t *testing.T) {
+	c := newCompactionTest(t, 100_000)
+	page := c.openPage()
+	c.fill(t, "chat", "topic", 5, nil)
+	c.sendRaw(t, "", "chat", "hold", nil)
+	<-c.model.started
+	c.sendRaw(t, "", "chat", "/compact", nil)
+	waitUntil(t, "the page does not say that it waits", func() bool { return page.told() == "chat waiting=true" })
+	close(c.model.release)
+	want := "chat waiting=true, chat waiting=false, chat running=true, chat done, chat running=false"
+	waitUntil(t, "want: "+want, func() bool { return page.told() == want })
+	c.waitQuiet(t, 6)
+
+	path := filepath.Join(c.home, "workspace", "sessions", seahorse.DatabaseFile)
+	stored, err := seahorse.ReadCompactions(t.Context(), path, []string{c.key(t, "chat")})
+	if err != nil || len(stored) != 1 || len(page.done) != 1 {
+		t.Fatalf("%d stored, %d shown, %v", len(stored), len(page.done), err)
+	}
+	shown := page.done[0]
+	if shown.ID != stored[0].ID || shown.Summary != stored[0].Content || shown.TokensBefore != stored[0].TokensBefore ||
+		shown.TokensAfter != stored[0].TokensAfter || shown.TokensAfter >= shown.TokensBefore ||
+		!shown.CreatedAt.Truncate(time.Second).Equal(stored[0].CreatedAt) {
+		t.Errorf("shown %+v, stored %+v", shown, stored[0])
+	}
+	if page.usage == nil || page.usage.UsedTokens > shown.TokensAfter*11/10 {
+		t.Errorf("the meter says %+v after a summary to %d", page.usage, shown.TokensAfter)
+	}
+	if said := c.said.in("chat"); strings.Contains(said, "summarized") {
+		t.Errorf("the chat also got a text: %s", said)
+	}
+}
+
+func TestPagesShowNoSummaryOfASubAgent(t *testing.T) {
+	c := newCompactionTest(t, 100_000)
+	page := c.openPage()
+	ts := &turnState{chatID: "pico:chat", channel: "pico", opts: processOptions{NoHistory: true}}
+	c.al.compactionStarted(ts)()
+	if told := page.told(); told != "" {
+		t.Error(told)
+	}
+}
+
+func TestStopTellsThePagesThatNothingWaits(t *testing.T) {
+	c := newCompactionTest(t, 100_000)
+	page := c.openPage()
+	c.sendRaw(t, "", "chat", "hold", nil)
+	<-c.model.started
+	c.sendRaw(t, "", "chat", "/compact", nil)
+	c.sendRaw(t, "", "chat", "/stop", nil)
+	waitUntil(t, "the page still says that it waits", func() bool {
+		return page.told() == "chat waiting=true, chat waiting=false"
+	})
 }

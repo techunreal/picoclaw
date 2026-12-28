@@ -6,7 +6,9 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/agentfiles"
+	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/constants"
+	"github.com/sipeed/picoclaw/pkg/session"
 )
 
 const turnInProgressMessage = "The current turn is still running. " +
@@ -21,6 +23,12 @@ type sessionTurn struct {
 	stream *picoStreamer
 	// changes of an incognito chat. A page that lost its connection cannot load them.
 	changes []agentfiles.Update
+	// compactions of an incognito chat, for the same reason.
+	compactions []session.CompactionView
+	// compactionWaiting and compactionRunning can both be true: a long turn may need a
+	// summary while the user has asked for one.
+	compactionWaiting bool
+	compactionRunning bool
 }
 
 func (c *PicoChannel) sessionTurn(sessionID string) *sessionTurn {
@@ -96,6 +104,67 @@ func newFilesChanged(update agentfiles.Update) PicoMessage {
 	})
 }
 
+// CompactionWaiting implements channels.CompactionCapable.
+func (c *PicoChannel) CompactionWaiting(chatID string, waiting bool) {
+	c.setCompactionState(chatID, func(turn *sessionTurn) { turn.compactionWaiting = waiting })
+}
+
+// CompactionRunning implements channels.CompactionCapable.
+func (c *PicoChannel) CompactionRunning(chatID string, running bool) {
+	c.setCompactionState(chatID, func(turn *sessionTurn) { turn.compactionRunning = running })
+}
+
+func (c *PicoChannel) setCompactionState(chatID string, change func(turn *sessionTurn)) {
+	turn := c.sessionTurn(strings.TrimPrefix(chatID, "pico:"))
+	turn.mu.Lock()
+	defer turn.mu.Unlock()
+	before := turn.compactionState()
+	change(turn)
+	if state := turn.compactionState(); state != before {
+		_ = c.broadcastToSession(chatID, newCompactionState(state))
+	}
+}
+
+func (t *sessionTurn) compactionState() string {
+	switch {
+	case t.compactionRunning:
+		return "running"
+	case t.compactionWaiting:
+		return "waiting"
+	}
+	return ""
+}
+
+// Compacted implements channels.CompactionCapable.
+func (c *PicoChannel) Compacted(chatID string, summary session.CompactionView, usage *bus.ContextUsage) {
+	sessionID := strings.TrimPrefix(chatID, "pico:")
+	turn := c.sessionTurn(sessionID)
+	turn.mu.Lock()
+	defer turn.mu.Unlock()
+	if constants.IsIncognitoID(sessionID) {
+		turn.compactions = append(turn.compactions, summary)
+	}
+	msg := newCompactionDone(summary)
+	setContextUsagePayload(msg.Payload, usage)
+	_ = c.broadcastToSession(chatID, msg)
+}
+
+// CompactionsForgotten implements channels.CompactionCapable.
+func (c *PicoChannel) CompactionsForgotten(chatID string) {
+	turn := c.sessionTurn(strings.TrimPrefix(chatID, "pico:"))
+	turn.mu.Lock()
+	defer turn.mu.Unlock()
+	turn.compactions = nil
+}
+
+func newCompactionState(state string) PicoMessage {
+	return newMessage(TypeCompactionState, map[string]any{"state": state})
+}
+
+func newCompactionDone(summary session.CompactionView) PicoMessage {
+	return newMessage(TypeCompactionDone, map[string]any{"compaction": summary})
+}
+
 func (c *PicoChannel) isTurnActive(sessionID string) bool {
 	turn := c.sessionTurn(sessionID)
 	turn.mu.Lock()
@@ -123,6 +192,16 @@ func (c *PicoChannel) sendTurnState(pc *picoConn) {
 	_ = pc.writeJSON(msg)
 	if turn.stream != nil {
 		turn.stream.replayTo(pc)
+	}
+	if state := turn.compactionState(); state != "" {
+		msg := newCompactionState(state)
+		msg.SessionID = pc.sessionID
+		_ = pc.writeJSON(msg)
+	}
+	for _, summary := range turn.compactions {
+		msg := newCompactionDone(summary)
+		msg.SessionID = pc.sessionID
+		_ = pc.writeJSON(msg)
 	}
 	for _, update := range turn.changes {
 		msg := newFilesChanged(update)

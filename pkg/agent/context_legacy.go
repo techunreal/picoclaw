@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/google/uuid"
-
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/session"
 )
@@ -71,7 +69,7 @@ func summarizeSession(sessions session.SessionStore, req *SummarizeRequest) erro
 		return sessions.Save(req.SessionKey)
 	}
 	c := session.Compaction{
-		ID: uuid.NewString(), CreatedAt: sentNow(providers.Message{}).CreatedAt.UTC(), Summary: req.Summary,
+		ID: req.ID, CreatedAt: req.CreatedAt, Summary: req.Summary,
 		TokensBefore: req.TokensBefore, TokensAfter: req.TokensAfter, LeftOut: req.LeftOut,
 	}
 	if all := store.Compactions(req.SessionKey); len(all) > 0 {

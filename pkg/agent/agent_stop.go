@@ -63,7 +63,8 @@ func (al *AgentLoop) stopActiveTurnForSession(sessionKey string) (commands.StopR
 	result := commands.StopResult{}
 	cleared := al.clearSteeringMessagesForScope(sessionKey)
 	al.clearPendingSkills(sessionKey)
-	if _, waiting := al.waitingCompacts.LoadAndDelete(sessionKey); waiting {
+	if waiting, ok := al.waitingCompacts.LoadAndDelete(sessionKey); ok {
+		al.compactionWaiting(waiting.(bus.InboundMessage), false)
 		cleared++
 	}
 

@@ -24,6 +24,24 @@ type Compaction struct {
 	LeftOut int `json:"left_out,omitempty"`
 }
 
+// CompactionView is what the chat shows of a summary.
+type CompactionView struct {
+	ID           string    `json:"id"`
+	CreatedAt    time.Time `json:"created_at"`
+	Summary      string    `json:"summary"`
+	TokensBefore int       `json:"tokens_before"`
+	TokensAfter  int       `json:"tokens_after"`
+	LeftOut      int       `json:"left_out,omitempty"`
+}
+
+// View returns what the chat shows of the summary.
+func (c Compaction) View() CompactionView {
+	return CompactionView{
+		ID: c.ID, CreatedAt: c.CreatedAt, Summary: c.Summary,
+		TokensBefore: c.TokensBefore, TokensAfter: c.TokensAfter, LeftOut: c.LeftOut,
+	}
+}
+
 // end returns the position after the last message that the summary stands for.
 func (c Compaction) end() int {
 	if len(c.Ranges) == 0 {
