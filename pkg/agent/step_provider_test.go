@@ -230,6 +230,7 @@ func (s *stepTest) say(t *testing.T, chat string, raw map[string]string, lines .
 
 func (s *stepTest) waitQuiet(t *testing.T, requests int) {
 	t.Helper()
+	defer s.settle(t)
 	waitUntil(t, "the turns did not end", func() bool {
 		s.model.mu.Lock()
 		count := len(s.model.requests)

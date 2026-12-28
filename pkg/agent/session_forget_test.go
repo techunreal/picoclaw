@@ -208,8 +208,25 @@ func waitUntil(t *testing.T, what string, done func() bool) {
 	t.Fatalf("timed out: %s", what)
 }
 
+// settle waits until the answers are also sent. A turn ends a moment before that, and what a
+// test changes in between would be read at the same time.
+func (f *forgetTest) settle(t *testing.T) {
+	t.Helper()
+	places := f.al.workerSem
+	timeout := time.After(testPatience)
+	for range cap(places) {
+		select {
+		case places <- struct{}{}:
+			defer func() { <-places }()
+		case <-timeout:
+			t.Fatal("an answer is still being sent")
+		}
+	}
+}
+
 func (f *forgetTest) waitIdle(t *testing.T, messages int) {
 	t.Helper()
+	defer f.settle(t)
 	waitUntil(t, "the turns did not end", func() bool {
 		if f.provider.requestCount() < messages {
 			return false
