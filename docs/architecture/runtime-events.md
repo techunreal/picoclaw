@@ -92,8 +92,8 @@ The table below lists the current runtime event kinds, when they are emitted, an
 | `agent.llm.delta` | Reserved for streaming LLM deltas; the kind is defined, but the current implementation has no natural emit site. | `content_delta_len`, `reasoning_delta_len` |
 | `agent.llm.response` | After the LLM provider returns a complete response. | `content_len`, `tool_calls`, `has_reasoning` |
 | `agent.llm.retry` | Before retrying an LLM request after context, rate-limit, transient provider, or fallback handling. | `attempt`, `max_retries`, `reason`, `error`, `backoff_ms` |
-| `agent.context.compress` | Agent context history is compressed, for example during proactive budget checks or LLM retry handling. | `reason`, `dropped_messages`, `remaining_messages` |
-| `agent.session.summarize` | Async session history summarization completes. | `summarized_messages`, `kept_messages`, `summary_len`, `omitted_oversized` |
+| `agent.context.compress` | A summary took the place of older messages (also after `/compact`), or they were left out because none could be written. | `reason`, `summarized_messages`, `dropped_messages`, `remaining_messages`, `tokens_before`, `tokens_after` |
+| `agent.session.summarize` | A summary took the place of older messages. | `summarized_messages`, `kept_messages`, `summary_len` |
 | `agent.tool.exec_start` | Before the agent executes a tool call. | `tool`, `args_count`; full arguments are not logged by default |
 | `agent.tool.exec_end` | After a tool call completes, including successful results, tool errors, and async results. | `tool`, `duration_ms`, `for_llm_len`, `for_user_len`, `is_error`, `async` |
 | `agent.tool.exec_skipped` | A tool call is skipped because the tool is unavailable, arguments are invalid, or turn control logic requires skipping it. | `tool`, `reason` |
@@ -189,8 +189,8 @@ Agent events add safe payload summaries:
 | `agent.llm.delta` | `content_delta_len`, `reasoning_delta_len` |
 | `agent.llm.response` | `content_len`, `tool_calls`, `has_reasoning` |
 | `agent.llm.retry` | `attempt`, `max_retries`, `reason`, `error`, `backoff_ms` |
-| `agent.context.compress` | `reason`, `dropped_messages`, `remaining_messages` |
-| `agent.session.summarize` | `summarized_messages`, `kept_messages`, `summary_len`, `omitted_oversized` |
+| `agent.context.compress` | `reason`, `summarized_messages`, `dropped_messages`, `remaining_messages`, `tokens_before`, `tokens_after` |
+| `agent.session.summarize` | `summarized_messages`, `kept_messages`, `summary_len` |
 | `agent.tool.exec_start` | `tool`, `args_count` |
 | `agent.tool.exec_end` | `tool`, `duration_ms`, `for_llm_len`, `for_user_len`, `is_error`, `async` |
 | `agent.tool.exec_skipped` | `tool`, `reason` |

@@ -166,7 +166,7 @@ Each session uses two files:
 The files store:
 
 - `.jsonl`: one `providers.Message` per line, append-only
-- `.meta.json`: summary, timestamps, line counts, logical truncation offset, scope, aliases
+- `.meta.json`: summary, the summaries that the chat shows (`compactions`, only without the seahorse database), timestamps, line counts, logical truncation offset, scope, aliases
 
 `SessionMeta` currently includes:
 

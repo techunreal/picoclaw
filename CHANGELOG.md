@@ -6,6 +6,42 @@ All notable changes to this fork of PicoClaw. Versions use the
 Earlier versions up to `0.1.27` are recorded as git tags. This file starts
 with the first batch that was built locally before tagging.
 
+## [0.1.75] - 2026-12-29
+
+### Added
+- **`/compact` summarizes the older messages at once**, and `/compact keep the API decisions` says what has to
+  stay in detail. The details of the context meter have a button **Compact now**. During an answer it waits for
+  the end of the answer; Stop cancels it.
+- **The chat shows where it was summarized**: "Older messages were summarized · 43k → 17k". A click opens the
+  summary. The line stays after a reload and on other devices and never goes to the model. While the summary is
+  written, the chat says "Compacting…".
+- A model can have its own percentage for summaries: a switch in the settings of the model, off by default.
+
+### Changed
+- **A chat stays as it is until its prompt fills the percentage in Config (75).** Then everything but the newest
+  messages becomes one summary, which takes in the earlier one. Before, parts of every chat were summarized once
+  it had some 40 messages, however much room was left, and the percentage did nothing.
+- The size is checked before every request, so an answer that reads many files is summarized while it works,
+  also in sub-agents. Before, it was checked only at the start.
+- **The model of the chat writes the summary.** Before, the model of the default agent did, so text of a chat
+  with a local model could go to another provider.
+- When no summary can be written, nothing is left out as long as the chat fits, and the chat says so. Before, the
+  oldest messages and summaries were left out without a word.
+- **The start of the prompt stays the same from message to message**, so a server can use what it has already
+  read. The time and the sender moved from the system message to the end of each message of the user, and a chat
+  keeps the daily notes that it began with until the next day, a summary, or a change of them.
+- Prompt sizes are corrected with what the model reports. The estimate was up to one and a half times too high.
+- The context meter counts what the model reads, so it goes down after a summary, and "Summarize at" is the size
+  at which it really happens. "Compress at" is gone.
+- `short_expand` also shows the results of tools, part by part, so an agent can get them back after a summary.
+- The number of messages does not start a summary any more. The setting is gone from Config; it is still read.
+- The event `agent.context.compress` also has the sizes before and after.
+
+### Fixed
+- An answer that was cut off by something other than Stop could write the shortened history of the model over the
+  chat file, so older messages were gone from the chat.
+- `short_grep` said that it searches the present chat, but it searched the chats of all agents.
+
 ## [0.1.74.1] - 2026-12-28
 
 ### Changed

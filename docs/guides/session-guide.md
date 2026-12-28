@@ -128,8 +128,20 @@ You usually do not need a special workaround for Telegram forums.
 
 ### Summaries happen per session
 
-`summarize_message_threshold` and `summarize_token_percent` apply inside each session independently.
-If you create smaller sessions, summarization also happens on smaller per-session histories.
+A session stays as it is until its whole prompt (system message, tools and history) fills
+`agents.defaults.summarize_token_percent` percent of the room for it, which is the context window without
+`max_tokens`. The default is 75. A model can have its own percentage: `summarize_token_percent` in its entry
+of `model_list`, or the switch in the settings of the model.
+
+Then everything but the newest messages becomes one summary, which also takes in the one before it. The model
+of the session writes it. The messages stay in the chat and in the search; only the model reads the summary
+instead. The Web chat has a line at this place, and a click on it opens the summary.
+
+`/compact` does the same at once, and `/compact keep the API decisions` says what has to stay in detail. During
+an answer it waits for the end of the answer. The Web chat has a button for it in the details of the context
+meter.
+
+`summarize_message_threshold` is still read, but the number of messages does not start a summary any more.
 
 ## Common Recipes
 

@@ -20,7 +20,7 @@ The context window is the model's total input capacity. Four regions fill it:
 | Region | Assembled by | Stored in session? |
 |---|---|---|
 | System prompt | `BuildMessages()` — static + dynamic parts | No |
-| Summary | `SetSummary()` stores it; `BuildMessages()` injects it | Separate from history |
+| Summary | The `ContextManager` stores it; `BuildMessages()` injects it | Separate from history |
 | Session history | User / assistant / tool messages | Yes |
 | Tool definitions | Provider adapter injects at call time | No |
 
@@ -58,7 +58,7 @@ Session history stores only conversation messages:
 Session history does **not** contain:
 
 - System prompts — assembled at request time by `BuildMessages`
-- Summary content — stored separately via `SetSummary`, injected by `BuildMessages`
+- Summary content — kept by the `ContextManager`, injected by `BuildMessages`
 
 This distinction matters: any code that operates on session history — compression, boundary detection, token estimation — must not assume a system message is present.
 
@@ -72,42 +72,30 @@ A **Turn** is one complete cycle:
 
 This definition comes from the agent loop design (#1316). In session history, Turn boundaries are identified by `user`-role messages.
 
-Turn is the atomic unit for compression. Cutting inside a Turn can orphan tool-call sequences — an assistant message with `ToolCalls` separated from its corresponding `tool` results. Compressing at Turn boundaries avoids this by construction.
-
-`parseTurnBoundaries(history)` returns the starting index of each Turn.
-`findSafeBoundary(history, targetIndex)` snaps a target cut point to the nearest Turn boundary.
+A summary normally takes whole Turns. Inside a long Turn it takes whole steps, so an assistant message with `ToolCalls` is never separated from its `tool` results.
 
 ---
 
-## Compression paths
+## Summaries
 
-Three compression paths exist, in order of preference:
+A chat is not touched until its prompt is too long, or until the user asks for it with `/compact`. The code is in `compaction.go` and `summary_request.go`.
 
-### 1. Async summarization
+`contextRoom` has the two sizes that count:
 
-`maybeSummarize` runs after each Turn completes.
+- `usable`: `ContextWindow - MaxTokens`
+- `limit`: `summarize_token_percent` percent of `usable`
 
-Triggers when message count exceeds a threshold, or when estimated history tokens exceed a percentage of `ContextWindow`. If triggered, a background goroutine calls the LLM to produce a summary of the oldest messages. The summary is stored via `SetSummary`; `BuildMessages` injects it into the system prompt on the next call.
+`fitContext` runs before **every** LLM call of a Turn, so a Turn that reads a lot is also summarized while it runs. Above `limit`:
 
-Cut point uses `findSafeBoundary` so no Turn is split.
+1. `choose` picks the messages that go: all but the present message and the two Turns before it. What stays may have at most 10% of `usable` and 20,000 tokens; older Turns go first, then the older tool steps of the newest Turn. A tool call and its results always go together.
+2. `summarize` asks the model of the chat, and no other one, for one summary. The request has the same start as the chat (system message, tools, history), so a server can use its cache, and the instruction comes last. Messages that do not fit into one request are summarized in parts. The earlier summary is part of the new one. A tool call in the answer is not run, and reasoning is not part of the summary.
+3. `apply` stores the summary with the `ContextManager` and rebuilds the prompt.
 
-### 2. Proactive budget check
+When two tries bring no summary, nothing is left out as long as the prompt fits into `usable`. It is tried again when the prompt has grown by 5% of `usable`. Only when it does not fit, the oldest Turns are left out, and the user is told.
 
-`isOverContextBudget` runs before each LLM call.
+`recoverContext` does the same after a provider refused the prompt as too long.
 
-Uses the full budget formula: `message_tokens + tool_def_tokens + MaxTokens > ContextWindow`. If over budget, triggers `forceCompression` and rebuilds messages before calling the LLM.
-
-This prevents wasted (and billed) LLM calls that would otherwise fail with a context-window error.
-
-### 3. Emergency compression (reactive)
-
-`forceCompression` runs when the LLM returns a context-window error despite the proactive check.
-
-Drops the oldest ~50% of Turns. If the history is a single Turn with no safe split point (e.g. one user message followed by a massive tool response), falls back to keeping only the most recent user message — breaking Turn atomicity as a last resort to avoid a context-exceeded loop.
-
-Stores a compression note in the session summary (not in history messages) so `BuildMessages` can include it in the next system prompt.
-
-This is the fallback for when the token estimate undershoots reality.
+The messages stay in the session. A `ContextManager` only knows which of them a summary stands for: seahorse in its database, the legacy one in the `.meta.json` of the session, and both only in memory for an incognito chat. Regenerate and edit drop a summary that also stands for the replaced answer, and what it was made of comes back.
 
 ---
 
@@ -126,33 +114,14 @@ Estimation uses a heuristic of ~2.5 characters per token (`chars * 2 / 5`).
 
 `estimateToolDefsTokens` counts tool definition overhead: name, description, JSON schema of parameters.
 
-These are deliberately heuristic. The proactive check handles the common case; the reactive path catches estimation errors.
-
----
-
-## Interface boundaries
-
-Context budget functions (`parseTurnBoundaries`, `findSafeBoundary`, `estimateMessageTokens`, `isOverContextBudget`) are **pure functions**. They take `[]providers.Message` and integer parameters. They have no dependency on `AgentLoop` or any other runtime struct.
-
-`BuildMessages` is the sole assembler of the final message array sent to the LLM. Budget functions inform compression decisions but do not construct messages.
-
-`forceCompression` and `summarizeSession` mutate session state (history and summary). `BuildMessages` reads that state to construct context. The flow is:
-
-```
-budget check --> compression decision --> mutate session --> BuildMessages reads session --> LLM call
-```
+The estimate is corrected with the prompt size that the model reports (`token_scale.go`), for each model, within limits and with 5% to spare. The meter in the chat (`contextUsage`) uses the same count.
 
 ---
 
 ## Known gaps
 
-These are recognized limitations in the current implementation, documented here for visibility:
-
-- **Summarization trigger does not use the full budget formula.** `maybeSummarize` compares estimated history tokens against a percentage of `ContextWindow`. It does not account for system prompt size, tool definition overhead, or `MaxTokens` reserve. The proactive check covers the critical path (preventing 400 errors), but the summarization trigger could be aligned with the same budget model for more accurate early compression.
-
-- **Token estimation is heuristic.** It does not account for provider-specific tokenization, exact system prompt size (assembled separately), or variable image token costs. The two-path design (proactive + reactive) is intended to tolerate this imprecision.
-
-- **Reactive retry does not preserve media.** When the reactive path rebuilds context after compression, it currently passes empty values for media references. This is a pre-existing issue in the main loop, not introduced by the budget system.
+- **A model that reports no usage is counted by the heuristic alone.** Image tokens depend on the provider and are only a flat number.
+- **`/btw` does not check the size.** Directly after a change to a much smaller model it can be refused.
 
 ---
 
