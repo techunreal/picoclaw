@@ -624,6 +624,9 @@ toolLoop:
 			asyncCallback,
 		)
 		toolDuration := time.Since(toolStart)
+		if toolResult != nil && toolResult.OutsideText {
+			ts.outside.mark()
+		}
 
 		if ts.hardAbortRequested() {
 			exec.abortedByHardAbort = true

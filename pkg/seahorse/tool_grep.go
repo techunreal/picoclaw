@@ -23,7 +23,7 @@ func (t *GrepTool) Name() string {
 }
 
 func (t *GrepTool) Description() string {
-	return `Search summaries and messages for matching content.
+	return `Search the messages of this chat, also those that were summarized, and their summaries.
 
 Pattern syntax:
 - Words: "authentication" - matches content containing this word
@@ -150,6 +150,17 @@ func (t *GrepTool) Execute(ctx context.Context, args map[string]any) *tools.Tool
 		input.Before = &parsed
 	}
 
+	sessionKey := tools.ToolSessionKey(ctx)
+	if sessionKey != "" {
+		conversation, err := t.engine.ConversationOf(ctx, sessionKey)
+		if err != nil {
+			return tools.ErrorResult("Grep failed: " + err.Error())
+		}
+		input.ConversationID = conversation
+		if conversation == 0 { // nothing of this chat is stored, so nothing can be found in it
+			input.ConversationID = -1
+		}
+	}
 	result, err := t.engine.Grep(ctx, input)
 	if err != nil {
 		return tools.ErrorResult("Grep failed: " + err.Error())
@@ -171,5 +182,11 @@ func (t *GrepTool) Execute(ctx context.Context, args map[string]any) *tools.Tool
 	if err != nil {
 		return tools.ErrorResult(fmt.Sprintf("failed to marshal grep result: %v", err))
 	}
-	return tools.NewToolResult(string(data))
+	found := tools.NewToolResult(string(data))
+	for _, msg := range result.Messages {
+		if fromOthers(msg.Role, msg.Snippet, msg.ConversationID, input.ConversationID) {
+			found.OutsideText = true
+		}
+	}
+	return found
 }

@@ -1115,7 +1115,7 @@ func (s *Store) searchSummariesFTS(ctx context.Context, input SearchInput) ([]Se
 	whereClauses := []string{"summaries_fts MATCH ?"}
 	args := []any{sanitized}
 
-	if input.ConversationID > 0 && !input.AllConversations {
+	if input.ConversationID != 0 && !input.AllConversations {
 		whereClauses = append(whereClauses, "s.conversation_id = ?")
 		args = append(args, input.ConversationID)
 	}
@@ -1174,7 +1174,7 @@ func (s *Store) searchSummariesFTS(ctx context.Context, input SearchInput) ([]Se
 // Note: role filtering is NOT applied here since summaries don't have role column.
 // Use buildMessagesLikeQuery for message searches that need role filtering.
 func buildLikeQuery(query string, args []any, input SearchInput) (string, []any) {
-	if input.ConversationID > 0 && !input.AllConversations {
+	if input.ConversationID != 0 && !input.AllConversations {
 		query += " AND conversation_id = ?"
 		args = append(args, input.ConversationID)
 	}
@@ -1269,7 +1269,7 @@ func (s *Store) searchMessagesFTS(ctx context.Context, input SearchInput) ([]Sea
 	whereClauses := []string{"messages_fts MATCH ?"}
 	args := []any{sanitized}
 
-	if input.ConversationID > 0 && !input.AllConversations {
+	if input.ConversationID != 0 && !input.AllConversations {
 		whereClauses = append(whereClauses, "m.conversation_id = ?")
 		args = append(args, input.ConversationID)
 	}

@@ -72,6 +72,10 @@ type ToolResult struct {
 	// the user searched for. ForLLM still carries the full text to the model.
 	LogError string `json:"-"`
 
+	// OutsideText is set when ForLLM can have text from the internet although the tool does
+	// not read it itself, for example out of another chat.
+	OutsideText bool `json:"-"`
+
 	// Media contains media store refs produced by this tool.
 	// When non-empty, the agent will publish these as OutboundMediaMessage.
 	Media []string `json:"media,omitempty"`

@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/sipeed/picoclaw/pkg/outside"
 )
 
 // ParseLastDuration parses a "last" duration string like "6h", "7d", "2w", "1m".
@@ -48,6 +50,7 @@ type GrepInput struct {
 	Scope            string     `json:"scope,omitempty"` // "both" (default), "summary", or "message"
 	Role             string     `json:"role,omitempty"`  // "user", "assistant", or "" (all)
 	AllConversations bool       `json:"allConversations,omitempty"`
+	ConversationID   int64      `json:"-"` // to search in, unless AllConversations is set
 	Since            *time.Time `json:"since,omitempty"`
 	Before           *time.Time `json:"before,omitempty"`
 	Last             string     `json:"last,omitempty"` // shortcut: "6h", "7d", "2w", "1m"
@@ -91,6 +94,21 @@ type ExpandMessagesResult struct {
 	TokenCount int       `json:"tokenCount"`
 }
 
+// ConversationOf returns the ID of a chat, or 0 when nothing of it is stored.
+func (r *RetrievalEngine) ConversationOf(ctx context.Context, sessionKey string) (int64, error) {
+	conv, err := r.store.GetConversationBySessionKey(ctx, sessionKey)
+	if err != nil || conv == nil {
+		return 0, err
+	}
+	return conv.ConversationID, nil
+}
+
+// fromOthers reports whether a message of another chat can have text from outside. The chat
+// that reads it then counts as one that has read such text.
+func fromOthers(role, content string, conversationID, current int64) bool {
+	return conversationID != current && (role == "tool" || role == "user" && outside.HasTextFromOthers(content))
+}
+
 // Grep searches summaries and messages for matching content.
 func (r *RetrievalEngine) Grep(ctx context.Context, input GrepInput) (*GrepResult, error) {
 	if input.Pattern == "" {
@@ -124,6 +142,7 @@ func (r *RetrievalEngine) Grep(ctx context.Context, input GrepInput) (*GrepResul
 		Mode:             mode,
 		Role:             input.Role,
 		AllConversations: input.AllConversations,
+		ConversationID:   input.ConversationID,
 		Since:            since,
 		Before:           input.Before,
 		Limit:            limit,
@@ -190,7 +209,7 @@ func (r *RetrievalEngine) Grep(ctx context.Context, input GrepInput) (*GrepResul
 
 	// Add hint if no results
 	if len(result.Summaries) == 0 && len(result.Messages) == 0 {
-		result.Hint = "No matches. Try: %keyword% for fuzzy search, or all_conversations: true"
+		result.Hint = "No matches. Try: %keyword% for fuzzy search, or all_conversations: true for other chats"
 	}
 
 	return result, nil
