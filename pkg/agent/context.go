@@ -66,6 +66,7 @@ type ContextBuilder struct {
 	sharedSkills   string
 	skillsLoader   *skills.SkillsLoader
 	memory         *MemoryStore
+	notes          *pinnedNotes
 	splitOnMarker  bool
 	agentDiscovery func(agentID string) []AgentDescriptor
 	promptRegistry *PromptRegistry
@@ -236,6 +237,7 @@ func NewContextBuilderWithShared(workspace, sharedSkills string) *ContextBuilder
 		sharedSkills:   sharedSkills,
 		skillsLoader:   skills.NewSkillsLoaderWithShared(workspace, sharedSkills, globalSkillsDir, builtinSkillsDir),
 		memory:         NewMemoryStore(workspace),
+		notes:          newPinnedNotes(),
 		promptRegistry: NewPromptRegistry(),
 	}
 }
@@ -488,15 +490,15 @@ func (cb *ContextBuilder) buildSystemPromptParts(opts systemPromptBuildOptions) 
 
 	// Memory context (global master switch, default enabled)
 	if opts.memory() == memoryOn && cb.memory != nil {
-		memoryContext := cb.memory.GetMemoryContext()
-		if memoryContext != "" {
+		// The daily notes are not in here, because they are not the same for all chats.
+		if longTerm := cb.memory.ReadLongTerm(); longTerm != "" {
 			add(PromptPart{
 				ID:      "context.memory",
 				Layer:   PromptLayerContext,
 				Slot:    PromptSlotMemory,
 				Source:  PromptSource{ID: PromptSourceMemory, Name: "memory:workspace"},
 				Title:   "memory",
-				Content: "# Memory\n\n" + memoryContext,
+				Content: "# Memory\n\n## Long-term Memory\n\n" + longTerm,
 				Stable:  true,
 				Cache:   PromptCacheEphemeral,
 			})
@@ -594,14 +596,7 @@ func (cb *ContextBuilder) buildSystemPromptForRequest(
 		}
 	}
 
-	parts := cb.buildSystemPromptParts(systemPromptBuildOptions{
-		IncludeSkillCatalog: !req.SuppressSkillContext,
-		IncludeToolUseRule:  !req.SuppressToolUseRule,
-		SuppressMemory:      req.MemoryEnabled != nil && !*req.MemoryEnabled,
-		Incognito:           req.Incognito,
-		AllowedSkills:       req.AllowedSkills,
-		AllowedTools:        req.AllowedTools,
-	})
+	parts := cb.buildSystemPromptParts(systemPromptOptionsFor(req))
 	staticPrompt := renderPromptPartsLegacy(parts)
 	blocks := make([]providers.ContentBlock, 0, len(parts))
 	for _, part := range parts {
@@ -611,6 +606,33 @@ func (cb *ContextBuilder) buildSystemPromptForRequest(
 		blocks = append(blocks, promptContentBlock(part, cacheControlForPromptPart(part)))
 	}
 	return staticPrompt, blocks
+}
+
+func systemPromptOptionsFor(req PromptBuildRequest) systemPromptBuildOptions {
+	return systemPromptBuildOptions{
+		IncludeSkillCatalog: !req.SuppressSkillContext,
+		IncludeToolUseRule:  !req.SuppressToolUseRule,
+		SuppressMemory:      req.MemoryEnabled != nil && !*req.MemoryEnabled,
+		Incognito:           req.Incognito,
+		AllowedSkills:       req.AllowedSkills,
+		AllowedTools:        req.AllowedTools,
+	}
+}
+
+func (cb *ContextBuilder) dailyNotesPart(req PromptBuildRequest) (PromptPart, bool) {
+	if cb.memory == nil || req.SuppressDefaultSystemPrompt || systemPromptOptionsFor(req).memory() != memoryOn {
+		return PromptPart{}, false
+	}
+	notes := cb.notes.read(cb.memory, req.SessionKey)
+	return PromptPart{
+		ID:      "context.memory.daily_notes",
+		Layer:   PromptLayerContext,
+		Slot:    PromptSlotMemory,
+		Source:  PromptSource{ID: PromptSourceMemory, Name: "memory:workspace"},
+		Title:   "daily notes",
+		Content: "# Recent Daily Notes\n\n" + notes,
+		Cache:   PromptCacheNone,
+	}, notes != ""
 }
 
 func (cb *ContextBuilder) buildSkillsSummary(allowed []string) string {
@@ -667,8 +689,11 @@ func xmlEscapeForPrompt(s string) string {
 // It includes: static prompt, dynamic context, active skills, and summary with
 // wrapping prefixes and separators. This avoids needing all per-request parameters
 // that BuildMessages requires (media, channel, chatID, sender, etc.).
-func (cb *ContextBuilder) EstimateSystemTokens(summary string, activeSkills []string) int {
+func (cb *ContextBuilder) EstimateSystemTokens(sessionKey, summary string, activeSkills []string) int {
 	staticPrompt := cb.BuildSystemPromptWithCache()
+	if notes, ok := cb.dailyNotesPart(PromptBuildRequest{SessionKey: sessionKey}); ok {
+		staticPrompt += "\n\n---\n\n" + notes.Content
+	}
 
 	// The addresses of the chat are not known here; they are short.
 	const addressChars = 100
@@ -726,11 +751,6 @@ func (cb *ContextBuilder) sourcePaths() []string {
 	agentDefinition := cb.LoadAgentDefinition()
 	paths := agentDefinition.trackedPaths(cb.workspace)
 	paths = append(paths, filepath.Join(cb.workspace, "memory", "MEMORY.md"))
-	// Daily notes are part of the memory context, so creating or editing one
-	// must invalidate the cached system prompt as well.
-	if cb.memory != nil {
-		paths = append(paths, cb.memory.RecentDailyNotePaths(recentDailyNoteDays)...)
-	}
 	return uniquePaths(paths)
 }
 
@@ -1036,6 +1056,9 @@ func (cb *ContextBuilder) BuildMessagesFromPrompt(req PromptBuildRequest) []prov
 	}
 
 	promptParts := append([]PromptPart(nil), req.Overlays...)
+	if notes, ok := cb.dailyNotesPart(req); ok {
+		promptParts = append(promptParts, notes)
+	}
 	if !req.SuppressDefaultSystemPrompt && !req.SuppressSkillContext {
 		activeSkills := append([]string(nil), req.ActiveSkills...)
 		if len(req.AllowedSkills) > 0 {

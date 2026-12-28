@@ -80,6 +80,9 @@ func promptBuildRequestForTurn(
 		applySessionMemoryPreference(&req, root.agent.Sessions, root.sessionKey)
 	}
 	req.Incognito = ts.isIncognito()
+	if !ts.opts.NoHistory {
+		req.SessionKey = ts.sessionKey
+	}
 	return req
 }
 
@@ -205,6 +208,9 @@ func promptBuildRequestForProcessOptions(
 		}
 		applySessionMemoryPreference(&req, agent.Sessions, sessionKey)
 		req.Incognito = isIncognitoSession(agent.Sessions, sessionKey)
+		if !opts.NoHistory {
+			req.SessionKey = sessionKey
+		}
 	}
 	return req
 }

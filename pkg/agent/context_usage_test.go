@@ -22,7 +22,7 @@ func TestEstimateSystemContextTokensIncludesSkills(t *testing.T) {
 	builder := NewContextBuilderWithShared(t.TempDir(), shared)
 	agent := &AgentInstance{ContextBuilder: builder, SkillsFilter: []string{"test-skill"}}
 
-	system, skills := estimateSystemContextTokens(agent, "")
+	system, skills := estimateSystemContextTokens(agent, "", "")
 	if skills <= 0 {
 		t.Fatalf("skill tokens = %d, want > 0", skills)
 	}
@@ -31,7 +31,7 @@ func TestEstimateSystemContextTokensIncludesSkills(t *testing.T) {
 	}
 
 	agent.SkillsFilter = nil
-	base, noSkills := estimateSystemContextTokens(agent, "")
+	base, noSkills := estimateSystemContextTokens(agent, "", "")
 	if noSkills != 0 {
 		t.Fatalf("skill tokens = %d, want 0 without skills", noSkills)
 	}
@@ -41,7 +41,7 @@ func TestEstimateSystemContextTokensIncludesSkills(t *testing.T) {
 }
 
 func TestEstimateSystemContextTokensWithoutBuilder(t *testing.T) {
-	system, skills := estimateSystemContextTokens(&AgentInstance{}, "")
+	system, skills := estimateSystemContextTokens(&AgentInstance{}, "", "")
 	if system != 0 || skills != 0 {
 		t.Fatalf("estimateSystemContextTokens() = (%d, %d), want (0, 0)", system, skills)
 	}

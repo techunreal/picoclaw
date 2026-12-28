@@ -9,7 +9,6 @@ package agent
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/agentfiles"
@@ -17,7 +16,7 @@ import (
 )
 
 // recentDailyNoteDays is the number of days of daily notes included in the
-// memory context and tracked for system prompt cache invalidation.
+// prompt.
 const recentDailyNoteDays = 3
 
 // MemoryStore manages persistent memory for the agent.
@@ -56,22 +55,6 @@ func (ms *MemoryStore) dailyNotePath(date time.Time) string {
 // getTodayFile returns the path to today's daily note file (memory/YYYYMM/YYYYMMDD.md).
 func (ms *MemoryStore) getTodayFile() string {
 	return ms.dailyNotePath(time.Now())
-}
-
-// RecentDailyNotePaths returns the paths of the daily notes for the last
-// `days` days (today first). Paths are returned even when the files do not
-// exist yet, so callers can detect both creation and modification.
-func (ms *MemoryStore) RecentDailyNotePaths(days int) []string {
-	if days <= 0 {
-		return nil
-	}
-
-	now := time.Now()
-	paths := make([]string, 0, days)
-	for i := range days {
-		paths = append(paths, ms.dailyNotePath(now.AddDate(0, 0, -i)))
-	}
-	return paths
 }
 
 // ReadLongTerm reads the long-term memory (MEMORY.md).
@@ -127,51 +110,4 @@ func (ms *MemoryStore) AppendToday(content string) error {
 
 	// Use unified atomic write utility with explicit sync for flash storage reliability.
 	return fileutil.WriteFileAtomic(todayFile, []byte(newContent), 0o600)
-}
-
-// GetRecentDailyNotes returns daily notes from the last N days.
-// Contents are joined with "---" separator.
-func (ms *MemoryStore) GetRecentDailyNotes(days int) string {
-	var sb strings.Builder
-	first := true
-
-	for _, filePath := range ms.RecentDailyNotePaths(days) {
-		if data, err := os.ReadFile(filePath); err == nil {
-			if !first {
-				sb.WriteString("\n\n---\n\n")
-			}
-			sb.Write(data)
-			first = false
-		}
-	}
-
-	return sb.String()
-}
-
-// GetMemoryContext returns formatted memory context for the agent prompt.
-// Includes long-term memory and recent daily notes.
-func (ms *MemoryStore) GetMemoryContext() string {
-	longTerm := ms.ReadLongTerm()
-	recentNotes := ms.GetRecentDailyNotes(recentDailyNoteDays)
-
-	if longTerm == "" && recentNotes == "" {
-		return ""
-	}
-
-	var sb strings.Builder
-
-	if longTerm != "" {
-		sb.WriteString("## Long-term Memory\n\n")
-		sb.WriteString(longTerm)
-	}
-
-	if recentNotes != "" {
-		if longTerm != "" {
-			sb.WriteString("\n\n---\n\n")
-		}
-		sb.WriteString("## Recent Daily Notes\n\n")
-		sb.WriteString(recentNotes)
-	}
-
-	return sb.String()
 }

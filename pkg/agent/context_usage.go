@@ -37,7 +37,7 @@ func computeContextUsage(agent *AgentInstance, sessionKey string) *bus.ContextUs
 	// System message tokens: uses EstimateSystemTokens which mirrors
 	// the full system message composition in BuildMessages (static prompt,
 	// dynamic context, active skills, summary with wrapping prefix).
-	systemTokens, skillTokens := estimateSystemContextTokens(agent, agent.Sessions.GetSummary(sessionKey))
+	systemTokens, skillTokens := estimateSystemContextTokens(agent, sessionKey, agent.Sessions.GetSummary(sessionKey))
 
 	// Tool definition tokens
 	toolTokens := 0
@@ -93,14 +93,14 @@ func computeContextUsage(agent *AgentInstance, sessionKey string) *bus.ContextUs
 // portion contributed by the agent's configured skills. The runtime injects
 // those skills every turn (AGENT.md frontmatter or the agent config), so the
 // meter must count them too; otherwise it under-reports by thousands of tokens.
-func estimateSystemContextTokens(agent *AgentInstance, summary string) (systemTokens, skillTokens int) {
+func estimateSystemContextTokens(agent *AgentInstance, sessionKey, summary string) (systemTokens, skillTokens int) {
 	if agent == nil || agent.ContextBuilder == nil {
 		return 0, 0
 	}
 	skills := agent.ContextBuilder.ResolveActiveSkillsForContext(agent.SkillsFilter)
 	skills = agent.ContextBuilder.FilterPersonaActiveSkills(skills, nil)
-	base := agent.ContextBuilder.EstimateSystemTokens(summary, nil)
-	withSkills := agent.ContextBuilder.EstimateSystemTokens(summary, skills)
+	base := agent.ContextBuilder.EstimateSystemTokens(sessionKey, summary, nil)
+	withSkills := agent.ContextBuilder.EstimateSystemTokens(sessionKey, summary, skills)
 	skillTokens = withSkills - base
 	if skillTokens < 0 {
 		skillTokens = 0

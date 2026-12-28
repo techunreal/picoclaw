@@ -112,6 +112,10 @@ type PromptBuildRequest struct {
 	Media          []string
 	SentAt         *time.Time // of the current message
 
+	// SessionKey is the chat that the prompt is for. It is empty for a turn without a
+	// history of its own.
+	SessionKey string
+
 	Channel           string
 	ChatID            string
 	SenderID          string
