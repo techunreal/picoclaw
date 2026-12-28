@@ -310,7 +310,7 @@ func TestPagesShowTheSummary(t *testing.T) {
 	shown := page.done[0]
 	if shown.ID != stored[0].ID || shown.Summary != stored[0].Content || shown.TokensBefore != stored[0].TokensBefore ||
 		shown.TokensAfter != stored[0].TokensAfter || shown.TokensAfter >= shown.TokensBefore ||
-		!shown.CreatedAt.Truncate(time.Second).Equal(stored[0].CreatedAt) {
+		!shown.CreatedAt.Truncate(time.Millisecond).Equal(stored[0].CreatedAt) {
 		t.Errorf("shown %+v, stored %+v", shown, stored[0])
 	}
 	if page.usage == nil || page.usage.UsedTokens > shown.TokensAfter*11/10 {

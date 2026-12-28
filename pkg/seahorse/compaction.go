@@ -108,11 +108,13 @@ func (s *Store) summarize(ctx context.Context, convID int64, input SummaryInput)
 		descendants += count + 1
 		descendantTokens += tokens + own
 	}
+	// With milliseconds, so that the chat can show it at its place between two messages. Every
+	// version reads both forms.
 	result, err := tx.ExecContext(ctx, `INSERT INTO summaries (summary_id, conversation_id, kind, depth, content,
 			token_count, descendant_count, descendant_token_count, model, created_at, tokens_before, tokens_after, left_out)
 		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE `+sqlConversationExists,
 		id, convID, string(kind), depth, input.Content, input.TokenCount, descendants, descendantTokens, input.Model,
-		formatSQLiteTime(now), input.TokensBefore, input.TokensAfter, input.LeftOut, convID)
+		now.Format(sqliteTimeLayout+".000"), input.TokensBefore, input.TokensAfter, input.LeftOut, convID)
 	if err == nil {
 		err = requireConversation(result)
 	}

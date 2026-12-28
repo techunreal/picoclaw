@@ -1,7 +1,6 @@
 package api
 
 import (
-	"cmp"
 	"context"
 	"path/filepath"
 	"slices"
@@ -21,8 +20,8 @@ func (h *Handler) addCompactions(ctx context.Context, messages []sessionChatMess
 	for _, summary := range h.compactionsOf(ctx, dir, key) {
 		at := 0
 		for i, msg := range messages {
-			// The database only knows the second.
-			if msg.CreatedAt != nil && !msg.CreatedAt.Truncate(time.Second).After(summary.CreatedAt) {
+			// The database only knows the millisecond.
+			if msg.CreatedAt != nil && !msg.CreatedAt.Truncate(time.Millisecond).After(summary.CreatedAt) {
 				at = i
 			}
 		}
@@ -56,6 +55,6 @@ func (h *Handler) compactionsOf(ctx context.Context, dir, key string) []memory.C
 	for _, c := range meta.Compactions {
 		all = append(all, c.View())
 	}
-	slices.SortStableFunc(all, func(a, b memory.CompactionView) int { return cmp.Compare(a.CreatedAt.Unix(), b.CreatedAt.Unix()) })
+	slices.SortStableFunc(all, func(a, b memory.CompactionView) int { return a.CreatedAt.Compare(b.CreatedAt) })
 	return all
 }

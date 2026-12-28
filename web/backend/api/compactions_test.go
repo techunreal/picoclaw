@@ -42,8 +42,8 @@ func TestChatShowsSummariesWhereTheyWereMade(t *testing.T) {
 	if _, err := engine.Ingest(t.Context(), key, stored); err != nil {
 		t.Fatal(err)
 	}
-	// The first one was made in the second in which the user asked, before the answer.
-	for i, seconds := range []float64{20.9, 45} {
+	// The second one was made in the second in which the user went on, but before that.
+	for i, seconds := range []float64{20.9, 40.2} {
 		if _, err := engine.Summarize(t.Context(), key, seahorse.SummaryInput{
 			ID: fmt.Sprintf("s%d", i), CreatedAt: at(seconds), Positions: []int{i}, Content: fmt.Sprintf("text %d", i),
 			TokensBefore: 43000, TokensAfter: 17000, LeftOut: i,
@@ -75,7 +75,7 @@ func TestChatShowsSummariesWhereTheyWereMade(t *testing.T) {
 			got = append(got, fmt.Sprintf("%s: %s %s %d %d %d", msg.Content, c.ID, c.Summary, c.TokensBefore, c.TokensAfter, c.LeftOut))
 		}
 	}
-	want := "two: s0 text 0 43000 17000 0|three: s1 text 1 43000 17000 1|3: old text old 9 5 0"
+	want := "two: s0 text 0 43000 17000 0|2: s1 text 1 43000 17000 1|3: old text old 9 5 0"
 	if strings.Join(got, "|") != want {
 		t.Errorf("summaries = %q, want %q", strings.Join(got, "|"), want)
 	}
