@@ -36,6 +36,8 @@ with the first batch that was built locally before tagging.
 - Two chats that wrote to the same daily note at the same time, or a chat and the automatic note, could
   lose one of the changes. The Files page could overwrite what an agent was just saving.
 - A version that was saved again kept its old date and was the next to be deleted.
+- When an agent searched DuckDuckGo several times at once, a search could be turned away as "busy"
+  although there was still room in the queue. It now waits for its turn.
 
 ## [0.1.73.1] - 2026-12-27
 

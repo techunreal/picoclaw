@@ -403,3 +403,145 @@ func TestDDGLimitsFollowConfig(t *testing.T) {
 		}
 	})
 }
+
+// ddgWaiting returns the number of searches that count as waiting.
+func ddgWaiting() int {
+	ddgLimits.mu.Lock()
+	defer ddgLimits.mu.Unlock()
+	return ddgLimits.waiting
+}
+
+// A search whose request may start is in l.last. If it also counted as waiting
+// until acquire returned, a search that comes in between would be turned away.
+func TestDDGStartedSearchDoesNotCountAsWaiting(t *testing.T) {
+	ddgBubble(t, func(t *testing.T) {
+		ddgLimits.configure(3*time.Second, 5*time.Second)
+		started := time.Now()
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			// Without its place at the head, the search stops where it gives the
+			// place back: after it set l.last and before acquire returns.
+			send, err := ddgLimits.acquire(t.Context(), func() bool { <-ddgLimits.head; return false })
+			if !send || err != nil {
+				t.Errorf("first acquire() = %v, %v; want true", send, err)
+			}
+		})
+		synctest.Wait()
+		if got := ddgWaiting(); got != 0 {
+			t.Errorf("waiting = %d after the request was allowed to start, want 0", got)
+		}
+
+		wg.Go(func() {
+			send, err := ddgLimits.acquire(t.Context(), func() bool { return false })
+			if waited := time.Since(started); !send || err != nil || waited != 3*time.Second {
+				t.Errorf("second acquire() = %v, %v after %v; want true after 3s", send, err, waited)
+			}
+		})
+		synctest.Wait()
+		ddgLimits.head <- struct{}{} // give the place back
+		wg.Wait()
+		if got := ddgWaiting(); got != 0 {
+			t.Errorf("waiting = %d at the end, want 0", got)
+		}
+	})
+}
+
+func TestDDGNoSearchIsLeftWaiting(t *testing.T) {
+	notCached := func() bool { return false }
+	// first lets one request start, so that the next search has to wait 8 s.
+	first := func(t *testing.T) {
+		if send, err := ddgLimits.acquire(t.Context(), notCached); !send || err != nil {
+			t.Fatalf("first acquire() = %v, %v; want true", send, err)
+		}
+	}
+	// queue starts a search that waits at the head, so that the next one queues.
+	queue := func(t *testing.T, wg *sync.WaitGroup) {
+		first(t)
+		wg.Go(func() { _, _ = ddgLimits.acquire(t.Context(), notCached) })
+		synctest.Wait()
+	}
+	stopAfterSecond := func(t *testing.T) context.Context {
+		ctx, stop := context.WithCancel(t.Context())
+		time.AfterFunc(time.Second, stop)
+		return ctx
+	}
+	blockAfterSecond := func() { time.AfterFunc(time.Second, func() { ddgLimits.reportBlock() }) }
+
+	for _, test := range []struct {
+		name     string
+		run      func(t *testing.T, wg *sync.WaitGroup) (bool, error)
+		wantSend bool
+		wantErr  error
+	}{
+		{"starts at once", func(t *testing.T, _ *sync.WaitGroup) (bool, error) {
+			return ddgLimits.acquire(t.Context(), notCached)
+		}, true, nil},
+		{"starts after waiting", func(t *testing.T, _ *sync.WaitGroup) (bool, error) {
+			first(t)
+			return ddgLimits.acquire(t.Context(), notCached)
+		}, true, nil},
+		{"starts after queueing", func(t *testing.T, wg *sync.WaitGroup) (bool, error) {
+			queue(t, wg)
+			return ddgLimits.acquire(t.Context(), notCached)
+		}, true, nil},
+		{"cached", func(t *testing.T, _ *sync.WaitGroup) (bool, error) {
+			return ddgLimits.acquire(t.Context(), func() bool { return true })
+		}, false, nil},
+		{"stopped before", func(t *testing.T, _ *sync.WaitGroup) (bool, error) {
+			ctx, stop := context.WithCancel(t.Context())
+			stop()
+			return ddgLimits.acquire(ctx, notCached)
+		}, false, context.Canceled},
+		{"stopped at the head", func(t *testing.T, _ *sync.WaitGroup) (bool, error) {
+			first(t)
+			return ddgLimits.acquire(stopAfterSecond(t), notCached)
+		}, false, context.Canceled},
+		{"stopped in the queue", func(t *testing.T, wg *sync.WaitGroup) (bool, error) {
+			queue(t, wg)
+			return ddgLimits.acquire(stopAfterSecond(t), notCached)
+		}, false, context.Canceled},
+		{"blocked before", func(t *testing.T, _ *sync.WaitGroup) (bool, error) {
+			ddgLimits.reportBlock()
+			return ddgLimits.acquire(t.Context(), notCached)
+		}, false, errSearchProviderCooling},
+		{"blocked at the head", func(t *testing.T, _ *sync.WaitGroup) (bool, error) {
+			first(t)
+			blockAfterSecond()
+			return ddgLimits.acquire(t.Context(), notCached)
+		}, false, errSearchProviderCooling},
+		{"blocked in the queue", func(t *testing.T, wg *sync.WaitGroup) (bool, error) {
+			queue(t, wg)
+			blockAfterSecond()
+			return ddgLimits.acquire(t.Context(), notCached)
+		}, false, errSearchProviderCooling},
+		{"busy", func(t *testing.T, _ *sync.WaitGroup) (bool, error) {
+			first(t)
+			ddgLimits.configure(0, time.Second)
+			return ddgLimits.acquire(t.Context(), notCached)
+		}, false, errSearchProviderBusy},
+		{"busy at the head", func(t *testing.T, _ *sync.WaitGroup) (bool, error) {
+			first(t)
+			return ddgLimits.acquire(t.Context(), func() bool {
+				ddgLimits.configure(time.Minute, 0) // the interval grew meanwhile
+				return false
+			})
+		}, false, errSearchProviderBusy},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ddgBubble(t, func(t *testing.T) {
+				var wg sync.WaitGroup
+				send, err := test.run(t, &wg)
+				if send != test.wantSend || !errors.Is(err, test.wantErr) {
+					t.Errorf("acquire() = %v, %v; want %v, %v", send, err, test.wantSend, test.wantErr)
+				}
+				wg.Wait()
+				if got := ddgWaiting(); got != 0 {
+					t.Errorf("waiting = %d at the end, want 0", got)
+				}
+				if got := len(ddgLimits.head); got != 0 {
+					t.Errorf("head is still held")
+				}
+			})
+		})
+	}
+}

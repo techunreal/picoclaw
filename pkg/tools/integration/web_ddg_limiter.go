@@ -106,7 +106,11 @@ func (l *ddgLimiter) acquire(ctx context.Context, cached func() bool) (bool, err
 	blocked := l.blocked
 	l.waiting++
 	l.mu.Unlock()
+	counted := true // in l.waiting
 	defer func() {
+		if !counted {
+			return
+		}
 		l.mu.Lock()
 		l.waiting--
 		l.mu.Unlock()
@@ -135,7 +139,11 @@ func (l *ddgLimiter) acquire(ctx context.Context, cached func() bool) (bool, err
 		}
 		wait := l.untilNextLocked()
 		if wait == 0 {
+			// l.last counts this search from now on. Under the same lock, or a search
+			// that comes in between would count it twice.
 			l.last = time.Now()
+			l.waiting--
+			counted = false
 			l.mu.Unlock()
 			return true, nil
 		}
