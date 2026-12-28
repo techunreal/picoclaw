@@ -75,6 +75,7 @@ type compactionJob struct {
 	focus  string // what the user wants to keep, after /compact
 
 	history   []providers.Message // what the model reads now, without the system message
+	sizes     []int               // estimated size of everything before a position in history
 	summary   string
 	turnStart int // where the present turn starts in history
 	tokens    int // size of the prompt
@@ -210,13 +211,16 @@ func (ts *turnState) messageOfThisTurn(history []providers.Message) int {
 	return len(history) - matchingTurnMessageTail(history, ts.persistedMessagesSnapshot())
 }
 
-// size counts messages as the model does.
+// size counts messages as the model does. It is asked for many places in a long history, so
+// the messages are counted once.
 func (j *compactionJob) size(from, to int) int {
-	total := 0
-	for _, msg := range withSentInfo(j.ts.agent.Outside.MarkContent(j.history[from:to])) {
-		total += EstimateMessageTokens(msg)
+	if len(j.sizes) != len(j.history)+1 {
+		j.sizes = make([]int, 1, len(j.history)+1)
+		for i, msg := range withSentInfo(j.ts.agent.Outside.MarkContent(j.history)) {
+			j.sizes = append(j.sizes, j.sizes[i]+EstimateMessageTokens(msg))
+		}
 	}
-	return j.ts.agent.tokens(total)
+	return j.ts.agent.tokens(j.sizes[to] - j.sizes[from])
 }
 
 // choose returns the positions of the messages that become a summary, in order.
@@ -391,7 +395,7 @@ func (j *compactionJob) apply(ctx context.Context, chosen []int, text string, le
 		"session_key": ts.sessionKey, "reason": string(j.reason), "messages": len(chosen), "left_out": leftOut,
 		"remaining": len(rest), "tokens_before": j.tokens, "tokens_after": after,
 	})
-	j.history, j.summary, j.turnStart, j.tokens = rest, text, turnStart, after
+	j.history, j.sizes, j.summary, j.turnStart, j.tokens = rest, nil, text, turnStart, after
 	j.p.al.compactionStored(ts)
 	return nil
 }

@@ -544,12 +544,9 @@ func TestToolCallsKeepTheirResultsWhenTheContextIsCut(t *testing.T) {
 	// Every possible place for the cut.
 	history := agent.Sessions.GetHistory(key)
 	places := map[int]bool{}
+	job := &compactionJob{ts: &turnState{agent: agent}, history: history, turnStart: len(history)}
 	for window := 3000; window < 60000; window += 370 {
-		small := *agent
-		small.ContextWindow, small.MaxTokens = window, 1000
-		job := &compactionJob{
-			ts: &turnState{agent: &small}, history: history, turnStart: len(history), room: small.contextRoom(),
-		}
+		job.room = newContextRoom(window, 1000, 0)
 		chosen := job.choose()
 		places[len(chosen)] = true
 		var rest []providers.Message

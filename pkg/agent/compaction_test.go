@@ -617,3 +617,23 @@ func TestThoughtsAreNoSummary(t *testing.T) {
 		}
 	}
 }
+
+// The place for the cut must not take longer with the square of the messages.
+func TestPlaceForTheSummaryInALongChat(t *testing.T) {
+	c := newCompactionTest(t, 1_000_000)
+	history := []providers.Message{{Role: "user", Content: "task"}}
+	for i := range 5000 {
+		id := fmt.Sprint(i)
+		history = append(history,
+			providers.Message{Role: "assistant", ToolCalls: []providers.ToolCall{{ID: id, Function: &providers.FunctionCall{Name: "read_file", Arguments: "{}"}}}},
+			providers.Message{Role: "tool", ToolCallID: id, Content: "result"})
+	}
+	job := &compactionJob{ts: &turnState{agent: c.agent}, history: history, room: c.agent.contextRoom()}
+	started := time.Now()
+	if chosen := job.choose(); len(chosen) == 0 || chosen[0] != 1 {
+		t.Errorf("%d messages are chosen", len(chosen))
+	}
+	if took := time.Since(started); took > 10*time.Second { // it was minutes
+		t.Errorf("it took %v", took)
+	}
+}

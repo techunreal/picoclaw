@@ -65,12 +65,14 @@ func (m *Marker) MarkContent(messages []protocoltypes.Message) []protocoltypes.M
 	// The calls of the last assistant message. Some providers use the same IDs again in
 	// every turn, so older calls must not count.
 	var calls []protocoltypes.ToolCall
+	// Looking at the disk is slow, and a long chat reads the same files again and again.
+	skillFiles := m.skillFileCheck()
 	for _, msg := range messages {
 		switch msg.Role {
 		case "assistant":
 			calls = msg.ToolCalls
 		case "tool":
-			msg.Content = m.markToolResult(msg, findCall(calls, msg.ToolCallID))
+			msg.Content = m.markToolResult(msg, findCall(calls, msg.ToolCallID), skillFiles)
 		case "user":
 			msg.Content = markUserText(msg.Content)
 		}
@@ -148,7 +150,7 @@ func findCall(calls []protocoltypes.ToolCall, id string) toolCall {
 	return found
 }
 
-func (m *Marker) markToolResult(msg protocoltypes.Message, call toolCall) string {
+func (m *Marker) markToolResult(msg protocoltypes.Message, call toolCall, isSkillFile func(string) bool) string {
 	content := msg.Content
 	switch call.name {
 	case "tool_search_tool_regex", "tool_search_tool_bm25":
@@ -156,7 +158,7 @@ func (m *Marker) markToolResult(msg protocoltypes.Message, call toolCall) string
 		// the model without tags anyway.
 		return content
 	case "read_file":
-		if path, _ := call.args["path"].(string); m.isSkillFile(path) {
+		if path, _ := call.args["path"].(string); isSkillFile(path) {
 			return content
 		}
 	}
@@ -234,24 +236,42 @@ func cutReadNote(content string) (rest, note string) {
 	return name + content[found[5]+1:], note
 }
 
-// isSkillFile reports whether a path that read_file got really leads into the folder of
-// an installed skill.
-func (m *Marker) isSkillFile(path string) bool {
-	if path == "" {
-		return false
+// skillFileCheck returns a function that reports whether a path that read_file got really
+// leads into the folder of an installed skill. It looks at every path and folder once, so it
+// is only for one pass over the messages.
+func (m *Marker) skillFileCheck() func(path string) bool {
+	known := make(map[string]bool)
+	var roots []string
+	resolved := false
+	return func(path string) bool {
+		if path == "" {
+			return false
+		}
+		if !filepath.IsAbs(path) && m.ReadBase != "" {
+			path = filepath.Join(m.ReadBase, path)
+		}
+		if is, ok := known[path]; ok {
+			return is
+		}
+		if !resolved {
+			resolved = true
+			for _, root := range m.SkillRoots {
+				if root, ok := realPath(root); ok {
+					roots = append(roots, root)
+				}
+			}
+		}
+		known[path] = isInSkill(roots, path)
+		return known[path]
 	}
-	if !filepath.IsAbs(path) && m.ReadBase != "" {
-		path = filepath.Join(m.ReadBase, path)
-	}
+}
+
+func isInSkill(roots []string, path string) bool {
 	path, ok := realPath(path)
 	if !ok {
 		return false
 	}
-	for _, root := range m.SkillRoots {
-		root, ok := realPath(root)
-		if !ok {
-			continue
-		}
+	for _, root := range roots {
 		rel, err := filepath.Rel(root, path)
 		if err != nil || !filepath.IsLocal(rel) {
 			continue
