@@ -190,7 +190,8 @@ func streamErrorAllowsNormalRequest(ctx context.Context, err error) bool {
 		return false
 	}
 	var httpErr *common.HTTPError
-	if errors.As(err, &httpErr) {
+	// An error inside of a stream can have no status. Then its words count.
+	if errors.As(err, &httpErr) && httpErr.StatusCode != 0 {
 		switch httpErr.StatusCode {
 		case http.StatusUnauthorized, http.StatusPaymentRequired,
 			http.StatusForbidden, http.StatusTooManyRequests:
