@@ -93,7 +93,7 @@ A chat is not touched until its prompt is too long, or until the user asks for i
 
 When two tries bring no summary, nothing is left out as long as the prompt fits into `usable`. It is tried again when the prompt has grown by 5% of `usable`. Only when it does not fit, the oldest Turns are left out, and the user is told.
 
-`recoverContext` does the same after a provider refused the prompt as too long.
+`recoverContext` does the same after a provider refused the prompt as too long. `isContextLengthError` (`context_error.go`) decides that: errors about the length of the prompt always count, errors about `max_tokens`, other settings or limits per minute never do, and for vague words such as "token limit" the size of the prompt decides. When the request for the summary fails for another reason and the prompt fits by our count, nothing is left out.
 
 The messages stay in the session. A `ContextManager` only knows which of them a summary stands for: seahorse in its database, the legacy one in the `.meta.json` of the session, and both only in memory for an incognito chat. Regenerate and edit drop a summary that also stands for the replaced answer, and what it was made of comes back.
 

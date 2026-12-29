@@ -38,6 +38,10 @@ with the first batch that was built locally before tagging.
 - The event `agent.context.compress` also has the sizes before and after.
 
 ### Fixed
+- An error of the provider about another setting, such as a `max_tokens` that the model does not allow, was taken
+  for a chat that is too long. Now only errors about the length of the prompt make the chat shorter; for all
+  others the user sees what the provider said, and nothing is summarized or left out.
+- The error of llama.cpp and some other servers about a prompt that is too long was not recognized.
 - An answer that was cut off by something other than Stop could write the shortened history of the model over the
   chat file, so older messages were gone from the chat.
 - `short_grep` said that it searches the present chat, but it searched the chats of all agents.
