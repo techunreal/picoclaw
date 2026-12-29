@@ -6,6 +6,34 @@ All notable changes to this fork of PicoClaw. Versions use the
 Earlier versions up to `0.1.27` are recorded as git tags. This file starts
 with the first batch that was built locally before tagging.
 
+## [0.1.75.1] - 2026-12-29
+
+### Added
+- **When the graphics card of a server at home is full, PicoClaw waits** and sends the request again, three times
+  at most, 20 seconds apart. The web chat says "The graphics card is full. Trying again…". A fallback model is
+  asked at once. Before, PicoClaw gave up right away, or took it for a chat that is too long.
+- **`Retry-After` counts**: when a busy server says how long to wait (429 and 503), the next request is sent after
+  that time, and the web chat says "The server is busy. Trying again…". When it asks for more than a minute, the
+  chat shows the error and the time at once. The summary of a chat follows the same rules.
+- The context meter and **Compact now** are there as soon as a chat is open, also after a reload.
+
+### Changed
+- **The chat shows the whole error of a server**, up to 1,000 characters, instead of the first 128 of its JSON.
+- What an error is about is found out from its whole message and its code, and from nothing else of the answer:
+  a server can repeat the request, and with it words such as "rate limit" that the user wrote.
+- When the server was off while PicoClaw started, the size of the context was only a guess until the next restart.
+  Now the server is asked again before a request, at most once a minute, and after the first answer. A size from
+  the settings always comes first.
+- A stream may be silent for as long as the request timeout of the model, when that is longer than five minutes.
+
+### Fixed
+- **A model with several API keys lost its `max_tokens` and its prices.**
+- The request for a summary was written down in the summary as a wish of the user, and stayed in every later one.
+- "Prompt exceeds max length" was not recognized as a chat that is too long. An error about the length and width of
+  an image was taken for one.
+- API keys are taken out of the errors of servers that repeat the headers of a request.
+- The log had the whole error of Antigravity, also in an incognito chat.
+
 ## [0.1.75] - 2026-12-29
 
 ### Added
