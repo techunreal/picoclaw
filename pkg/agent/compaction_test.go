@@ -659,11 +659,17 @@ func TestSummaryIsToldThatItsRequestIsNotTheUsers(t *testing.T) {
 			for _, rule := range []string{
 				"This request comes from PicoClaw, not from the user, and is not part of the chat. Do not mention it",
 				"also leave out lines about such a request that are in the earlier summary",
-				"Only for this summary, keep this in detail: " + focus + "\nThat is not a lasting rule of the user",
+				"Only for this summary, keep this in detail: " + focus + "\nDo not mention this request for more detail in the summary.",
+				"The decisions and rules of the user on this subject stay what they are: write them down as always, " +
+					"word for word and in full force.",
 			} {
 				if strings.Count(ask, rule) != 1 {
 					t.Errorf("in parts %v, missing: %s\n%s", parts, rule, ask[max(len(ask)-1200, 0):])
 				}
+			}
+			// A model took this for the subject, and wrote it below a decision of the user.
+			if strings.Contains(ask, "lasting rule") {
+				t.Errorf("in parts %v: %s", parts, ask[max(len(ask)-1200, 0):])
 			}
 		}
 	}

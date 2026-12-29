@@ -46,7 +46,8 @@ func summaryInstruction(limit int, focus, extra string) string {
 	fmt.Fprintf(&b, "- Use at most about %d words.\n", limit*6/10)
 	if focus = strings.TrimSpace(focus); focus != "" {
 		b.WriteString("\nOnly for this summary, keep this in detail: " + focus +
-			"\nThat is not a lasting rule of the user, so do not write it down as one.\n")
+			"\nDo not mention this request for more detail in the summary. The decisions and rules of the user on this " +
+			"subject stay what they are: write them down as always, word for word and in full force.\n")
 	}
 	if extra != "" {
 		b.WriteString("\n" + extra + "\n")
