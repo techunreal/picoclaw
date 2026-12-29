@@ -46,6 +46,7 @@ type AgentInstance struct {
 	modelMu                 *sync.RWMutex
 	switchMu                *sync.Mutex
 	modelSnapshot           *atomic.Pointer[agentModelSnapshot]
+	contextGuess            *atomic.Pointer[contextGuess] // nil inside when the size is known
 	ID                      string
 	Name                    string
 	Model                   string
@@ -291,11 +292,7 @@ func NewAgentInstance(
 		// Heuristic base: the global output default, not the per-model
 		// override. Lowering a model's output limit must not shrink the
 		// assumed window.
-		base := defaults.MaxTokens
-		if base <= 0 {
-			base = 8192
-		}
-		contextWindow = base * 4
+		contextWindow = guessContextWindow(defaults)
 	}
 
 	temperature := 0.7
@@ -404,6 +401,7 @@ func NewAgentInstance(
 		modelMu:                 &sync.RWMutex{},
 		switchMu:                &sync.Mutex{},
 		modelSnapshot:           &atomic.Pointer[agentModelSnapshot]{},
+		contextGuess:            &atomic.Pointer[contextGuess]{},
 		ID:                      agentID,
 		Name:                    agentName,
 		Model:                   model,
@@ -433,6 +431,7 @@ func NewAgentInstance(
 		CandidateProviders:      candidateProviders,
 		Outside:                 newOutsideMarker(cfg, workspace, readRestrict, contextBuilder),
 	}
+	instance.contextGuess.Store(newContextGuess(cfg, defaults, model, contextWindow, 0))
 	instance.storeModelSnapshotLocked()
 	return instance
 }
@@ -965,6 +964,7 @@ func (a *AgentInstance) SwitchModel(cfg *config.Config, modelName string) (strin
 
 	nextMaxTokens := resolveModelMaxTokens(cfg, &cfg.Agents.Defaults, modelName)
 	nextContextWindow := resolveSwitchContextWindow(cfg, &cfg.Agents.Defaults, modelName)
+	nextGuess := newContextGuess(cfg, &cfg.Agents.Defaults, modelName, nextContextWindow, nextMaxTokens)
 	if nextContextWindow > 0 && nextMaxTokens > nextContextWindow/2 {
 		nextMaxTokens = nextContextWindow / 2
 	}
@@ -985,6 +985,9 @@ func (a *AgentInstance) SwitchModel(cfg *config.Config, modelName string) (strin
 	a.ContextWindow = nextContextWindow
 	a.MaxTokens = nextMaxTokens
 	a.SummarizeTokenPercent = resolveSummarizePercent(cfg, &cfg.Agents.Defaults, modelName)
+	if a.contextGuess != nil {
+		a.contextGuess.Store(nextGuess)
+	}
 	a.ThinkingLevel = parseThinkingLevel(resolvedCfg.ThinkingLevel)
 	a.ThinkingLevelConfigured = isConfiguredThinkingLevel(resolvedCfg.ThinkingLevel)
 	a.storeModelSnapshotLocked()
@@ -1063,11 +1066,7 @@ func resolveSwitchContextWindow(
 		}
 	}
 	if contextWindow == 0 {
-		base := defaults.MaxTokens
-		if base <= 0 {
-			base = 8192
-		}
-		contextWindow = base * 4
+		contextWindow = guessContextWindow(defaults)
 	}
 	return contextWindow
 }

@@ -94,7 +94,7 @@ func TestProbeContextWindow_ReadsLimitContext(t *testing.T) {
 	}))
 	defer server.Close()
 
-	if got := probeContextWindow(server.URL, "hy4-flash-free", ""); got != 1048576 {
+	if got, _ := probeContextWindow(server.URL, "hy4-flash-free", ""); got != 1048576 {
 		t.Fatalf("probeContextWindow() = %d, want 1048576", got)
 	}
 }

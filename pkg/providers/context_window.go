@@ -110,8 +110,15 @@ func SupportsContextWindowDetection(m *config.ModelConfig) bool {
 // max_model_len or max_context_length. When the value cannot be determined it
 // returns 0 so callers can fall back to their own heuristic.
 func DetectModelContextWindow(m *config.ModelConfig) int {
+	window, _ := AskModelContextWindow(m)
+	return window
+}
+
+// AskModelContextWindow is DetectModelContextWindow that also tells whether the server answered.
+// One that does not know the size need not be asked again and again.
+func AskModelContextWindow(m *config.ModelConfig) (window int, answered bool) {
 	if m == nil || !SupportsContextWindowDetection(m) {
-		return 0
+		return 0, true
 	}
 
 	base := strings.TrimRight(strings.TrimSpace(m.APIBase), "/")
@@ -119,7 +126,7 @@ func DetectModelContextWindow(m *config.ModelConfig) int {
 		base = strings.TrimRight(DefaultAPIBaseForProtocol(strings.ToLower(strings.TrimSpace(m.Provider))), "/")
 	}
 	if base == "" {
-		return 0
+		return 0, true
 	}
 
 	modelID := strings.ToLower(strings.TrimSpace(m.Model))
@@ -127,11 +134,11 @@ func DetectModelContextWindow(m *config.ModelConfig) int {
 	if cached, ok := contextWindowCache.Load(key); ok {
 		entry := cached.(cachedContextWindow)
 		if time.Now().Before(entry.expiresAt) {
-			return entry.value
+			return entry.value, true
 		}
 	}
 
-	value := probeContextWindow(base, modelID, m.APIKey())
+	value, answered := probeContextWindow(base, modelID, m.APIKey())
 	// Cache only successful probes. A transient failure (server busy, timeout)
 	// must not pin a wrong zero for the whole cache lifetime.
 	if value > 0 {
@@ -140,16 +147,16 @@ func DetectModelContextWindow(m *config.ModelConfig) int {
 			expiresAt: time.Now().Add(10 * time.Minute),
 		})
 	}
-	return value
+	return value, answered
 }
 
-func probeContextWindow(base, modelID, apiKey string) int {
+func probeContextWindow(base, modelID, apiKey string) (window int, answered bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), contextProbeTimeout)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/models", nil)
 	if err != nil {
-		return 0
+		return 0, false
 	}
 	if key := strings.TrimSpace(apiKey); key != "" {
 		req.Header.Set("Authorization", "Bearer "+key)
@@ -157,11 +164,11 @@ func probeContextWindow(base, modelID, apiKey string) int {
 
 	resp, err := (&http.Client{}).Do(req)
 	if err != nil {
-		return 0
+		return 0, false
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return 0
+		return 0, false
 	}
 
 	var payload struct {
@@ -182,7 +189,7 @@ func probeContextWindow(base, modelID, apiKey string) int {
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		return 0
+		return 0, false
 	}
 
 	best := 0
@@ -199,7 +206,7 @@ func probeContextWindow(base, modelID, apiKey string) int {
 			continue
 		}
 		if modelID != "" && strings.EqualFold(strings.TrimSpace(item.ID), modelID) {
-			return value
+			return value, true
 		}
 		if best == 0 {
 			best = value
@@ -208,9 +215,9 @@ func probeContextWindow(base, modelID, apiKey string) int {
 	// Some servers (llama.cpp) report a path-like id; when there is exactly one
 	// model in the listing, its context length still belongs to this endpoint.
 	if len(payload.Data) == 1 {
-		return best
+		return best, true
 	}
-	return 0
+	return 0, true
 }
 
 func firstPositive(values ...int) int {

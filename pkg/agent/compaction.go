@@ -479,6 +479,7 @@ func shortenMiddle(text string, limit int, hint string) string {
 func (al *AgentLoop) compactChat(
 	ctx context.Context, agent *AgentInstance, opts processOptions, focus string,
 ) (before, after int, err error) {
+	agent.findContextWindow(ctx)
 	modelMu := agent.modelStateMutex()
 	modelMu.RLock()
 	defer modelMu.RUnlock()

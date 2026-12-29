@@ -391,6 +391,7 @@ func (p *Pipeline) CallLLM(
 	}
 
 	ts.learnPromptSize(exec)
+	ts.agent.askContextWindowAfterAnswer()
 
 	// AfterLLM hook
 	if p.Hooks != nil {
