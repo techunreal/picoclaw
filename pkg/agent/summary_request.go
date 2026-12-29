@@ -37,12 +37,16 @@ func summaryInstruction(limit int, focus, extra string) string {
 		"- Write in the language that the user writes in. Keep the headings as they are.\n" +
 		"- Keep names, paths, commands, numbers, dates and IDs exactly as they are. Quote what the user forbade or insisted on word for word.\n" +
 		"- If there is an earlier summary at CONTEXT_SUMMARY, take over everything from it that still matters. Nothing else keeps it.\n" +
+		"- This request comes from PicoClaw, not from the user, and is not part of the chat. Do not mention it, " +
+		"neither as a request nor as a rule of the user, and also leave out lines about such a request that are in " +
+		"the earlier summary.\n" +
 		"- Say what is finished and what is not. Do not make anything up, and do not go on with the work.\n" +
 		"- " + outside.SummaryRule + "\n" +
 		"- Answer with the text of the summary only. Do not call tools.\n")
 	fmt.Fprintf(&b, "- Use at most about %d words.\n", limit*6/10)
 	if focus = strings.TrimSpace(focus); focus != "" {
-		b.WriteString("\nThe user asked to keep this in detail: " + focus + "\n")
+		b.WriteString("\nOnly for this summary, keep this in detail: " + focus +
+			"\nThat is not a lasting rule of the user, so do not write it down as one.\n")
 	}
 	if extra != "" {
 		b.WriteString("\n" + extra + "\n")

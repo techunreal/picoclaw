@@ -637,3 +637,34 @@ func TestPlaceForTheSummaryInALongChat(t *testing.T) {
 		t.Errorf("it took %v", took)
 	}
 }
+
+// The request for a summary was written down as a wish of the user, and stayed in every later
+// summary.
+func TestSummaryIsToldThatItsRequestIsNotTheUsers(t *testing.T) {
+	const focus = "the API decisions"
+	for _, parts := range []bool{false, true} {
+		c := newCompactionTest(t, 100_000)
+		c.fill(t, "chat", "topic", 40, nil)
+		if parts {
+			c.setRoom(12_000) // like after a change to a smaller model
+		}
+		if _, _, err := c.compact(t, "chat", focus); err != nil {
+			t.Fatal(err)
+		}
+		if parts == (len(c.summaries()) == 1) {
+			t.Fatalf("%d requests", len(c.summaries()))
+		}
+		for _, summary := range c.summaries() {
+			ask := summary.messages[len(summary.messages)-1].Content
+			for _, rule := range []string{
+				"This request comes from PicoClaw, not from the user, and is not part of the chat. Do not mention it",
+				"also leave out lines about such a request that are in the earlier summary",
+				"Only for this summary, keep this in detail: " + focus + "\nThat is not a lasting rule of the user",
+			} {
+				if strings.Count(ask, rule) != 1 {
+					t.Errorf("in parts %v, missing: %s\n%s", parts, rule, ask[max(len(ask)-1200, 0):])
+				}
+			}
+		}
+	}
+}
