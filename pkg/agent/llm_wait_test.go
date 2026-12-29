@@ -22,6 +22,14 @@ func (c *compactionTest) refuseTimes(times int, err error) *[]time.Time {
 	return &at
 }
 
+// hear waits until the chat was told something and returns all of it. A message is on its way
+// for a moment after the turn.
+func (c *compactionTest) hear(t *testing.T, text string) string {
+	t.Helper()
+	waitUntil(t, "the chat was not told: "+text, func() bool { return strings.Contains(c.said.in("chat"), text) })
+	return c.said.in("chat")
+}
+
 func retryAfter(value string) http.Header { return http.Header{"Retry-After": {value}} }
 
 const busyBody = `{"error":{"message":"The server is loading a model"}}`
@@ -38,7 +46,7 @@ func TestChatWaitsAsLongAsTheServerSays(t *testing.T) {
 		if pause := (*at)[1].Sub((*at)[0]); pause < 3*time.Second || pause > 10*time.Second {
 			t.Errorf("%d: waited %v, want 3s", status, pause)
 		}
-		if said := c.said.in("chat"); said != "done" {
+		if said := c.hear(t, "done"); said != "done" {
 			t.Errorf("%d: the chat says %q", status, said)
 		}
 		if told := page.told(); told != "chat wait=busy, chat wait=" {
@@ -56,7 +64,7 @@ func TestChatDoesNotWaitLongerThanAMinute(t *testing.T) {
 	if len(*at) != 1 || time.Since(start) > 2*time.Second {
 		t.Errorf("%d requests in %v", len(*at), time.Since(start))
 	}
-	said := c.said.in("chat")
+	said := c.hear(t, "asks to wait")
 	if !strings.Contains(said, "The server is loading a model") || !strings.Contains(said, "asks to wait 2m0s") {
 		t.Errorf("the chat says %q", said)
 	}
@@ -159,7 +167,12 @@ func TestChatWaitsForTheGraphicsCard(t *testing.T) {
 			if want := strings.TrimSuffix(strings.Repeat("chat wait=graphics_card, chat wait=, ", waits), ", "); page.told() != want {
 				t.Errorf("the page was told %q", page.told())
 			}
-			said := c.said.in("chat")
+			want := graphicsCardFullText
+			if tc.refused < 99 {
+				waitUntil(t, "no answer", func() bool { return strings.Count(c.said.in("chat"), "done") == 21 })
+				want = "done"
+			}
+			said := c.hear(t, want)
 			last := said[strings.LastIndex(said, "done\n")+len("done\n"):]
 			if tc.refused < 99 && !strings.HasSuffix(said, "done") {
 				t.Errorf("no answer: %q", last)
@@ -200,7 +213,7 @@ func TestRetryAfterCountsForTheGraphicsCard(t *testing.T) {
 	}
 	at = c.refuseTimes(9, refusal(t, 503, retryAfter("300"), cardFullBody))
 	c.say(t, "chat", nil, "question")
-	if said := c.said.in("chat"); len(*at) != 1 || !strings.Contains(said, graphicsCardFullText) || !strings.Contains(said, "wait 5m0s") {
+	if said := c.hear(t, "wait 5m0s"); len(*at) != 1 || !strings.Contains(said, graphicsCardFullText) || !strings.Contains(said, "wait 5m0s") {
 		t.Errorf("%d requests, the chat says %q", len(*at), said)
 	}
 }
@@ -239,7 +252,7 @@ func TestChatSaysTheTimeAfterTheLastTry(t *testing.T) {
 		return far
 	})
 	c.say(t, "chat", nil, "question")
-	if said := c.said.in("chat"); requests != 3 || !strings.Contains(said, "asks to wait 1m30s") {
+	if said := c.hear(t, "asks to wait"); requests != 3 || !strings.Contains(said, "asks to wait 1m30s") {
 		t.Errorf("%d requests, the chat says %q", requests, said)
 	}
 }
