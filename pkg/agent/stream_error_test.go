@@ -20,6 +20,7 @@ func TestErrorInsideAStreamDoesNotSendASecondRequestAtOnce(t *testing.T) {
 	const again, gaveUp, normal = "stream, stream", "stream", "stream, normal"
 	for _, tc := range []struct{ event, want string }{
 		{`{"message":"Rate limit reached","code":"rate_limit_exceeded"}`, again},
+		{`{"message":"Rate limit reached. Limit 500, used 500","code":"rate_limit_exceeded"}`, again},
 		{`{"type":"overloaded_error","message":"Overloaded"}`, again},
 		{`"connection reset by peer"`, again},
 		{`{"message":"read timed out"}`, again},

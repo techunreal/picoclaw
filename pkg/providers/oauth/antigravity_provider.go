@@ -127,7 +127,7 @@ func (p *AntigravityProvider) Chat(
 			"model":       model,
 		})
 
-		return nil, p.parseAntigravityError(resp.StatusCode, respBody)
+		return nil, common.WithStatus(resp.StatusCode, p.parseAntigravityError(resp.StatusCode, respBody))
 	}
 
 	// Response is always SSE from streamGenerateContent — each line is "data: {...}"

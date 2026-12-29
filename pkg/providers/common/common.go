@@ -388,6 +388,16 @@ type HTTPError struct {
 	text     string
 	hasText  bool
 	inStream bool // came inside of a stream, without a status
+	code     int  // the status that the message has as its code
+}
+
+// Status is the status of the answer. An error inside of a stream has it in its body, or not
+// at all: then it is 0.
+func (e *HTTPError) Status() int {
+	if e.StatusCode != 0 {
+		return e.StatusCode
+	}
+	return e.code
 }
 
 func (e *HTTPError) Error() string {

@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -163,6 +164,12 @@ func (e *HTTPError) setBody(body []byte, hide func(string) string) {
 	switch err := json.Unmarshal(body, &value); {
 	case err == nil:
 		found := readServerMessage(value, 0)
+		for _, code := range found.codes {
+			if number, err := strconv.Atoi(code); err == nil && number >= 300 && number < 600 {
+				e.code = number
+				break
+			}
+		}
 		e.text = hide(found.text())
 		if e.text != "" {
 			e.BodyPreview = preview(hide(found.forPeople()), maxErrorPreview)
@@ -250,6 +257,18 @@ func NewStreamError(status int, raw []byte, req *http.Request) *HTTPError {
 	e.setBody(raw, hideSecrets(req))
 	return e
 }
+
+// statusError is an error with the status of the answer, which its text may not have.
+type statusError struct {
+	error
+	status int
+}
+
+func (e statusError) HTTPStatusCode() int { return e.status }
+func (e statusError) Unwrap() error       { return e.error }
+
+// WithStatus keeps the status of an answer with an error that has a text of its own.
+func WithStatus(status int, err error) error { return statusError{err, status} }
 
 func readErrorBody(resp *http.Response) ([]byte, error) {
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))

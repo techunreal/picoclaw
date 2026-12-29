@@ -13,13 +13,6 @@ import (
 	"github.com/sipeed/picoclaw/pkg/providers/common"
 )
 
-// Common patterns in Go HTTP error messages
-var httpStatusPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`status[:\s]+(\d{3})`),
-	regexp.MustCompile(`http[/\s]+\d*\.?\d*\s+(\d{3})`),
-	regexp.MustCompile(`\b([3-5]\d{2})\b`),
-}
-
 // errorPattern defines a single pattern (string or regex) for error classification.
 type errorPattern struct {
 	substring string
@@ -34,7 +27,6 @@ var (
 	rateLimitPatterns = []errorPattern{
 		rxp(`rate[_ ]limit`),
 		substr("too many requests"),
-		substr("429"),
 		substr("exceeded your current quota"),
 		rxp(`exceeded.*quota`),
 		rxp(`resource has been exhausted`),
@@ -82,7 +74,6 @@ var (
 	}
 
 	billingPatterns = []errorPattern{
-		rxp(`\b402\b`),
 		substr("payment required"),
 		substr("insufficient credits"),
 		substr("credit balance"),
@@ -104,8 +95,6 @@ var (
 		substr("access denied"),
 		substr("expired"),
 		substr("token has expired"),
-		rxp(`\b401\b`),
-		rxp(`\b403\b`),
 		substr("no credentials found"),
 		substr("no api key found"),
 	}
@@ -267,42 +256,26 @@ func ClassifyError(err error, provider, model string) *FailoverError {
 		}
 	}
 
-	// Try HTTP status code extraction first.
-	var httpErr *common.HTTPError
-	if errors.As(err, &httpErr) && httpErr != nil {
-		if reason := classifyByStatus(httpErr.StatusCode); reason != "" {
-			return &FailoverError{
-				Reason:   reason,
-				Provider: provider,
-				Model:    model,
-				Status:   httpErr.StatusCode,
-				Wrapped:  err,
-			}
-		}
+	// The status first: the one that the error has, or one that is written as such. Then the
+	// words, and only then a number that may be a status. "Limit 500" is none.
+	status := errorStatus(err)
+	if status == 0 {
+		status = extractHTTPStatus(msg)
 	}
-	if status := extractHTTPStatus(msg); status > 0 {
-		if reason := classifyByStatus(status); reason != "" {
-			return &FailoverError{
-				Reason:   reason,
-				Provider: provider,
-				Model:    model,
-				Status:   status,
-				Wrapped:  err,
-			}
-		}
+	known := status > 0
+	reason := classifyByStatus(status)
+	if reason == "" {
+		status = 0
+		reason = classifyByMessage(msg)
 	}
-
-	// Message pattern matching (priority order from OpenClaw).
-	if reason := classifyByMessage(msg); reason != "" {
-		return &FailoverError{
-			Reason:   reason,
-			Provider: provider,
-			Model:    model,
-			Wrapped:  err,
-		}
+	if reason == "" && !known {
+		status = guessHTTPStatus(msg)
+		reason = classifyByStatus(status)
 	}
-
-	return nil
+	if reason == "" {
+		return nil
+	}
+	return &FailoverError{Reason: reason, Provider: provider, Model: model, Status: status, Wrapped: err}
 }
 
 // classifyByErrorType maps concrete transport-layer error types to a retryable
@@ -387,17 +360,6 @@ func classifyByMessage(msg string) FailoverReason {
 		return FailoverContextOverflow
 	}
 	return ""
-}
-
-// extractHTTPStatus extracts an HTTP status code from an error message.
-// Looks for patterns like "status: 429", "status 429", "http/1.1 429", "http 429", or standalone "429".
-func extractHTTPStatus(msg string) int {
-	for _, p := range httpStatusPatterns {
-		if m := p.FindStringSubmatch(msg); len(m) > 1 {
-			return parseDigits(m[1])
-		}
-	}
-	return 0
 }
 
 // IsImageDimensionError returns true if the message indicates an image dimension error.

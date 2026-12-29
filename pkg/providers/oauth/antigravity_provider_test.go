@@ -1,8 +1,48 @@
 package oauthprovider
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 )
+
+type toServer struct{ url *url.URL }
+
+func (s toServer) RoundTrip(r *http.Request) (*http.Response, error) {
+	r.URL.Scheme, r.URL.Host = s.url.Scheme, s.url.Host
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+// The text of an error does not always have its status, so the error itself has it.
+func TestAntigravityErrorsHaveTheirStatus(t *testing.T) {
+	for body, text := range map[string]string{
+		`{"error":{"code":1,"status":"UNAVAILABLE","message":"Limit 500"}}`: "Limit 500",
+		`<html>down</html>`: "<html>down</html>",
+	} {
+		for _, status := range []int{429, 503, 529} {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(status)
+				fmt.Fprint(w, body)
+			}))
+			address, _ := url.Parse(server.URL)
+			p := &AntigravityProvider{
+				tokenSource: func() (string, string, error) { return "token", "project", nil },
+				httpClient:  &http.Client{Transport: toServer{address}},
+			}
+			_, err := p.Chat(context.Background(), []Message{{Role: "user", Content: "hello"}}, nil, "m", nil)
+			server.Close()
+			var known interface{ HTTPStatusCode() int }
+			if !errors.As(err, &known) || known.HTTPStatusCode() != status || !strings.Contains(err.Error(), text) {
+				t.Errorf("status %d: %v", status, err)
+			}
+		}
+	}
+}
 
 func TestBuildRequestUsesFunctionFieldsWhenToolCallNameMissing(t *testing.T) {
 	p := &AntigravityProvider{}
