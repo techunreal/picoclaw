@@ -21,6 +21,9 @@ with the first batch that was built locally before tagging.
 - **The chat shows the whole error of a server**, up to 1,000 characters, instead of the first 128 of its JSON.
 - What an error is about is found out from its whole message and its code, and from nothing else of the answer:
   a server can repeat the request, and with it words such as "rate limit" that the user wrote.
+  The names of the fields may be written in any case, and `error_msg` and `error_code` are read too.
+- An error that comes inside of a stream without a status is recognized by its words, as before: a busy server gets
+  the next request after a wait, not at once.
 - When the server was off while PicoClaw started, the size of the context was only a guess until the next restart.
   Now the server is asked again before a request, at most once a minute, and after the first answer. A size from
   the settings always comes first.
