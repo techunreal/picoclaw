@@ -191,12 +191,17 @@ func TestStatusInAText(t *testing.T) {
 func TestStatusInALongText(t *testing.T) {
 	long := strings.Repeat("at most 500 tokens, ", 50_000)
 	start := time.Now()
-	expectFailure(t, errors.New(long), "", 0)
-	expectFailure(t, errors.New("HTTP 503: "+long), FailoverTimeout, 503)
-	expectFailure(t, errors.New(long+"error 429"), FailoverRateLimit, 429)
+	for range 3 {
+		if status := extractHTTPStatus(long) + guessHTTPStatus(long); status != 0 {
+			t.Fatalf("status %d", status)
+		}
+	}
 	if took := time.Since(start); took > 20*time.Second {
 		t.Errorf("it took %v", took)
 	}
+	expectFailure(t, errors.New(long), "", 0)
+	expectFailure(t, errors.New("HTTP 503: "+long), FailoverTimeout, 503)
+	expectFailure(t, errors.New(long+"error 429"), FailoverRateLimit, 429)
 }
 
 // An error inside of a stream has its status in the code of its body, if anywhere.

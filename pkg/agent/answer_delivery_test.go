@@ -115,6 +115,7 @@ type chatPage struct {
 	order   []string
 	shown   map[string]map[string]any
 	changes []map[string]any
+	working bool // what the page was told last
 }
 
 func (p *chatPage) read() {
@@ -137,6 +138,8 @@ func (p *chatPage) read() {
 			}
 		case pico.TypeMessageDelete:
 			delete(p.shown, id)
+		case pico.TypeTurnState:
+			p.working, _ = msg.Payload[pico.PayloadKeyActive].(bool)
 		case pico.TypeFilesChanged:
 			p.changes = append(p.changes, msg.Payload)
 		}
@@ -327,6 +330,13 @@ func (d *deliveryTest) waitForAnswer(t *testing.T, page *chatPage, before int) {
 	})
 	d.settle(t)
 	d.flush(t, page)
+	if page != nil { // before that, the gateway refuses to answer again
+		waitUntil(t, "the page was not told that the turn ended", func() bool {
+			page.mu.Lock()
+			defer page.mu.Unlock()
+			return !page.working
+		})
+	}
 }
 
 // flush waits until everything that was sent to the chat has arrived: messages stay in order.
