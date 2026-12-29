@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -90,9 +92,22 @@ func readServerMessage(value any, depth int) serverMessage {
 	return serverMessage{}
 }
 
+// withLowerNames makes "Message" and "message" the same. When an object has both, the one in
+// small letters counts, unless it is empty.
+func withLowerNames(object map[string]any) map[string]any {
+	lower := make(map[string]any, len(object))
+	for _, name := range slices.Sorted(maps.Keys(object)) { // capital letters come first
+		if value := object[name]; value != nil && value != "" {
+			lower[strings.ToLower(name)] = value
+		}
+	}
+	return lower
+}
+
 func readErrorObject(object map[string]any, depth int) serverMessage {
+	object = withLowerNames(object)
 	var found serverMessage
-	for _, name := range []string{"error", "message", "msg", "detail", "error_description", "errors"} {
+	for _, name := range []string{"error", "message", "msg", "error_msg", "detail", "error_description", "errors"} {
 		if object[name] == nil {
 			continue
 		}
@@ -105,7 +120,7 @@ func readErrorObject(object map[string]any, depth int) serverMessage {
 			break
 		}
 	}
-	for _, name := range []string{"code", "status"} {
+	for _, name := range []string{"code", "error_code", "status"} {
 		switch code := object[name].(type) {
 		case string:
 			if code != "" {

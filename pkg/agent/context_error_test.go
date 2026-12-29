@@ -272,3 +272,24 @@ func TestErrorsAreReadToTheEnd(t *testing.T) {
 		t.Error("the words of the user were taken for the error")
 	}
 }
+
+// Servers have their own names for the message and the code.
+func TestContextErrorsWithOtherNames(t *testing.T) {
+	for body, want := range map[string]bool{
+		`{"error_code":336007,"error_msg":"the max input tokens is 5000, prompt is too long"}`:       true,
+		`{"Message":"Input is too long for requested model. prompt is too long"}`:                    true,
+		`{"Error":{"Code":"context_length_exceeded","Message":"refused"}}`:                           true,
+		`{"ERROR_CODE":"context_length_exceeded","ERROR_MSG":"refused"}`:                             true,
+		`{"error_msg":"unknown field","Request":{"Message":"prompt is too long"}}`:                   false,
+		`{"Message":"unknown field","Input":"prompt is too long","Prompt":"maximum context length"}`: false,
+		`{"Messages":[{"Content":"prompt is too long"}],"error_code":1}`:                             false,
+	} {
+		err := refusal(t, 400, nil, body)
+		if got := isContextLengthError(err, 80_000, 100_000); got != want {
+			t.Errorf("%s: %v, want %v", body, got, want)
+		}
+		if want && strings.Contains(err.Error(), "{") {
+			t.Errorf("the chat shows JSON: %v", err)
+		}
+	}
+}

@@ -46,6 +46,10 @@ func TestErrorShowsTheWholeMessageOfTheServer(t *testing.T) {
 		"list":          `[{"error":{"code":400,"message":"` + message + `"}}]`,
 		"validation":    `{"detail":[{"loc":["body","messages"],"msg":"` + message + `","input":"what the user wrote"}]}`,
 		"JSON in text":  `{"error":{"message":"{\"error\":{\"message\":\"` + message + `\"}}"}}`,
+		"error_msg":     `{"error_code":336007,"error_msg":"` + message + `","id":"as-1"}`,
+		"Message":       `{"Message":"` + message + `"}`,
+		"both cases":    `{"MESSAGE":"another one","Message":"","message":"` + message + `"}`,
+		"Errors":        `{"Errors":[{"Msg":"` + message + `","Input":"what the user wrote"}]}`,
 		"plain text":    message,
 	} {
 		for _, err := range refusals(t, http.StatusBadRequest, "application/json", body) {
