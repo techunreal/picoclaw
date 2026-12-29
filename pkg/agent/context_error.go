@@ -17,7 +17,7 @@ var (
 	// The prompt is too long, whatever else is in the text.
 	promptTooLongWords = regexp.MustCompile(`context[ _]?(length|window|size)[ _]?exceeded|exceed_context_size` +
 		`|maximum context length|exceeds? (the )?(available |model'?s? )?context (length|size|limit)` +
-		`|(prompt|input) (is )?too long|maximum prompt length` +
+		`|(prompt|input) (is )?too long|maximum prompt length|prompt exceeds (the )?max(imum)? length` +
 		`|input length|input[ _]token count|inputs?\W* tokens|message token length|(max|total) message tokens` +
 		`|tokens in the (prompt|messages|input)|reduce the length of the (prompt|messages|input)`)
 
@@ -26,6 +26,9 @@ var (
 		`|budget[ _]tokens|thinking[ _]budget`)
 
 	contextWords = regexp.MustCompile(`context[ _](length|window|size|limit|overflow)`)
+
+	// The length of an image is not that of the prompt.
+	imageSizeWords = regexp.MustCompile(`(image|picture|photo)s?( length| width| height| size| dimension|'s )|length and width|width and (length|height)`)
 
 	// These can mean the prompt, the answer or something else.
 	vagueWords = regexp.MustCompile(`token limit|too many tokens|request too large|invalidparameter.*(length|token|too long|too large)`)
@@ -61,6 +64,8 @@ func isContextLengthError(err error, tokens, usable int) bool {
 		return false
 	case contextWords.MatchString(text):
 		return true
+	case imageSizeWords.MatchString(text):
+		return false
 	case vagueWords.MatchString(text):
 		// The estimate can be wrong by half, and so can the size in the settings.
 		if tokens*2 >= usable {

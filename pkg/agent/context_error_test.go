@@ -152,6 +152,8 @@ func TestContextErrors(t *testing.T) {
 		"too many tokens per day",
 		"rate limit reached: too many tokens",
 		"model not found",
+		"InvalidParameter: The image length and width do not meet the model restrictions",
+		"<400> InternalError.Algo.InvalidParameter: The image length and width do not meet the model restrictions. [height:5 or width:5 must be larger than 10]",
 	}
 	always := []string{
 		"context_length_exceeded", "context_window_exceeded", "maximum context length", "prompt is too long",
@@ -168,6 +170,8 @@ func TestContextErrors(t *testing.T) {
 		"This model's maximum prompt length is 131072 but the request contains 537812 tokens.",
 		"`inputs` tokens + `max_new_tokens` must be <= 4096. Given: 4000 `inputs` tokens and 1000 `max_new_tokens`",
 		"too many tokens: total number of tokens in the prompt cannot exceed 4081",
+		"Prompt exceeds max length",
+		"The prompt exceeds the maximum length of the model",
 	}
 	bySize := []string{"token limit exceeded", "too many tokens", "Request too large", "InvalidParameter: length"}
 	check := func(text string, tokens int, want bool) {
