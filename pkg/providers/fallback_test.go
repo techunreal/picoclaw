@@ -769,3 +769,34 @@ func TestFallbackRestsAsLongAsTheServerSays(t *testing.T) {
 		t.Errorf("wait = %v", got)
 	}
 }
+
+const cardFull = "not enough VRAM to grow the attention cache to 12288 rows (176 MiB more; the context window is 32768)"
+
+// A full graphics card is a matter of a moment. The next model is asked at once, and this one
+// again as soon as somebody wants it.
+func TestFullGraphicsCardGoesToTheNextModelWithoutARest(t *testing.T) {
+	for _, message := range []string{cardFull, "CUDA out of memory. Tried to allocate 20.00 MiB"} {
+		chain := NewFallbackChain(NewCooldownTracker(), nil)
+		candidates := []FallbackCandidate{makeCandidate("home", "one"), makeCandidate("b", "two")}
+		var asked []string
+		other := errors.New("rate limit exceeded")
+		run := func(_ context.Context, provider, _ string) (*LLMResponse, error) {
+			asked = append(asked, provider)
+			if provider == "home" {
+				return nil, &common.HTTPError{StatusCode: 400, BodyPreview: message}
+			}
+			return &LLMResponse{Content: "two"}, other
+		}
+		_, err := chain.Execute(t.Context(), candidates, run)
+		if !IsGraphicsCardFull(err) || !IsGraphicsCardFull(fmt.Errorf("failed: %w", err)) || IsGraphicsCardFull(other) {
+			t.Errorf("%v", err)
+		}
+		other = nil
+		if result, err := chain.Execute(t.Context(), candidates[:1], run); err == nil {
+			t.Errorf("%+v", result)
+		}
+		if want := []string{"home", "b", "home"}; !slices.Equal(asked, want) {
+			t.Errorf("asked %v, want %v", asked, want)
+		}
+	}
+}

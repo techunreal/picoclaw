@@ -23,6 +23,10 @@ func formatProcessingError(err error) string {
 		return rewindFailedReply
 	}
 
+	if providers.IsGraphicsCardFull(err) {
+		return graphicsCardFullText + "\n\nOriginal error:\n" + err.Error()
+	}
+
 	if kind, ok := providers.ClassifyAuthError(err); ok {
 		return fmt.Sprintf(
 			"Error processing message: %s\n\nOriginal error:\n%s",

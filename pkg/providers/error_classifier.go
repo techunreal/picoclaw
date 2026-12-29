@@ -192,6 +192,16 @@ func withWholeMessage(text string, err error) string {
 	return strings.Replace(text, httpErr.Error(), httpErr.Classifiable(), 1)
 }
 
+// IsGraphicsCardFull tells whether a server at home had no room on its graphics card, for
+// example because of another program. Some servers call that a bad request.
+func IsGraphicsCardFull(err error) bool {
+	return err != nil && isGraphicsCardMessage(strings.ToLower(ErrorText(err)))
+}
+
+func isGraphicsCardMessage(msg string) bool {
+	return strings.Contains(msg, "not enough vram") || strings.Contains(msg, "cuda out of memory")
+}
+
 // ClassifyError classifies an error into a FailoverError with reason.
 // Returns nil if the error is not classifiable (unknown errors should not trigger fallback).
 func ClassifyError(err error, provider, model string) *FailoverError {
@@ -235,6 +245,16 @@ func ClassifyError(err error, provider, model string) *FailoverError {
 			Model:    model,
 			Wrapped:  err,
 		}
+	}
+
+	// This passes, whatever the status says.
+	if isGraphicsCardMessage(msg) {
+		failErr := &FailoverError{Reason: FailoverGraphicsCard, Provider: provider, Model: model, Wrapped: err}
+		var httpErr *common.HTTPError
+		if errors.As(err, &httpErr) && httpErr != nil {
+			failErr.Status = httpErr.StatusCode
+		}
+		return failErr
 	}
 
 	// Image dimension/size errors: non-retriable, non-fallback.

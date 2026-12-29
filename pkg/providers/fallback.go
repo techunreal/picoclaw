@@ -257,7 +257,10 @@ func (fc *FallbackChain) ExecuteCandidate(
 		}
 
 		// Retriable error: mark failure and continue to next candidate.
-		fc.cooldown.markFailure(cooldownKey, failErr.Reason, RetryAfter(err))
+		// A full graphics card can have room again at any moment, so the model does not rest.
+		if failErr.Reason != FailoverGraphicsCard {
+			fc.cooldown.markFailure(cooldownKey, failErr.Reason, RetryAfter(err))
+		}
 		result.Attempts = append(result.Attempts, FallbackAttempt{
 			Provider: candidate.Provider,
 			Model:    candidate.Model,

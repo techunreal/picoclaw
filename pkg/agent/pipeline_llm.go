@@ -257,6 +257,7 @@ func (p *Pipeline) CallLLM(
 	if backoffSecs <= 0 {
 		backoffSecs = 2
 	}
+	cardTries := 0
 	for retry := 0; retry <= maxRetries; retry++ {
 		exec.response, err = callLLM(exec.callMessages, exec.providerToolDefs)
 		if err == nil {
@@ -282,7 +283,14 @@ func (p *Pipeline) CallLLM(
 		isContextError := !isTransientError && isContextLengthError(err,
 			ts.agent.promptTokens(exec.messages, exec.providerToolDefs), ts.agent.contextRoom().usable)
 
-		if isTransientError && retry < maxRetries {
+		// Waiting for the graphics card has a count of its own.
+		attempt, attempts := retry+1, maxRetries
+		if retryReason == waitGraphicsCard {
+			cardTries++
+			retry--
+			attempt, attempts = cardTries, graphicsCardTries
+		}
+		if isTransientError && attempt <= attempts {
 			backoff, waitReason, tooLong := retryWait(err, time.Duration(retry+1)*time.Duration(backoffSecs)*time.Second)
 			if tooLong != nil {
 				err = tooLong
@@ -292,8 +300,8 @@ func (p *Pipeline) CallLLM(
 				runtimeevents.KindAgentLLMRetry,
 				ts.eventMeta("runTurn", "turn.llm.retry"),
 				LLMRetryPayload{
-					Attempt:    retry + 1,
-					MaxRetries: maxRetries,
+					Attempt:    attempt,
+					MaxRetries: attempts,
 					Reason:     retryReason,
 					Error:      ts.errorForLog(err),
 					Backoff:    backoff,
@@ -302,7 +310,7 @@ func (p *Pipeline) CallLLM(
 			logger.WarnCF("agent", "Transient LLM error, retrying after backoff", map[string]any{
 				"error":   ts.errorForLog(err),
 				"reason":  retryReason,
-				"retry":   retry,
+				"retry":   attempt - 1,
 				"backoff": backoff.String(),
 			})
 			if sleepErr := al.waitForServer(turnCtx, ts, backoff, waitReason); sleepErr != nil {
@@ -694,6 +702,8 @@ func transientLLMRetryReason(err error) (string, bool) {
 			return "timeout", true
 		case providers.FailoverNetwork:
 			return "network", true
+		case providers.FailoverGraphicsCard:
+			return waitGraphicsCard, true
 		case providers.FailoverRateLimit, providers.FailoverOverloaded:
 			return "rate_limit", true
 		}

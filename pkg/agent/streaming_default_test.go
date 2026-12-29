@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"testing"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
 	"github.com/sipeed/picoclaw/pkg/config"
@@ -160,5 +161,17 @@ func TestDefaultStreamingWithReasoningAndToolCall(t *testing.T) {
 	}
 	if fmt.Sprint(streamer.reasoningUpdates) != "[which tool done]" || fmt.Sprint(streamer.updates) != "[ans answer]" {
 		t.Errorf("reasoning %v, content %v", streamer.reasoningUpdates, streamer.updates)
+	}
+}
+
+// The stream and the normal request need the same room on the graphics card.
+func TestFullGraphicsCardIsNotAskedAgainAtOnce(t *testing.T) {
+	for _, err := range []error{
+		&common.HTTPError{StatusCode: 400, BodyPreview: "not enough VRAM to grow the attention cache"},
+		&common.HTTPError{StatusCode: 503, BodyPreview: "loading", RetryAfter: time.Second},
+	} {
+		if streamErrorAllowsNormalRequest(t.Context(), err) {
+			t.Errorf("%v: asked again without a stream", err)
+		}
 	}
 }

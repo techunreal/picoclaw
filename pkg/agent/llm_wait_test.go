@@ -118,3 +118,111 @@ func TestSummaryWaitsAsLongAsTheServerSays(t *testing.T) {
 		}
 	}
 }
+
+const cardFullBody = `{"error":{"message":"not enough VRAM to grow the attention cache to 12288 rows (176 MiB more; ` +
+	`free 90 MiB). Shorten the prompt or the context window, too many tokens","type":"invalid_request_error","code":400}}`
+
+func shortCardWait(t *testing.T, wait time.Duration) {
+	before := graphicsCardWait
+	graphicsCardWait = wait
+	t.Cleanup(func() { graphicsCardWait = before })
+}
+
+func TestGraphicsCardWait(t *testing.T) {
+	if graphicsCardWait != 20*time.Second || graphicsCardTries != 3 {
+		t.Errorf("%v, %d times", graphicsCardWait, graphicsCardTries)
+	}
+}
+
+func TestChatWaitsForTheGraphicsCard(t *testing.T) {
+	shortCardWait(t, 300*time.Millisecond)
+	for name, tc := range map[string]struct{ status, refused, requests int }{
+		"free after the second try": {400, 2, 3},
+		"free after the last try":   {500, 3, 4},
+		"never":                     {400, 99, 4},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newCompactionTest(t, 100_000)
+			page := c.openPage()
+			c.fill(t, "chat", "topic", 20, nil)
+			at := c.refuseTimes(tc.refused, refusal(t, tc.status, nil, cardFullBody))
+			c.say(t, "chat", nil, "question")
+			if len(*at) != tc.requests {
+				t.Errorf("%d requests, want %d", len(*at), tc.requests)
+			}
+			for i := 1; i < len(*at); i++ {
+				if pause := (*at)[i].Sub((*at)[i-1]); pause < 300*time.Millisecond {
+					t.Errorf("waited only %v", pause)
+				}
+			}
+			waits := min(tc.refused, 3)
+			if want := strings.TrimSuffix(strings.Repeat("chat wait=graphics_card, chat wait=, ", waits), ", "); page.told() != want {
+				t.Errorf("the page was told %q", page.told())
+			}
+			said := c.said.in("chat")
+			last := said[strings.LastIndex(said, "done\n")+len("done\n"):]
+			if tc.refused < 99 && !strings.HasSuffix(said, "done") {
+				t.Errorf("no answer: %q", last)
+			}
+			if tc.refused == 99 && (!strings.HasPrefix(last, graphicsCardFullText+"\n") ||
+				!strings.Contains(last, "176 MiB more; free 90 MiB")) {
+				t.Errorf("the chat says %q", last)
+			}
+			if strings.Contains(said, "Context window exceeded") {
+				t.Error("the chat talks about its length")
+			}
+			c.expectSummaries(t, "after the wait", 0)
+			c.expectWhole(t, 20)
+		})
+	}
+}
+
+func TestStopEndsTheWaitForTheGraphicsCard(t *testing.T) {
+	c := newCompactionTest(t, 100_000) // with the real time
+	page := c.openPage()
+	at := c.refuseTimes(99, refusal(t, 400, nil, cardFullBody))
+	c.sendRaw(t, "", "chat", "question", nil)
+	waitUntil(t, "the chat does not wait", func() bool { return strings.Contains(page.told(), "graphics_card") })
+	start := time.Now()
+	c.sendRaw(t, "", "chat", "/stop", nil)
+	c.waitQuiet(t, 1)
+	if took := time.Since(start); took > 5*time.Second || len(*at) != 1 || !strings.HasSuffix(page.told(), "wait=") {
+		t.Errorf("stopped after %v and %d requests, the page was told %q", took, len(*at), page.told())
+	}
+}
+
+func TestRetryAfterCountsForTheGraphicsCard(t *testing.T) {
+	c := newCompactionTest(t, 100_000)
+	at := c.refuseTimes(1, refusal(t, 503, retryAfter("1"), cardFullBody))
+	c.say(t, "chat", nil, "question")
+	if len(*at) != 2 || (*at)[1].Sub((*at)[0]) > 5*time.Second {
+		t.Errorf("%d requests at %v", len(*at), *at)
+	}
+	at = c.refuseTimes(9, refusal(t, 503, retryAfter("300"), cardFullBody))
+	c.say(t, "chat", nil, "question")
+	if said := c.said.in("chat"); len(*at) != 1 || !strings.Contains(said, graphicsCardFullText) || !strings.Contains(said, "wait 5m0s") {
+		t.Errorf("%d requests, the chat says %q", len(*at), said)
+	}
+}
+
+func TestSummaryWaitsForTheGraphicsCard(t *testing.T) {
+	shortCardWait(t, 200*time.Millisecond)
+	for refused, want := range map[int]int{2: 3, 99: 4} {
+		c := newCompactionTest(t, 100_000)
+		page := c.openPage()
+		c.fill(t, "chat", "topic", 6, nil)
+		c.refuseTimes(refused, refusal(t, 400, nil, cardFullBody))
+		c.sendRaw(t, "", "chat", "/compact", nil)
+		waitUntil(t, "the command did not end", func() bool { return strings.HasSuffix(page.told(), "running=false") })
+		c.expectSummaries(t, "refused", want)
+		if summary := c.summaryOf(t, "chat"); (summary != "") != (want == 3) {
+			t.Errorf("%d refused: %q", refused, summary)
+		}
+		if told := page.told(); strings.Count(told, "wait=graphics_card") != want-1 {
+			t.Errorf("the page was told %q", told)
+		}
+		if want == 4 {
+			c.expectWhole(t, 6) // nothing is left out
+		}
+	}
+}

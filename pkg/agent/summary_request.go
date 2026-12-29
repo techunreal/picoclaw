@@ -175,6 +175,17 @@ func (j *compactionJob) askModel(
 		opts["max_tokens"] = agent.MaxTokens
 		response, err = send()
 	}
+	for tries := 0; tries < graphicsCardTries && providers.IsGraphicsCardFull(err); tries++ {
+		wait, reason, tooLong := retryWait(err, 0)
+		if tooLong != nil {
+			err = tooLong
+			break
+		}
+		if waitErr := j.p.al.waitForServer(callCtx, ts, wait, reason); waitErr != nil {
+			return "", waitErr
+		}
+		response, err = send()
+	}
 	if err != nil {
 		if isContextLengthError(err, size, agent.contextRoom().usable) {
 			return "", fmt.Errorf("%w: %w", errSummaryTooLarge, err)

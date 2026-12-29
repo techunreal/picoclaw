@@ -519,6 +519,9 @@ func (j *compactionJob) summaryPause(ctx context.Context, err error) error {
 	if _, transient := transientLLMRetryReason(err); !transient {
 		return nil
 	}
+	if providers.IsGraphicsCardFull(err) {
+		return err // askModel has waited for it
+	}
 	usual := 2 * time.Second
 	if seconds := j.p.Cfg.Agents.Defaults.LLMRetryBackoffSecs; seconds > 0 {
 		usual = time.Duration(seconds) * time.Second

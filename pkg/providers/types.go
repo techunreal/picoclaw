@@ -100,6 +100,7 @@ const (
 	FailoverFormat          FailoverReason = "format"
 	FailoverContextOverflow FailoverReason = "context_overflow"
 	FailoverOverloaded      FailoverReason = "overloaded"
+	FailoverGraphicsCard    FailoverReason = "graphics_card" // no room on it for now
 	FailoverUnknown         FailoverReason = "unknown"
 )
 

@@ -9,8 +9,21 @@ import (
 	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
-// waitBusy is what the web chat shows while it waits because the server asked for it.
-const waitBusy = "busy"
+// Why the web chat says that it waits: the server asked for it, or has no room on its
+// graphics card.
+const (
+	waitBusy         = "busy"
+	waitGraphicsCard = "graphics_card"
+)
+
+// graphicsCardWait is the wait for room on the graphics card, and graphicsCardTries how often
+// a request is sent again.
+var graphicsCardWait = 20 * time.Second
+
+const (
+	graphicsCardTries    = 3
+	graphicsCardFullText = "The graphics card is full. Close other programs that use it and try again."
+)
 
 // maxServerWait is how long PicoClaw waits at most when a server asks for it.
 const maxServerWait = time.Minute
@@ -22,6 +35,11 @@ func retryWait(err error, usual time.Duration) (wait time.Duration, reason strin
 	switch asked := providers.RetryAfter(err); {
 	case asked > maxServerWait:
 		return 0, "", fmt.Errorf("%w\nThe server asks to wait %s before the next request.", err, asked.Round(time.Second))
+	case providers.IsGraphicsCardFull(err):
+		if asked > 0 {
+			return asked, waitGraphicsCard, nil
+		}
+		return graphicsCardWait, waitGraphicsCard, nil
 	case asked > 0:
 		return asked, waitBusy, nil
 	}
