@@ -513,10 +513,19 @@ func (al *AgentLoop) compactChat(
 	return before, job.tokens, nil
 }
 
-// summaryPause is the wait before a second try, when the server was busy.
-func (j *compactionJob) summaryPause() time.Duration {
-	if seconds := j.p.Cfg.Agents.Defaults.LLMRetryBackoffSecs; seconds > 0 {
-		return time.Duration(seconds) * time.Second
+// summaryPause waits before a second try when the server was busy. It returns an error when a
+// second try makes no sense.
+func (j *compactionJob) summaryPause(ctx context.Context, err error) error {
+	if _, transient := transientLLMRetryReason(err); !transient {
+		return nil
 	}
-	return 2 * time.Second
+	usual := 2 * time.Second
+	if seconds := j.p.Cfg.Agents.Defaults.LLMRetryBackoffSecs; seconds > 0 {
+		usual = time.Duration(seconds) * time.Second
+	}
+	wait, reason, tooLong := retryWait(err, usual)
+	if tooLong != nil {
+		return tooLong
+	}
+	return j.p.al.waitForServer(ctx, j.ts, wait, reason)
 }

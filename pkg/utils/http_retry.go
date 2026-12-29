@@ -4,8 +4,9 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"strconv"
 	"time"
+
+	"github.com/sipeed/picoclaw/pkg/providers/common"
 )
 
 const maxRetries = 3
@@ -57,39 +58,10 @@ func retryDelayForAttempt(resp *http.Response, attempt int) time.Duration {
 		return clampRetryDelay(fallback)
 	}
 
-	retryAfter := resp.Header.Get("Retry-After")
-	if retryAfter == "" {
-		return clampRetryDelay(fallback)
-	}
-
-	if delay, ok := numericRetryAfterDelay(retryAfter); ok {
-		return delay
-	}
-
-	if when, err := http.ParseTime(retryAfter); err == nil {
-		delay := time.Until(when)
-		if serverDate, err := http.ParseTime(resp.Header.Get("Date")); err == nil {
-			delay = when.Sub(serverDate)
-		}
-		if delay < 0 {
-			return 0
-		}
+	if delay, ok := common.RetryAfter(resp.Header); ok {
 		return clampRetryDelay(delay)
 	}
-
 	return clampRetryDelay(fallback)
-}
-
-func numericRetryAfterDelay(retryAfter string) (time.Duration, bool) {
-	seconds, err := strconv.ParseInt(retryAfter, 10, 64)
-	if err != nil || seconds < 0 {
-		return 0, false
-	}
-	maxSeconds := int64(maxRetrySleepDuration / time.Second)
-	if seconds > maxSeconds {
-		return maxRetrySleepDuration, true
-	}
-	return clampRetryDelay(time.Duration(seconds) * time.Second), true
 }
 
 func clampRetryDelay(delay time.Duration) time.Duration {

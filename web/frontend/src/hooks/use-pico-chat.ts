@@ -79,6 +79,7 @@ export function usePicoChat(agentId?: string) {
     activeSessionId,
     contextUsage,
     compaction,
+    serverWait,
   } = chat
 
   useEffect(() => {
@@ -94,6 +95,7 @@ export function usePicoChat(agentId?: string) {
     activeSessionId,
     contextUsage,
     compaction,
+    serverWait,
     sendMessage,
     sendAgain,
     stopActiveTurn,

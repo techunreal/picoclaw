@@ -212,6 +212,7 @@ export function ChatPage() {
     activeSessionId,
     contextUsage,
     compaction,
+    serverWait,
     sendMessage,
     sendAgain,
     stopActiveTurn,
@@ -742,6 +743,8 @@ export function ChatPage() {
 
           {isWaiting ? (
             <WaitingNote />
+          ) : serverWait ? (
+            <TypingIndicator label={t(`chat.serverWait.${serverWait}`)} />
           ) : compaction === "running" ? (
             <TypingIndicator label={t("chat.compaction.running")} />
           ) : (

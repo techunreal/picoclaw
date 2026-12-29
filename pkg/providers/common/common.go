@@ -382,6 +382,8 @@ type HTTPError struct {
 	ContentType string
 	APIBase     string
 	IsHTML      bool
+	// RetryAfter is how long the server asks to wait. It is 0 when the server does not say.
+	RetryAfter time.Duration
 
 	text     string
 	hasText  bool
@@ -432,10 +434,13 @@ func HandleErrorResponse(resp *http.Response, apiBase string) error {
 		return err
 	}
 	hide := hideSecrets(resp.Request)
-	if LooksLikeHTML(body, contentType) {
-		return WrapHTMLResponseError(resp.StatusCode, []byte(hide(string(body))), contentType, apiBase)
-	}
 	httpErr := &HTTPError{StatusCode: resp.StatusCode, ContentType: contentType, APIBase: apiBase}
+	httpErr.RetryAfter, _ = RetryAfter(resp.Header)
+	if LooksLikeHTML(body, contentType) {
+		httpErr.IsHTML = true
+		httpErr.BodyPreview = ResponsePreview([]byte(hide(string(body))), htmlErrorPreview)
+		return httpErr
+	}
 	httpErr.setBody(body, hide)
 	return httpErr
 }

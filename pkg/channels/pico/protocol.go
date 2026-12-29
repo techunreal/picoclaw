@@ -32,8 +32,11 @@ const (
 	TypeCompactionDone = "compaction.done"
 	// TypeCompactionNotice has a text for the user when no summary could be made.
 	TypeCompactionNotice = "compaction.notice"
-	TypeError            = "error"
-	TypePong             = "pong"
+	// TypeServerWait tells why a request waits before it is sent again: "busy",
+	// "graphics_card", or "" when it no longer waits.
+	TypeServerWait = "server.wait"
+	TypeError      = "error"
+	TypePong       = "pong"
 
 	PayloadKeyContent     = "content"
 	PayloadKeyThought     = "thought"

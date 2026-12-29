@@ -44,6 +44,12 @@ type CompactionCapable interface {
 	CompactionsForgotten(chatID string)
 }
 
+// ServerWaitCapable — channels whose clients show that a request waits for a busy server.
+type ServerWaitCapable interface {
+	// ServerWait gets the reason, "busy" or "graphics_card", and "" when the wait is over.
+	ServerWait(chatID, reason string)
+}
+
 // OpenChatCapable — channels that know whether a chat is open at this moment.
 type OpenChatCapable interface {
 	ChatIsOpen(chatID string) bool

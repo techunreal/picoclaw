@@ -64,6 +64,8 @@ export interface ChatMessage {
   notices?: string[]
 }
 
+export type ServerWait = "busy" | "graphics_card"
+
 export interface ContextUsage {
   used_tokens: number
   total_tokens: number
@@ -103,6 +105,8 @@ export interface ChatStoreState {
   contextUsage?: ContextUsage
   /** The chat is being summarized, or will be after the answer. */
   compaction?: CompactionState
+  /** Why the request waits before it is sent again. */
+  serverWait?: ServerWait
   /** Set while the user is asked whether to stop the work of an incognito chat. */
   incognitoLeave?: { answer: (leave: boolean) => void }
 }

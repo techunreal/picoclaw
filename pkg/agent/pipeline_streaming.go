@@ -186,7 +186,7 @@ func (p *Pipeline) tryConfiguredStreamingLLM(
 // limit or a broken connection would fail the same way again, so those go to the
 // normal retry handling instead of causing a second request right away.
 func streamErrorAllowsNormalRequest(ctx context.Context, err error) bool {
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || providers.RetryAfter(err) > 0 {
 		return false
 	}
 	var httpErr *common.HTTPError

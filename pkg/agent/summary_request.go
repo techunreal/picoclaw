@@ -100,10 +100,8 @@ func (j *compactionJob) summarize(ctx context.Context, chosen []int) (string, er
 		}
 		if attempt == 0 {
 			extra = "The last attempt was no use: " + summaryProblem(err) + " Answer with a complete summary as text."
-			if _, transient := transientLLMRetryReason(err); transient {
-				if err := sleepWithContext(ctx, j.summaryPause()); err != nil {
-					return "", err
-				}
+			if err := j.summaryPause(ctx, err); err != nil {
+				return "", err
 			}
 		}
 	}
@@ -309,6 +307,9 @@ func (j *compactionJob) summarizeInParts(
 				break
 			}
 			if attempt == 0 {
+				if err := j.summaryPause(ctx, err); err != nil {
+					return "", err
+				}
 				extra = "The last attempt was no use: " + summaryProblem(err)
 			}
 		}

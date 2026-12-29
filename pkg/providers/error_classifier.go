@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/providers/common"
 )
@@ -161,6 +162,26 @@ func ErrorText(err error) string {
 		return text
 	}
 	return withWholeMessage(text, err)
+}
+
+// RetryAfter is how long the server asks to wait, or 0. When several models were asked, it is
+// the shortest of their times.
+func RetryAfter(err error) time.Duration {
+	var exhausted *FallbackExhaustedError
+	if errors.As(err, &exhausted) {
+		var shortest time.Duration
+		for _, attempt := range exhausted.Attempts {
+			if wait := RetryAfter(attempt.Error); wait > 0 && (shortest == 0 || wait < shortest) {
+				shortest = wait
+			}
+		}
+		return shortest
+	}
+	var httpErr *common.HTTPError
+	if errors.As(err, &httpErr) && httpErr != nil {
+		return httpErr.RetryAfter
+	}
+	return 0
 }
 
 func withWholeMessage(text string, err error) string {

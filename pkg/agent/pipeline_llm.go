@@ -283,7 +283,11 @@ func (p *Pipeline) CallLLM(
 			ts.agent.promptTokens(exec.messages, exec.providerToolDefs), ts.agent.contextRoom().usable)
 
 		if isTransientError && retry < maxRetries {
-			backoff := time.Duration(retry+1) * time.Duration(backoffSecs) * time.Second
+			backoff, waitReason, tooLong := retryWait(err, time.Duration(retry+1)*time.Duration(backoffSecs)*time.Second)
+			if tooLong != nil {
+				err = tooLong
+				break
+			}
 			al.emitEvent(
 				runtimeevents.KindAgentLLMRetry,
 				ts.eventMeta("runTurn", "turn.llm.retry"),
@@ -301,9 +305,10 @@ func (p *Pipeline) CallLLM(
 				"retry":   retry,
 				"backoff": backoff.String(),
 			})
-			if sleepErr := sleepWithContext(turnCtx, backoff); sleepErr != nil {
+			if sleepErr := al.waitForServer(turnCtx, ts, backoff, waitReason); sleepErr != nil {
 				if ts.hardAbortRequested() {
 					_ = ts.requestHardAbort()
+					exec.abortedByHardAbort = true
 					return ControlBreak, nil
 				}
 				err = sleepErr

@@ -40,6 +40,11 @@ func NewCooldownTracker() *CooldownTracker {
 // MarkFailure records a failure for a provider and sets appropriate cooldown.
 // Resets error counts if last failure was more than failureWindow ago.
 func (ct *CooldownTracker) MarkFailure(provider string, reason FailoverReason) {
+	ct.markFailure(provider, reason, 0)
+}
+
+// markFailure is MarkFailure for a server that may have said how long to wait.
+func (ct *CooldownTracker) markFailure(provider string, reason FailoverReason, wait time.Duration) {
 	ct.mu.Lock()
 	defer ct.mu.Unlock()
 
@@ -61,7 +66,11 @@ func (ct *CooldownTracker) MarkFailure(provider string, reason FailoverReason) {
 		entry.DisabledUntil = now.Add(calculateBillingCooldown(billingCount))
 		entry.DisabledReason = FailoverBilling
 	} else {
-		entry.CooldownEnd = now.Add(calculateStandardCooldown(entry.ErrorCount))
+		rest := calculateStandardCooldown(entry.ErrorCount)
+		if wait > 0 {
+			rest = min(wait, time.Hour)
+		}
+		entry.CooldownEnd = now.Add(rest)
 	}
 }
 

@@ -3,8 +3,12 @@ package providers
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"testing"
 	"time"
+
+	"github.com/sipeed/picoclaw/pkg/providers/common"
 )
 
 func makeCandidate(provider, model string) FallbackCandidate {
@@ -731,5 +735,37 @@ func TestFallbackExhaustedError_Message(t *testing.T) {
 	msg := e.Error()
 	if msg == "" {
 		t.Error("expected non-empty error message")
+	}
+}
+
+// A model that says when it can be asked again is asked again then, not after a fixed minute.
+func TestFallbackRestsAsLongAsTheServerSays(t *testing.T) {
+	now := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	tracker := NewCooldownTracker()
+	tracker.nowFunc = func() time.Time { return now }
+	chain := NewFallbackChain(tracker, nil)
+	candidates := []FallbackCandidate{makeCandidate("a", "one"), makeCandidate("b", "two")}
+	busy := func(seconds int) error {
+		return &common.HTTPError{StatusCode: 503, BodyPreview: "busy", RetryAfter: time.Duration(seconds) * time.Second}
+	}
+	var asked []string
+	run := func(_ context.Context, provider, _ string) (*LLMResponse, error) {
+		asked = append(asked, provider)
+		return nil, busy(map[string]int{"a": 30, "b": 5}[provider])
+	}
+	_, err := chain.Execute(t.Context(), candidates, run)
+	if got := RetryAfter(fmt.Errorf("failed: %w", err)); got != 5*time.Second {
+		t.Errorf("wait = %v, want the shortest", got)
+	}
+	now = now.Add(5 * time.Second)
+	_, _ = chain.Execute(t.Context(), candidates, run)
+	if want := []string{"a", "b", "b"}; !slices.Equal(asked, want) {
+		t.Errorf("asked %v, want %v", asked, want)
+	}
+	if got := RetryAfter(busy(7)); got != 7*time.Second {
+		t.Errorf("wait = %v", got)
+	}
+	if got := RetryAfter(errors.New("busy")); got != 0 {
+		t.Errorf("wait = %v", got)
 	}
 }

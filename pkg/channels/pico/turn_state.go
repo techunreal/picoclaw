@@ -29,6 +29,8 @@ type sessionTurn struct {
 	// summary while the user has asked for one.
 	compactionWaiting bool
 	compactionRunning bool
+	// serverWait is why the turn waits before it asks the model again.
+	serverWait string
 }
 
 func (c *PicoChannel) sessionTurn(sessionID string) *sessionTurn {
@@ -58,6 +60,7 @@ func (c *PicoChannel) TurnEnded(chatID string) {
 	turn.active--
 	if turn.active == 0 {
 		turn.stream = nil
+		turn.serverWait = "" // the pages know that from the turn state
 		_ = c.broadcastToSession(chatID, newTurnState(false))
 	}
 }
@@ -149,6 +152,21 @@ func (c *PicoChannel) Compacted(chatID string, summary session.CompactionView, u
 	_ = c.broadcastToSession(chatID, msg)
 }
 
+// ServerWait implements channels.ServerWaitCapable.
+func (c *PicoChannel) ServerWait(chatID, reason string) {
+	turn := c.sessionTurn(strings.TrimPrefix(chatID, "pico:"))
+	turn.mu.Lock()
+	defer turn.mu.Unlock()
+	if turn.serverWait != reason {
+		turn.serverWait = reason
+		_ = c.broadcastToSession(chatID, newServerWait(reason))
+	}
+}
+
+func newServerWait(reason string) PicoMessage {
+	return newMessage(TypeServerWait, map[string]any{"reason": reason})
+}
+
 // CompactionNotice implements channels.CompactionCapable.
 func (c *PicoChannel) CompactionNotice(chatID, text string) {
 	_ = c.broadcastToSession(chatID, newMessage(TypeCompactionNotice, map[string]any{PayloadKeyContent: text}))
@@ -200,6 +218,11 @@ func (c *PicoChannel) sendTurnState(pc *picoConn) {
 	}
 	if state := turn.compactionState(); state != "" {
 		msg := newCompactionState(state)
+		msg.SessionID = pc.sessionID
+		_ = pc.writeJSON(msg)
+	}
+	if turn.serverWait != "" {
+		msg := newServerWait(turn.serverWait)
 		msg.SessionID = pc.sessionID
 		_ = pc.writeJSON(msg)
 	}

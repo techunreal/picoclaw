@@ -272,6 +272,8 @@ func (p *compactionPage) Compacted(chatID string, summary session.CompactionView
 
 func (p *compactionPage) CompactionNotice(chatID, text string) { p.note(chatID, text) }
 
+func (p *compactionPage) ServerWait(chatID, reason string) { p.note(chatID, "wait="+reason) }
+
 func (p *compactionPage) CompactionsForgotten(chatID string) { p.note(chatID, "forgotten") }
 
 type compactionManager struct {

@@ -23,6 +23,7 @@ import type {
   ChatMessage,
   ContextUsage,
   PendingRewind,
+  ServerWait,
 } from "@/store/chat"
 
 export interface PicoMessage {
@@ -41,6 +42,7 @@ export interface ChatSessionSnapshot {
   pendingRewind?: PendingRewind
   contextUsage?: ContextUsage
   compaction?: CompactionState
+  serverWait?: ServerWait
   /** Only for background caches: messages arrived, but the history was never loaded. */
   incomplete?: boolean
 }
@@ -320,6 +322,7 @@ export function handlePicoMessage(
         isTyping: active,
         // When there is something to say about it, that comes next.
         compaction: undefined,
+        serverWait: undefined,
         ...(active ? {} : { pendingRewind: undefined }),
       })
       break
@@ -333,6 +336,15 @@ export function handlePicoMessage(
 
     case "compaction.state":
       apply({ compaction: parseCompactionState(payload) })
+      break
+
+    case "server.wait":
+      apply({
+        serverWait:
+          payload.reason === "busy" || payload.reason === "graphics_card"
+            ? payload.reason
+            : undefined,
+      })
       break
 
     case "compaction.done": {

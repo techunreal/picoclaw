@@ -92,6 +92,10 @@
       "noLines": "Only blank space or line ends changed.",
       "truncated": "The rest is not shown."
     },
+    "serverWait": {
+      "busy": "The server is busy. Trying again…",
+      "graphics_card": "The graphics card is full. Trying again…"
+    },
     "compaction": {
       "now": "Compact now",
       "running": "Compacting…",
