@@ -53,9 +53,8 @@ type Provider struct {
 type Option func(*Provider)
 
 const (
-	defaultRequestTimeout           = common.DefaultRequestTimeout
-	defaultStreamingReadIdleTimeout = 5 * time.Minute
-	maxSearchResponseBytes          = 2 << 20
+	defaultRequestTimeout  = common.DefaultRequestTimeout
+	maxSearchResponseBytes = 2 << 20
 )
 
 var stripModelPrefixProviders = map[string]struct{}{
@@ -666,7 +665,8 @@ func (p *Provider) sendStreamRequest(
 
 	// A server without streaming support ignores "stream" and sends one JSON
 	// document. Use it as it is instead of asking again.
-	reader := bufio.NewReader(withStreamingReadIdleTimeout(resp.Body, defaultStreamingReadIdleTimeout))
+	reader := bufio.NewReader(withStreamingReadIdleTimeout(resp.Body,
+		common.StreamIdleTimeout(p.httpClient, streamingReadIdleTimeout)))
 	if startsWithDocument(reader) {
 		resp.Body = io.NopCloser(reader)
 		return common.ReadAndParseResponse(resp, p.apiBase)
@@ -699,6 +699,10 @@ func startsWithDocument(reader *bufio.Reader) bool {
 		}
 	}
 }
+
+// streamingReadIdleTimeout is how long a stream may be silent, unless the model has a longer
+// request timeout. Tests change it.
+var streamingReadIdleTimeout = 5 * time.Minute
 
 func withStreamingReadIdleTimeout(body io.ReadCloser, timeout time.Duration) io.ReadCloser {
 	if body == nil || timeout <= 0 {

@@ -171,7 +171,7 @@ func (p *GeminiProvider) ChatStreamEvents(
 
 	return parseGeminiStreamResponse(ctx,
 		withGeminiStreamingReadIdleTimeout(resp.Body,
-			geminiDefaultStreamingReadIdleLimit),
+			common.StreamIdleTimeout(p.httpClient, geminiDefaultStreamingReadIdleLimit)),
 		onChunk)
 }
 

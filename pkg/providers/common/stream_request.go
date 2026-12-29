@@ -32,3 +32,9 @@ func DoStreamRequest(client *http.Client, req *http.Request) (*http.Response, fu
 	}
 	return resp, done, nil
 }
+
+// StreamIdleTimeout is how long a stream may be silent. A model that is given more time for a
+// request than usual also gets it here: a slow one says nothing while it reads a long prompt.
+func StreamIdleTimeout(client *http.Client, usual time.Duration) time.Duration {
+	return max(usual, client.Timeout)
+}

@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 )
@@ -798,5 +799,15 @@ func TestParseResponse_WithFunctionThoughtSignature(t *testing.T) {
 			out.ToolCalls[0].ExtraContent.Google.ThoughtSignature,
 			"sig456",
 		)
+	}
+}
+
+func TestStreamIdleTimeout(t *testing.T) {
+	for setting, want := range map[time.Duration]time.Duration{
+		0: 5 * time.Minute, 2 * time.Minute: 5 * time.Minute, 20 * time.Minute: 20 * time.Minute,
+	} {
+		if got := StreamIdleTimeout(&http.Client{Timeout: setting}, 5*time.Minute); got != want {
+			t.Errorf("request timeout %v: %v, want %v", setting, got, want)
+		}
 	}
 }
