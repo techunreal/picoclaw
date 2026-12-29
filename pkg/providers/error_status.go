@@ -64,9 +64,20 @@ func isAmount(msg string, start, end int) bool {
 		afterAmount.MatchString(msg[end:min(end+around, len(msg))])
 }
 
+// bothEnds leaves out the middle of a very long text. A server that repeats the request has it
+// there, and its numbers say nothing about the error.
+func bothEnds(msg string) string {
+	const end = 10_000
+	if len(msg) <= 2*end {
+		return msg
+	}
+	return msg[:end] + " ... " + msg[len(msg)-end:]
+}
+
 // extractHTTPStatus returns the status that is written in a text, or 0: "status: 429",
 // "HTTP 503", "error 429", "code: 500", "(429)", "502 Bad Gateway".
 func extractHTTPStatus(msg string) int {
+	msg = bothEnds(msg)
 	for _, pattern := range writtenStatuses {
 		for _, at := range pattern.FindAllStringSubmatchIndex(msg, -1) {
 			if !isAmount(msg, at[2], at[3]) {
@@ -87,6 +98,7 @@ func extractHTTPStatus(msg string) int {
 // guessHTTPStatus is for a text that says nothing else about the error. A number that could be
 // a status and counts nothing is more likely one than not.
 func guessHTTPStatus(msg string) int {
+	msg = bothEnds(msg)
 	for _, at := range bareNumber.FindAllStringIndex(msg, -1) {
 		status := parseDigits(msg[at[0]:at[1]])
 		if classifyByStatus(status) != "" && !isAmount(msg, at[0], at[1]) {

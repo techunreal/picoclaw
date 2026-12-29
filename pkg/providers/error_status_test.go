@@ -189,9 +189,11 @@ func TestStatusInAText(t *testing.T) {
 
 // A server can repeat the whole request in its message.
 func TestStatusInALongText(t *testing.T) {
-	err := errors.New(strings.Repeat("at most 500 tokens, ", 50_000))
+	long := strings.Repeat("at most 500 tokens, ", 50_000)
 	start := time.Now()
-	expectFailure(t, err, "", 0)
+	expectFailure(t, errors.New(long), "", 0)
+	expectFailure(t, errors.New("HTTP 503: "+long), FailoverTimeout, 503)
+	expectFailure(t, errors.New(long+"error 429"), FailoverRateLimit, 429)
 	if took := time.Since(start); took > 20*time.Second {
 		t.Errorf("it took %v", took)
 	}
