@@ -18,7 +18,11 @@ func TestHTTPErrorKnowsHowLongToWait(t *testing.T) {
 		{" 120 ", "", 2 * time.Minute},
 		{now.Add(30 * time.Second).Format(http.TimeFormat), now.Format(http.TimeFormat), 30 * time.Second},
 		{now.Add(-time.Hour).Format(http.TimeFormat), now.Format(http.TimeFormat), 0},
-		{"", "", 0}, {"soon", "", 0}, {"-5", "", 0}, {"0", "", 0}, {"1.5", "", 0},
+		{"", "", 0},
+		{"soon", "", 0},
+		{"-5", "", 0},
+		{"0", "", 0},
+		{"1.5", "", 0},
 	} {
 		for _, contentType := range []string{"application/json", "text/html"} { // a proxy sends a page
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
