@@ -31,6 +31,17 @@ var (
 	statedLimit = regexp.MustCompile(`(?:limit|maximum|max|most|than|allowed|only)\D{0,20}(\d{4,9})\b`)
 )
 
+// isAnswerLimitError tells whether a provider refused how long the answer may be.
+func isAnswerLimitError(err error) bool {
+	if err == nil {
+		return false
+	}
+	text := strings.ToLower(err.Error())
+	_, transient := transientLLMRetryReason(err)
+	return !transient && !rateLimitWords.MatchString(text) && !promptTooLongWords.MatchString(text) &&
+		answerLimitWords.MatchString(text)
+}
+
 // isContextLengthError tells whether a provider refused a prompt of about this many tokens
 // because it is too long. usable is the room that the settings give to a prompt.
 func isContextLengthError(err error, tokens, usable int) bool {

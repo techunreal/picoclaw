@@ -195,3 +195,21 @@ func TestContextErrors(t *testing.T) {
 		}
 	}
 }
+
+// A summary may ask for more than the answers of the chat, for the thoughts of the model. Some
+// models do not allow that, although the chat itself works.
+func TestSummaryAsksForNoMoreThanTheModelGives(t *testing.T) {
+	c := newCompactionTest(t, 100_000)
+	c.fill(t, "chat", "topic", 6, nil)
+	c.refuse(func(request stepRequest) error {
+		if asked, _ := request.opts["max_tokens"].(int); asked > c.agent.MaxTokens {
+			return badRequest(fmt.Sprintf("max_tokens is too large: %d. This model supports at most %d completion tokens",
+				asked, c.agent.MaxTokens))
+		}
+		return nil
+	})
+	if before, after, err := c.compact(t, "chat", ""); err != nil || after >= before {
+		t.Fatalf("from %d to %d, %v", before, after, err)
+	}
+	c.expectSummaries(t, "the refused one and the one after it", 2)
+}

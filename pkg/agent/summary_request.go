@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"strings"
 
@@ -165,7 +166,17 @@ func (j *compactionJob) askModel(
 	}()
 	j.p.al.activeRequestsInc()
 	defer j.p.al.activeRequestsDec()
-	response, err := chatForSummary(callCtx, agent.Provider, messages, defs, model, opts, modelCfg == nil || modelCfg.Streaming.IsEnabled())
+	send := func() (*providers.LLMResponse, error) {
+		// A provider may change its options.
+		return chatForSummary(callCtx, agent.Provider, messages, defs, model, maps.Clone(opts),
+			modelCfg == nil || modelCfg.Streaming.IsEnabled())
+	}
+	response, err := send()
+	if asked, _ := opts["max_tokens"].(int); asked > agent.MaxTokens && isAnswerLimitError(err) {
+		// The model does not give that much. What the chat asks for works.
+		opts["max_tokens"] = agent.MaxTokens
+		response, err = send()
+	}
 	if err != nil {
 		if isContextLengthError(err, size, agent.contextRoom().usable) {
 			return "", fmt.Errorf("%w: %w", errSummaryTooLarge, err)
