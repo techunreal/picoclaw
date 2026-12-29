@@ -376,16 +376,37 @@ func DecodeToolCallArguments(raw json.RawMessage, name string) map[string]any {
 // HTTPError captures structured details for non-OK provider HTTP responses.
 // Error preserves the previous user/log-facing text format for compatibility.
 type HTTPError struct {
-	StatusCode  int
+	StatusCode int
+	// BodyPreview is the message of the server as people see it. Text has all of it.
 	BodyPreview string
 	ContentType string
 	APIBase     string
 	IsHTML      bool
+
+	text     string
+	hasText  bool
+	inStream bool // came inside of a stream, without a status
 }
 
 func (e *HTTPError) Error() string {
 	if e == nil {
 		return "API request failed"
+	}
+	return e.format(e.BodyPreview)
+}
+
+// Classifiable is Error with the whole message of the server, and with nothing else of its
+// answer. It is not for people: it can be long.
+func (e *HTTPError) Classifiable() string {
+	if e == nil || e.IsHTML {
+		return e.Error()
+	}
+	return e.format(e.Text())
+}
+
+func (e *HTTPError) format(body string) string {
+	if e.inStream {
+		return "stream error: " + body
 	}
 	if e.IsHTML {
 		return fmt.Sprintf(
@@ -393,32 +414,30 @@ func (e *HTTPError) Error() string {
 			e.APIBase,
 			e.ContentType,
 			e.StatusCode,
-			e.BodyPreview,
+			body,
 		)
 	}
 	return fmt.Sprintf(
 		"API request failed:\n  Status: %d\n  Body:   %s",
 		e.StatusCode,
-		e.BodyPreview,
+		body,
 	)
 }
 
 // HandleErrorResponse reads a non-200 response body and returns an appropriate error.
 func HandleErrorResponse(resp *http.Response, apiBase string) error {
 	contentType := resp.Header.Get("Content-Type")
-	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 256))
-	if readErr != nil {
-		return fmt.Errorf("failed to read response: %w", readErr)
+	body, err := readErrorBody(resp)
+	if err != nil {
+		return err
 	}
+	hide := hideSecrets(resp.Request)
 	if LooksLikeHTML(body, contentType) {
-		return WrapHTMLResponseError(resp.StatusCode, body, contentType, apiBase)
+		return WrapHTMLResponseError(resp.StatusCode, []byte(hide(string(body))), contentType, apiBase)
 	}
-	return &HTTPError{
-		StatusCode:  resp.StatusCode,
-		BodyPreview: ResponsePreview(body, 128),
-		ContentType: contentType,
-		APIBase:     apiBase,
-	}
+	httpErr := &HTTPError{StatusCode: resp.StatusCode, ContentType: contentType, APIBase: apiBase}
+	httpErr.setBody(body, hide)
+	return httpErr
 }
 
 // ReadAndParseResponse peeks at the response body to detect HTML errors,
@@ -457,7 +476,7 @@ func LooksLikeHTML(body []byte, contentType string) bool {
 func WrapHTMLResponseError(statusCode int, body []byte, contentType, apiBase string) error {
 	return &HTTPError{
 		StatusCode:  statusCode,
-		BodyPreview: ResponsePreview(body, 128),
+		BodyPreview: ResponsePreview(body, htmlErrorPreview),
 		ContentType: contentType,
 		APIBase:     apiBase,
 		IsHTML:      true,
@@ -473,7 +492,7 @@ func ResponsePreview(body []byte, maxLen int) string {
 	if len(trimmed) <= maxLen {
 		return string(trimmed)
 	}
-	return string(trimmed[:maxLen]) + "..."
+	return string(trimToLetter(trimmed[:maxLen])) + "..."
 }
 
 func leadingTrimmedPrefix(body []byte, maxLen int) []byte {

@@ -38,7 +38,7 @@ func isVisionUnsupportedError(err error) bool {
 	if err == nil {
 		return false
 	}
-	msg := strings.ToLower(err.Error())
+	msg := strings.ToLower(providers.ErrorText(err))
 
 	// OpenRouter (and OpenAI-compatible) style.
 	if strings.Contains(msg, "no endpoints found that support image input") {

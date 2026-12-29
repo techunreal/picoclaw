@@ -364,7 +364,7 @@ func (fc *FallbackChain) ExecuteImageCandidate(
 		}
 
 		// Image dimension/size errors are non-retriable.
-		errMsg := strings.ToLower(err.Error())
+		errMsg := strings.ToLower(ErrorText(err))
 		if IsImageDimensionError(errMsg) || IsImageSizeError(errMsg) {
 			result.Attempts = append(result.Attempts, FallbackAttempt{
 				Provider: candidate.Provider,

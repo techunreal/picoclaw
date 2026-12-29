@@ -30,7 +30,7 @@ func TestHandleErrorResponse_ReturnsHTTPError(t *testing.T) {
 	if httpErr.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("StatusCode = %d, want %d", httpErr.StatusCode, http.StatusUnauthorized)
 	}
-	if httpErr.BodyPreview != `{"error":"unauthorized"}` {
+	if httpErr.BodyPreview != "unauthorized" {
 		t.Fatalf("BodyPreview = %q", httpErr.BodyPreview)
 	}
 	if !strings.Contains(err.Error(), "Status: 401") {

@@ -42,7 +42,7 @@ func ClassifyAuthError(err error) (AuthErrorKind, bool) {
 		return classifyFallbackExhaustedAuthError(exhausted)
 	}
 
-	msg := authErrorText(err)
+	msg := ErrorText(err)
 	if missingAPIKeyPattern.MatchString(msg) {
 		return AuthErrorMissingAPIKey, true
 	}
@@ -57,20 +57,6 @@ func ClassifyAuthError(err error) (AuthErrorKind, bool) {
 		return AuthErrorGeneric, true
 	}
 	return "", false
-}
-
-func authErrorText(err error) string {
-	var parts []string
-	if err != nil {
-		parts = append(parts, err.Error())
-	}
-
-	var httpErr *common.HTTPError
-	if errors.As(err, &httpErr) && httpErr != nil {
-		parts = append(parts, httpErr.BodyPreview)
-	}
-
-	return strings.Join(parts, "\n")
 }
 
 func hasStructuredAuthError(err error) bool {
@@ -103,7 +89,7 @@ func classifyFallbackExhaustedAuthError(err *FallbackExhaustedError) (AuthErrorK
 			return "", false
 		}
 		if attempt.Error != nil {
-			authMessages = append(authMessages, authErrorText(attempt.Error))
+			authMessages = append(authMessages, ErrorText(attempt.Error))
 		}
 	}
 	if nonSkipped == 0 {

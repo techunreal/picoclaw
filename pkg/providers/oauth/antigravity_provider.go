@@ -124,7 +124,6 @@ func (p *AntigravityProvider) Chat(
 	if resp.StatusCode != http.StatusOK {
 		logger.ErrorCF("provider.antigravity", "API call failed", map[string]any{
 			"status_code": resp.StatusCode,
-			"response":    string(respBody),
 			"model":       model,
 		})
 

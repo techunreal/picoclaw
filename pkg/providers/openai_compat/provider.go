@@ -657,10 +657,8 @@ func (p *Provider) sendStreamRequest(
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
-		resp.Body = io.NopCloser(bytes.NewReader(body))
 		httpErr := common.HandleErrorResponse(resp, p.apiBase)
-		if rejectsStreamUsage(resp.StatusCode, body) {
+		if rejectsStreamUsage(httpErr) {
 			return nil, fmt.Errorf("%w: %w", errStreamUsageRejected, httpErr)
 		}
 		return nil, httpErr
@@ -673,14 +671,17 @@ func (p *Provider) sendStreamRequest(
 		resp.Body = io.NopCloser(reader)
 		return common.ReadAndParseResponse(resp, p.apiBase)
 	}
-	return parseStreamResponse(ctx, reader, onChunk)
+	return parseStreamResponse(ctx, reader, req, onChunk)
 }
 
-func rejectsStreamUsage(status int, body []byte) bool {
-	if status != http.StatusBadRequest && status != http.StatusUnprocessableEntity {
+func rejectsStreamUsage(err error) bool {
+	var httpErr *common.HTTPError
+	if !errors.As(err, &httpErr) ||
+		httpErr.StatusCode != http.StatusBadRequest && httpErr.StatusCode != http.StatusUnprocessableEntity {
 		return false
 	}
-	return bytes.Contains(body, []byte("stream_options")) || bytes.Contains(body, []byte("include_usage"))
+	text := httpErr.Text()
+	return strings.Contains(text, "stream_options") || strings.Contains(text, "include_usage")
 }
 
 // startsWithDocument reports whether the body is JSON or HTML, not an event stream.
@@ -733,23 +734,24 @@ func (b *streamingReadIdleTimeoutBody) Close() error {
 }
 
 // streamEventError converts an error that arrives inside a 200 stream.
-func streamEventError(raw json.RawMessage) error {
+func streamEventError(raw json.RawMessage, req *http.Request) error {
 	var details struct {
 		Code json.Number `json:"code"`
 	}
-	preview := common.ResponsePreview(raw, 128)
+	status := 0
 	if json.Unmarshal(raw, &details) == nil {
-		if status, err := details.Code.Int64(); err == nil && status >= 400 && status < 600 {
-			return &common.HTTPError{StatusCode: int(status), BodyPreview: preview}
+		if code, err := details.Code.Int64(); err == nil && code >= 400 && code < 600 {
+			status = int(code)
 		}
 	}
-	return fmt.Errorf("stream error: %s", preview)
+	return common.NewStreamError(status, raw, req)
 }
 
 // parseStreamResponse parses an OpenAI-compatible SSE stream.
 func parseStreamResponse(
 	ctx context.Context,
 	reader io.Reader,
+	req *http.Request,
 	onChunk func(StreamChunk),
 ) (*LLMResponse, error) {
 	var textContent strings.Builder
@@ -807,7 +809,7 @@ func parseStreamResponse(
 		}
 		sawEvent = true
 		if len(chunk.Error) > 0 && string(chunk.Error) != "null" {
-			return streamEventError(chunk.Error)
+			return streamEventError(chunk.Error, req)
 		}
 
 		if chunk.Usage != nil {

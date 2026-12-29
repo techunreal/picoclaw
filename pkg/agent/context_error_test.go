@@ -6,10 +6,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/providers/common"
+	"github.com/sipeed/picoclaw/pkg/providers/openai_compat"
 )
 
 func badRequest(message string) error {
@@ -212,4 +217,54 @@ func TestSummaryAsksForNoMoreThanTheModelGives(t *testing.T) {
 		t.Fatalf("from %d to %d, %v", before, after, err)
 	}
 	c.expectSummaries(t, "the refused one and the one after it", 2)
+}
+
+// refusal is the error that a chat gets when a server at home answers with this message.
+func refusal(t *testing.T, status int, header http.Header, body string) error {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		maps.Copy(w.Header(), header)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	defer server.Close()
+	_, err := openai_compat.NewProvider("key", server.URL, "").ChatStream(t.Context(),
+		[]providers.Message{{Role: "user", Content: "hi"}}, nil, "m", nil, nil)
+	if err == nil {
+		t.Fatal("the server refused nothing")
+	}
+	return err
+}
+
+// What counts can come late in the message.
+func TestErrorsAreReadToTheEnd(t *testing.T) {
+	before := strings.Repeat("The request was not accepted. ", 11)[:300]
+	const usable = 100_000
+	for text, want := range map[string]bool{
+		"This model's maximum context length is 10000 tokens, too many tokens were sent": true,
+		outputTooLarge: false,
+	} {
+		err := refusal(t, 400, nil, `{"error":{"message":"`+before+text+`"}}`)
+		for _, tokens := range []int{5_000, 80_000} {
+			if got := isContextLengthError(err, tokens, usable); got != want {
+				t.Errorf("%d tokens, %q: %v, want %v", tokens, text, got, want)
+			}
+		}
+		if got := isAnswerLimitError(err); got == want {
+			t.Errorf("%q: about the length of the answer: %v", text, got)
+		}
+		if !strings.Contains(err.Error(), text) {
+			t.Errorf("the user does not see the end: %v", err)
+		}
+	}
+	// "too many tokens" could mean the prompt. The end of the message says what is meant.
+	err := refusal(t, 400, nil, `{"error":{"message":"too many tokens `+strings.Repeat("x", 1200)+` max_tokens"}}`)
+	if isContextLengthError(err, 80_000, usable) {
+		t.Error("only the part that is shown was read")
+	}
+	echo := `{"error":{"message":"unknown field"},"request":{"content":"maximum context length, does not support images"}}`
+	if err := refusal(t, 400, nil, echo); isContextLengthError(err, 80_000, usable) || isVisionUnsupportedError(err) {
+		t.Error("the words of the user were taken for the error")
+	}
 }

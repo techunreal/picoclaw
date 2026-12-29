@@ -694,7 +694,7 @@ func transientLLMRetryReason(err error) (string, bool) {
 		}
 	}
 
-	errMsg := strings.ToLower(err.Error())
+	errMsg := strings.ToLower(providers.ErrorText(err))
 	if errors.Is(err, context.DeadlineExceeded) ||
 		strings.Contains(errMsg, "deadline exceeded") ||
 		strings.Contains(errMsg, "client.timeout") ||

@@ -146,6 +146,31 @@ var (
 	}
 )
 
+// ErrorText is the text by which an error is recognized: err.Error() with the whole messages of
+// the servers, which are shortened for people, and with nothing else of their answers.
+func ErrorText(err error) string {
+	if err == nil {
+		return ""
+	}
+	text := err.Error()
+	var exhausted *FallbackExhaustedError
+	if errors.As(err, &exhausted) {
+		for _, attempt := range exhausted.Attempts {
+			text = withWholeMessage(text, attempt.Error)
+		}
+		return text
+	}
+	return withWholeMessage(text, err)
+}
+
+func withWholeMessage(text string, err error) string {
+	var httpErr *common.HTTPError
+	if !errors.As(err, &httpErr) || httpErr == nil {
+		return text
+	}
+	return strings.Replace(text, httpErr.Error(), httpErr.Classifiable(), 1)
+}
+
 // ClassifyError classifies an error into a FailoverError with reason.
 // Returns nil if the error is not classifiable (unknown errors should not trigger fallback).
 func ClassifyError(err error, provider, model string) *FailoverError {
@@ -178,7 +203,7 @@ func ClassifyError(err error, provider, model string) *FailoverError {
 		}
 	}
 
-	msg := strings.ToLower(err.Error())
+	msg := strings.ToLower(ErrorText(err))
 
 	// Concrete transport errors should continue the fallback chain even when
 	// providers do not expose a structured HTTP status.

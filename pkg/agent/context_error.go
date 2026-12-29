@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/sipeed/picoclaw/pkg/providers"
 )
 
 // What providers say when a prompt is too long, and what only sounds like it. A mistake costs
@@ -36,7 +38,7 @@ func isAnswerLimitError(err error) bool {
 	if err == nil {
 		return false
 	}
-	text := strings.ToLower(err.Error())
+	text := strings.ToLower(providers.ErrorText(err))
 	_, transient := transientLLMRetryReason(err)
 	return !transient && !rateLimitWords.MatchString(text) && !promptTooLongWords.MatchString(text) &&
 		answerLimitWords.MatchString(text)
@@ -48,7 +50,7 @@ func isContextLengthError(err error, tokens, usable int) bool {
 	if err == nil {
 		return false
 	}
-	text := strings.ToLower(err.Error())
+	text := strings.ToLower(providers.ErrorText(err))
 	if _, transient := transientLLMRetryReason(err); transient || rateLimitWords.MatchString(text) {
 		return false
 	}
