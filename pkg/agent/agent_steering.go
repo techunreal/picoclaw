@@ -14,13 +14,15 @@ func (al *AgentLoop) processMessageSync(ctx context.Context, msg bus.InboundMess
 		defer al.channelManager.InvokeTypingStop(msg.Channel, msg.ChatID)
 	}
 
+	ctx, _ = withSentAnswer(ctx)
 	response, err := al.processMessage(ctx, msg)
 	al.publishResponseOrError(ctx, msg.Channel, msg.ChatID, msg.SessionKey, response, err)
 }
 
 func (al *AgentLoop) runTurnWithSteering(ctx context.Context, initialMsg bus.InboundMessage) {
 	// Process the initial message
-	response, err := al.processMessage(ctx, initialMsg)
+	turnCtx, _ := withSentAnswer(ctx)
+	response, err := al.processMessage(turnCtx, initialMsg)
 	if err != nil {
 		channel, chatID := messageOrigin(initialMsg)
 		if !al.maybePublishError(ctx, channel, chatID, initialMsg.SessionKey, err) {
@@ -28,7 +30,6 @@ func (al *AgentLoop) runTurnWithSteering(ctx context.Context, initialMsg bus.Inb
 		}
 		response = ""
 	}
-	finalResponse := response
 
 	// Build continuation target
 	target, targetErr := al.buildContinuationTarget(initialMsg)
@@ -44,6 +45,8 @@ func (al *AgentLoop) runTurnWithSteering(ctx context.Context, initialMsg bus.Inb
 		// System message or non-routable, response already published
 		return
 	}
+	// Before the queued messages: their answer is another one, which the chat needs as well.
+	finalResponse := al.takeSentAnswer(turnCtx, target, response)
 
 	continued, continueErr := al.drainQueuedSteeringContinuations(ctx, target)
 	if continueErr != nil {

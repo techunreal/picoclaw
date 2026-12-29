@@ -63,6 +63,10 @@ func (al *AgentLoop) PublishResponseIfNeeded(ctx context.Context, channel, chatI
 	if response == "" {
 		return
 	}
+	sent := sentAnswerFrom(ctx)
+	if sent.published {
+		return
+	}
 
 	// Any agent may have run the turn, and each has a message tool of its own.
 	alreadySentToSameChat := false
@@ -72,7 +76,7 @@ func (al *AgentLoop) PublishResponseIfNeeded(ctx context.Context, channel, chatI
 		}
 	})
 
-	if alreadySentToSameChat {
+	if alreadySentToSameChat && !sent.streamed {
 		if al.channelManager != nil && channel != "" && chatID != "" {
 			dismissCtx, dismissCancel := context.WithTimeout(ctx, 5*time.Second)
 			al.channelManager.DismissToolFeedback(

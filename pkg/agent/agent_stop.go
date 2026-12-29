@@ -116,17 +116,23 @@ func (al *AgentLoop) takePendingStop(sessionKey string) bool {
 	return ok
 }
 
+// resetSentInRound forgets what the tool "message" sent in an earlier turn. Otherwise the
+// answer of this one would not be sent.
+func resetSentInRound(agent *AgentInstance, sessionKey string) {
+	if tool, ok := agent.Tools.Get("message"); ok {
+		if resetter, ok := tool.(interface{ ResetSentInRound(sessionKey string) }); ok {
+			resetter.ResetSentInRound(sessionKey)
+		}
+	}
+}
+
 func (al *AgentLoop) resetMessageToolRound(sessionKey string) {
 	if strings.TrimSpace(sessionKey) == "" {
 		return
 	}
 	if registry := al.GetRegistry(); registry != nil {
 		if agent := registry.GetDefaultAgent(); agent != nil {
-			if tool, ok := agent.Tools.Get("message"); ok {
-				if resetter, ok := tool.(interface{ ResetSentInRound(sessionKey string) }); ok {
-					resetter.ResetSentInRound(sessionKey)
-				}
-			}
+			resetSentInRound(agent, sessionKey)
 		}
 	}
 }

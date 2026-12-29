@@ -59,7 +59,8 @@ func (al *AgentLoop) ProcessDirectWithChannel(
 }
 
 // ProcessAsAgent is ProcessDirectWithChannel for a certain agent. Without an ID the
-// routing rules choose the agent.
+// routing rules choose the agent. It returns what still has to be sent: nothing when the
+// answer grew in a chat.
 func (al *AgentLoop) ProcessAsAgent(
 	ctx context.Context,
 	agentID, content, sessionKey, channel, chatID string,
@@ -97,7 +98,8 @@ func (al *AgentLoop) ProcessAsAgent(
 			al.startWaitingCompact(ctx, target.SessionKey)
 		}
 	}()
-	response, err := al.processMessage(ctx, msg)
+	turnCtx, _ := withSentAnswer(ctx)
+	response, err := al.processMessage(turnCtx, msg)
 	if err != nil {
 		return response, err
 	}
@@ -107,6 +109,7 @@ func (al *AgentLoop) ProcessAsAgent(
 	if targetErr != nil {
 		return response, nil
 	}
+	response = al.takeSentAnswer(turnCtx, target, response)
 	continued, err := al.drainQueuedSteeringContinuations(ctx, target)
 	if continued != "" && response != "" {
 		response += "\n\n"
@@ -263,11 +266,7 @@ func (al *AgentLoop) processMessage(ctx context.Context, msg bus.InboundMessage)
 	sessionKey := scopeKey
 
 	// Reset message-tool state for this round so we don't skip publishing due to a previous round.
-	if tool, ok := agent.Tools.Get("message"); ok {
-		if resetter, ok := tool.(interface{ ResetSentInRound(sessionKey string) }); ok {
-			resetter.ResetSentInRound(sessionKey)
-		}
-	}
+	resetSentInRound(agent, sessionKey)
 
 	logger.InfoCF("agent", "Routed message",
 		map[string]any{

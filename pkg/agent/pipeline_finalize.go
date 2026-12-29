@@ -66,9 +66,12 @@ func (p *Pipeline) Finalize(
 	}
 
 	contextUsage := al.turnContextUsage(ts)
+	publisher := exec.streamingPublisher
 	streamErr := finalizeConfiguredStreamingLLM(turnCtx, ts, exec, finalContent, contextUsage)
-	// If streaming never became visible, keep the legacy Pico interim publish path
-	// so the final answer is still delivered outside normal SendResponse.
+	sent := sentAnswerFrom(ctx)
+	sent.streamed = streamErr == nil && publisher.Published() && !ts.opts.SendResponse
+	// If streaming never became visible, the answer is sent here, with the name of the
+	// model. The caller learns that from sentAnswer.
 	if ((streamErr != nil && !isConfiguredStreamingVisibleError(streamErr)) || exec.streamingFallback) &&
 		!ts.opts.SendResponse && ts.opts.AllowInterimPicoPublish && finalContent != "" {
 		msg := outboundMessageForTurnWithOptions(ts, finalContent, outboundTurnMessageOptions{
@@ -76,7 +79,7 @@ func (p *Pipeline) Finalize(
 		})
 		msg.ContextUsage = contextUsage
 		markFinalOutbound(&msg)
-		_ = al.bus.PublishOutbound(turnCtx, msg)
+		sent.published = al.bus.PublishOutbound(turnCtx, msg) == nil
 	}
 	if streamErr != nil && isConfiguredStreamingVisibleError(streamErr) {
 		ts.setPhase(TurnPhaseCompleted)

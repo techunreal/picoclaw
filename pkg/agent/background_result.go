@@ -110,6 +110,7 @@ func (al *AgentLoop) processBackgroundResult(ctx context.Context, msg bus.Inboun
 		return "", al.contextManager.Ingest(ctx, &IngestRequest{SessionKey: msg.SessionKey, Message: result})
 	}
 
+	resetSentInRound(agent, msg.SessionKey)
 	opts, err := resolveTurnProfileOptions(al.GetConfig(), processOptions{
 		Dispatch: DispatchRequest{
 			SessionKey: msg.SessionKey, InboundContext: inbound, UserMessage: result.Content,
