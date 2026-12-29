@@ -290,12 +290,12 @@ func (p *Pipeline) CallLLM(
 			retry--
 			attempt, attempts = cardTries, graphicsCardTries
 		}
+		backoff, waitReason, tooLong := retryWait(err, time.Duration(retry+1)*time.Duration(backoffSecs)*time.Second)
+		if isTransientError && tooLong != nil {
+			err = tooLong
+			break
+		}
 		if isTransientError && attempt <= attempts {
-			backoff, waitReason, tooLong := retryWait(err, time.Duration(retry+1)*time.Duration(backoffSecs)*time.Second)
-			if tooLong != nil {
-				err = tooLong
-				break
-			}
 			al.emitEvent(
 				runtimeevents.KindAgentLLMRetry,
 				ts.eventMeta("runTurn", "turn.llm.retry"),

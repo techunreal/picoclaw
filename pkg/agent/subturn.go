@@ -358,13 +358,16 @@ func spawnSubTurn(
 		return nil, errors.New("parent turnState has no agent instance")
 	}
 	ephemeralStore := newEphemeralSession(nil)
-	if baseAgent != parentTS.agent {
+	var agent AgentInstance
+	if baseAgent == parentTS.agent {
+		agent = *baseAgent // shallow copy; the turn of the parent keeps the model as it is
+	} else {
 		baseAgent.findContextWindow(ctx)
+		modelMu := baseAgent.modelStateMutex()
+		modelMu.RLock()
+		agent = *baseAgent
+		modelMu.RUnlock()
 	}
-	modelMu := baseAgent.modelStateMutex()
-	modelMu.RLock()
-	agent := *baseAgent // shallow copy
-	modelMu.RUnlock()
 	agent.contextGuess = nil // the size belongs to the agent itself
 	agent.Sessions = ephemeralStore
 	// Clone the tool registry so child turn's tool registrations

@@ -226,3 +226,20 @@ func TestSummaryWaitsForTheGraphicsCard(t *testing.T) {
 		}
 	}
 }
+
+// Also when the server first asked for less.
+func TestChatSaysTheTimeAfterTheLastTry(t *testing.T) {
+	c := newCompactionTest(t, 100_000)
+	short, far := refusal(t, 503, retryAfter("1"), busyBody), refusal(t, 503, retryAfter("90"), busyBody)
+	requests := 0
+	c.refuse(func(stepRequest) error {
+		if requests++; requests <= 2 {
+			return short
+		}
+		return far
+	})
+	c.say(t, "chat", nil, "question")
+	if said := c.said.in("chat"); requests != 3 || !strings.Contains(said, "asks to wait 1m30s") {
+		t.Errorf("%d requests, the chat says %q", requests, said)
+	}
+}
