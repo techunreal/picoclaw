@@ -35,8 +35,11 @@ const (
 	// TypeServerWait tells why a request waits before it is sent again: "busy",
 	// "graphics_card", or "" when it no longer waits.
 	TypeServerWait = "server.wait"
-	TypeError      = "error"
-	TypePong       = "pong"
+	// TypeContextUsage has the values of the context meter without a message. With
+	// "unless_known" they are older than what a running answer may have sent.
+	TypeContextUsage = "context.usage"
+	TypeError        = "error"
+	TypePong         = "pong"
 
 	PayloadKeyContent     = "content"
 	PayloadKeyThought     = "thought"

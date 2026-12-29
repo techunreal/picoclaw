@@ -118,6 +118,7 @@ type MessageBus struct {
 	wg             sync.WaitGroup
 	publishMu      sync.Mutex
 	streamDelegate atomic.Value // stores StreamDelegate
+	usageSource    atomic.Value // stores func(InboundContext) *ContextUsage
 	eventPublisher atomic.Value // stores EventPublisher
 	inboundStats   streamStats
 	outboundStats  streamStats
@@ -330,6 +331,20 @@ func (mb *MessageBus) VoiceControlsChan() <-chan VoiceControl {
 // SetStreamDelegate registers a StreamDelegate (typically the channel Manager).
 func (mb *MessageBus) SetStreamDelegate(d StreamDelegate) {
 	mb.streamDelegate.Store(d)
+}
+
+// SetContextUsageSource registers who knows how full the context of a chat is.
+func (mb *MessageBus) SetContextUsageSource(source func(chat InboundContext) *ContextUsage) {
+	mb.usageSource.Store(source)
+}
+
+// ContextUsageOf returns how full the context of a chat is, or nil when that is not known or
+// the chat has no messages. The chat is given as for a message in it.
+func (mb *MessageBus) ContextUsageOf(chat InboundContext) *ContextUsage {
+	if source, ok := mb.usageSource.Load().(func(InboundContext) *ContextUsage); ok && source != nil {
+		return source(chat)
+	}
+	return nil
 }
 
 // SetEventPublisher registers a runtime event publisher for bus errors and lifecycle events.

@@ -347,6 +347,18 @@ export function handlePicoMessage(
       })
       break
 
+    case "context.usage": {
+      // Sent on connect. During an answer it can be older than what the answer sent.
+      const contextUsage = parseContextUsage(payload)
+      if (!contextUsage) break
+      apply((prev) =>
+        payload.unless_known === true && prev.contextUsage
+          ? {}
+          : { contextUsage },
+      )
+      break
+    }
+
     case "compaction.done": {
       const compaction = parseCompaction(payload)
       const contextUsage = parseContextUsage(payload)

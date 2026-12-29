@@ -31,6 +31,8 @@ type sessionTurn struct {
 	compactionRunning bool
 	// serverWait is why the turn waits before it asks the model again.
 	serverWait string
+	// usageChanges counts what can change the context meter, to notice that a value is old.
+	usageChanges int
 }
 
 func (c *PicoChannel) sessionTurn(sessionID string) *sessionTurn {
@@ -44,6 +46,7 @@ func (c *PicoChannel) TurnStarted(chatID string) {
 	turn.mu.Lock()
 	defer turn.mu.Unlock()
 	turn.active++
+	turn.usageChanges++
 	if turn.active == 1 {
 		_ = c.broadcastToSession(chatID, newTurnState(true))
 	}
@@ -144,6 +147,7 @@ func (c *PicoChannel) Compacted(chatID string, summary session.CompactionView, u
 	turn := c.sessionTurn(sessionID)
 	turn.mu.Lock()
 	defer turn.mu.Unlock()
+	turn.usageChanges++
 	if constants.IsIncognitoID(sessionID) {
 		turn.compactions = append(turn.compactions, summary)
 	}
@@ -161,6 +165,44 @@ func (c *PicoChannel) ServerWait(chatID, reason string) {
 		turn.serverWait = reason
 		_ = c.broadcastToSession(chatID, newServerWait(reason))
 	}
+}
+
+// ContextUsageChanged implements channels.ContextUsageCapable.
+func (c *PicoChannel) ContextUsageChanged(chatID string, usage *bus.ContextUsage) {
+	turn := c.sessionTurn(strings.TrimPrefix(chatID, "pico:"))
+	turn.mu.Lock()
+	defer turn.mu.Unlock()
+	turn.usageChanges++
+	_ = c.broadcastToSession(chatID, newContextUsage(usage))
+}
+
+func newContextUsage(usage *bus.ContextUsage) PicoMessage {
+	msg := newMessage(TypeContextUsage, map[string]any{})
+	setContextUsagePayload(msg.Payload, usage)
+	return msg
+}
+
+// sendContextUsage gives a new connection the meter of its chat, which else only comes with an
+// answer.
+func (c *PicoChannel) sendContextUsage(pc *picoConn) {
+	turn := c.sessionTurn(pc.sessionID)
+	turn.mu.Lock()
+	before := turn.usageChanges
+	turn.mu.Unlock()
+	usage := c.usageOf(bus.InboundContext{
+		Channel: "pico", AgentID: pc.agentID, ChatID: "pico:" + pc.sessionID, ChatType: "direct", SenderID: picoSenderID,
+	})
+	if usage == nil {
+		return
+	}
+	turn.mu.Lock()
+	defer turn.mu.Unlock()
+	msg := newContextUsage(usage)
+	msg.SessionID = pc.sessionID
+	if turn.active > 0 || turn.usageChanges != before {
+		msg.Payload["unless_known"] = true
+	}
+	_ = pc.writeJSON(msg)
 }
 
 func newServerWait(reason string) PicoMessage {

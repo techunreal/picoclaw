@@ -103,8 +103,8 @@ func (a *AgentInstance) findContextWindow(ctx context.Context) {
 }
 
 // askContextWindowAfterAnswer asks once more in the background: now the server runs, and some
-// only know the size when the model is loaded.
-func (a *AgentInstance) askContextWindowAfterAnswer() {
+// only know the size when the model is loaded. found is called when the size was taken over.
+func (a *AgentInstance) askContextWindowAfterAnswer(found func()) {
 	guess := a.contextGuessNow()
 	if guess == nil {
 		return
@@ -125,7 +125,9 @@ func (a *AgentInstance) askContextWindowAfterAnswer() {
 			<-running
 		}
 		<-guess.ask(time.Now())
-		a.adoptContextWindow(guess)
+		if a.adoptContextWindow(guess) {
+			found()
+		}
 	}()
 }
 

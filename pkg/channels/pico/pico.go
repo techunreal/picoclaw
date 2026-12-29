@@ -117,7 +117,12 @@ type PicoChannel struct {
 	// broadcastFn lets tests intercept outbound broadcasts. nil → broadcastToSession.
 	broadcastFn func(chatID string, msg PicoMessage) error
 	turns       sync.Map // sessionID -> *sessionTurn
+	// usageOf returns how full the context of a chat is, or nil.
+	usageOf func(chat bus.InboundContext) *bus.ContextUsage
 }
+
+// picoSenderID is the user of the web chat.
+const picoSenderID = "pico-user"
 
 // NewPicoChannel creates a new Pico Protocol channel.
 func NewPicoChannel(
@@ -147,6 +152,7 @@ func NewPicoChannel(
 
 	ch := &PicoChannel{
 		BaseChannel: base,
+		usageOf:     messageBus.ContextUsageOf,
 		bc:          bc,
 		config:      cfg,
 		upgrader: websocket.Upgrader{
@@ -1135,6 +1141,7 @@ func (c *PicoChannel) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	})
 
 	c.sendTurnState(pc)
+	go c.sendContextUsage(pc) // counting a long chat takes a moment
 	go c.readLoop(pc)
 }
 
@@ -1333,7 +1340,7 @@ func (c *PicoChannel) handleMessageSend(pc *picoConn, msg PicoMessage) {
 	}
 
 	chatID := "pico:" + sessionID
-	senderID := "pico-user"
+	senderID := picoSenderID
 
 	metadata := map[string]string{
 		"platform":   "pico",

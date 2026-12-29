@@ -50,6 +50,12 @@ type ServerWaitCapable interface {
 	ServerWait(chatID, reason string)
 }
 
+// ContextUsageCapable — channels whose clients show how full the context of a chat is, also
+// when that changes without an answer.
+type ContextUsageCapable interface {
+	ContextUsageChanged(chatID string, usage *bus.ContextUsage)
+}
+
 // OpenChatCapable — channels that know whether a chat is open at this moment.
 type OpenChatCapable interface {
 	ChatIsOpen(chatID string) bool

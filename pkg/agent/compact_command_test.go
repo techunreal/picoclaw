@@ -274,6 +274,12 @@ func (p *compactionPage) CompactionNotice(chatID, text string) { p.note(chatID, 
 
 func (p *compactionPage) ServerWait(chatID, reason string) { p.note(chatID, "wait="+reason) }
 
+func (p *compactionPage) ContextUsageChanged(_ string, usage *bus.ContextUsage) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.usage = usage
+}
+
 func (p *compactionPage) CompactionsForgotten(chatID string) { p.note(chatID, "forgotten") }
 
 type compactionManager struct {

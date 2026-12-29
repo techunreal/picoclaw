@@ -26,7 +26,11 @@ const (
 func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipeline) (turnResult, error) {
 	if ts != nil && ts.agent != nil {
 		ts.agent.findContextWindow(ctx)
-		defer ts.agent.adoptContextWindow(ts.agent.contextGuessNow()) // found during the turn
+		defer func() { // it may have been found during the turn
+			if ts.agent.adoptContextWindow(ts.agent.contextGuessNow()) {
+				al.showContextUsage(ts)
+			}
+		}()
 		modelMu := ts.agent.modelStateMutex()
 		modelMu.RLock()
 		ts.holdsModel.Store(true)

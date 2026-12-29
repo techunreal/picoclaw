@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/outside"
 	"github.com/sipeed/picoclaw/pkg/providers"
 )
@@ -46,6 +47,37 @@ func (al *AgentLoop) contextUsage(agent *AgentInstance, sessionKey string) *bus.
 		CompressAtTokens:  room.usable,
 		SummarizeAtTokens: room.limit,
 		UsedPercent:       min(used*100/max(room.usable, 1), 100),
+	}
+}
+
+// chatContextUsage is contextUsage for a page that was opened. It returns nil for a chat
+// without messages and leaves no trace of it.
+func (al *AgentLoop) chatContextUsage(chat bus.InboundContext) *bus.ContextUsage {
+	msg := bus.InboundMessage{Context: chat}
+	route, agent, err := al.resolveMessageRoute(msg)
+	if err != nil || agent.Sessions == nil {
+		return nil
+	}
+	sessionKey := al.allocateRouteSession(route, msg).SessionKey
+	if len(agent.Sessions.GetHistory(sessionKey)) == 0 {
+		return nil
+	}
+	return al.contextUsage(agent, sessionKey)
+}
+
+// showContextUsage updates the meter on the open pages of a chat.
+func (al *AgentLoop) showContextUsage(ts *turnState) {
+	if ts.chatID == "" || al.channelManager == nil {
+		return
+	}
+	target, ok := al.channelManager.GetChannel(ts.channel)
+	if !ok {
+		return
+	}
+	if page, ok := target.(channels.ContextUsageCapable); ok {
+		if usage := al.turnContextUsage(ts); usage != nil {
+			page.ContextUsageChanged(ts.chatID, usage)
+		}
 	}
 }
 
