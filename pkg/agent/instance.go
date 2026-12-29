@@ -847,6 +847,21 @@ func (a *AgentInstance) storeModelSnapshotLocked() {
 	a.modelSnapshot.Store(&snapshot)
 }
 
+// takeModel gives a copy of an agent the model that the agent has now.
+func (a *AgentInstance) takeModel(snapshot agentModelSnapshot) {
+	a.Provider = snapshot.Provider
+	a.Model = snapshot.Model
+	a.Candidates = snapshot.Candidates
+	a.CandidateProviders = snapshot.CandidateProviders
+	a.LightProvider = snapshot.LightProvider
+	a.LightCandidates = snapshot.LightCandidates
+	a.ContextWindow = snapshot.ContextWindow
+	a.MaxTokens = snapshot.MaxTokens
+	a.SummarizeTokenPercent = snapshot.SummarizeTokenPercent
+	a.ThinkingLevel = snapshot.ThinkingLevel
+	a.ThinkingLevelConfigured = snapshot.ThinkingLevelConfigured
+}
+
 func (a *AgentInstance) modelSnapshotLocked() agentModelSnapshot {
 	candidateProviders := make(map[string]providers.LLMProvider, len(a.CandidateProviders))
 	for key, provider := range a.CandidateProviders {

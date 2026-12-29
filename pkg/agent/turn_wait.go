@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 )
@@ -136,13 +137,15 @@ func (ts *turnState) standAside() (goOn func(ctx context.Context) error) {
 		turn.slot.release()
 	}
 	return func(ctx context.Context) error {
-		var err error
-		for i := len(turns) - 1; i >= 0 && err == nil; i-- { // the chat first
-			if turns[i].slot != nil {
-				err = turns[i].slot.acquire(ctx)
-			}
+		var slots []*slot
+		for _, turn := range slices.Backward(turns) { // the chat first
+			slots = append(slots, turn.slot)
 		}
-		lockTogether(locks)
+		err := takeTogether(ctx, slots, locks)
+		if err != nil {
+			// The turn was stopped. It still gives its locks back when it ends.
+			_ = takeTogether(context.Background(), nil, locks)
+		}
 		for _, turn := range turns {
 			turn.workTime.resume()
 		}
@@ -150,20 +153,72 @@ func (ts *turnState) standAside() (goOn func(ctx context.Context) error) {
 	}
 }
 
-// lockTogether takes read locks of which several can be the same one. Taking them one
-// after another could wait for a writer that waits for the first.
-func lockTogether(locks []*sync.RWMutex) {
+// takeTogether takes places and read locks, all or none. It never holds one of them while it
+// waits for another: the writer that keeps a lock may itself wait for a turn that needs the
+// place, or that has the same lock. Several of the locks can be the same one.
+func takeTogether(ctx context.Context, slots []*slot, locks []*sync.RWMutex) error {
+	release := func(slots []*slot) {
+		for _, s := range slots {
+			s.release()
+		}
+	}
 	for {
+		for i, s := range slots {
+			if err := s.acquire(ctx); err != nil {
+				release(slots[:i])
+				return err
+			}
+		}
 		taken := 0
 		for taken < len(locks) && locks[taken].TryRLock() {
 			taken++
 		}
 		if taken == len(locks) {
-			return
+			return nil
 		}
 		for _, lock := range locks[:taken] {
 			lock.RUnlock()
 		}
-		time.Sleep(time.Millisecond)
+		release(slots)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Millisecond):
+		}
+	}
+}
+
+// modelHeldFor reports whether a turn that stands still until this one ends keeps the model
+// of the agent as it is. Then this turn must not lock it again: when a change of the model
+// waits for that turn, Go gives nobody else a read lock, and they would all wait for good.
+func (ts *turnState) modelHeldFor(agent *AgentInstance) bool {
+	return slices.ContainsFunc(ts.blockedTurns()[1:], func(turn *turnState) bool {
+		return turn.holdsModel.Load() && turn.agent.modelStateMutex() == agent.modelStateMutex()
+	})
+}
+
+// holdModel keeps the model of the agent as it is until the sub-agent ends. While it waits
+// for a change of the model, its work time stands still and others can have its place.
+func (ts *turnState) holdModel(ctx context.Context, agent *AgentInstance) error {
+	if ts.modelHeldFor(agent) {
+		return nil
+	}
+	lock := agent.modelStateMutex()
+	if !lock.TryRLock() {
+		ts.workTime.pause()
+		defer ts.workTime.resume()
+		ts.slot.release()
+		if err := takeTogether(ctx, []*slot{ts.slot}, []*sync.RWMutex{lock}); err != nil {
+			return err
+		}
+	}
+	ts.holdsModel.Store(true)
+	return nil
+}
+
+// releaseModel may be called again.
+func (ts *turnState) releaseModel() {
+	if ts.holdsModel.CompareAndSwap(true, false) {
+		ts.agent.modelStateMutex().RUnlock()
 	}
 }

@@ -31,13 +31,11 @@ func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipel
 				al.showContextUsage(ts)
 			}
 		}()
-		modelMu := ts.agent.modelStateMutex()
-		modelMu.RLock()
-		ts.holdsModel.Store(true)
-		defer func() {
-			ts.holdsModel.Store(false)
-			modelMu.RUnlock()
-		}()
+		if ts.parentTurnState == nil { // for a sub-agent, see holdModel
+			ts.agent.modelStateMutex().RLock()
+			ts.holdsModel.Store(true)
+			defer ts.releaseModel()
+		}
 	}
 	if ts.parentTurnState == nil {
 		al.startPermissions(ctx, ts)

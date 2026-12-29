@@ -357,23 +357,19 @@ func spawnSubTurn(
 	if baseAgent == nil {
 		return nil, errors.New("parent turnState has no agent instance")
 	}
-	ephemeralStore := newEphemeralSession(nil)
-	var agent AgentInstance
-	if baseAgent == parentTS.agent {
-		agent = *baseAgent // shallow copy; the turn of the parent keeps the model as it is
-	} else {
+	if baseAgent != parentTS.agent {
 		baseAgent.findContextWindow(ctx)
-		modelMu := baseAgent.modelStateMutex()
-		modelMu.RLock()
-		agent = *baseAgent
-		modelMu.RUnlock()
 	}
-	agent.contextGuess = nil // the size belongs to the agent itself
-	agent.Sessions = ephemeralStore
-	// Clone the tool registry so child turn's tool registrations
-	// don't pollute the parent's registry.
-	if baseAgent.Tools != nil {
-		agent.Tools = baseAgent.Tools.Clone()
+	ephemeralStore := newEphemeralSession(nil)
+	// What the turn needs before it runs, and nothing that a change of the model touches. The
+	// whole copy is made below, when the model stays as it is.
+	agent := &AgentInstance{
+		modelMu:        baseAgent.modelMu,
+		ID:             baseAgent.ID,
+		Workspace:      baseAgent.Workspace,
+		SkillsFilter:   baseAgent.SkillsFilter,
+		ContextBuilder: baseAgent.ContextBuilder,
+		Sessions:       ephemeralStore,
 	}
 
 	// Create processOptions for the child turn
@@ -407,7 +403,7 @@ func spawnSubTurn(
 	)
 
 	// Create child turnState using the new API
-	childTS := newTurnState(&agent, opts, scope)
+	childTS := newTurnState(agent, opts, scope)
 
 	// Set SubTurn-specific fields
 	childTS.cancelFunc = cancel
@@ -507,9 +503,29 @@ func spawnSubTurn(
 		)
 	}()
 
+	// Registered above, so that the user can stop it while it waits here.
+	if err := childTS.holdModel(childCtx, baseAgent); err != nil {
+		return failedSubTurnResult(err), err
+	}
+	defer childTS.releaseModel()
+	whole := *baseAgent // shallow copy
+	if cfg.Async && parentTS.depth > 0 && baseAgent == parentTS.agent {
+		// The parent is a copy itself. It may have ended, and the model may have changed since.
+		whole.takeModel(whole.ModelSnapshot())
+	}
+	whole.contextGuess = nil // the size belongs to the agent itself
+	whole.Sessions = ephemeralStore
+	// Clone the tool registry so child turn's tool registrations
+	// don't pollute the parent's registry.
+	if baseAgent.Tools != nil {
+		whole.Tools = baseAgent.Tools.Clone()
+	}
+	childTS.agent = &whole
+
 	// 8. Execute sub-turn via the real agent loop.
 	pipeline := NewPipeline(al)
 	turnRes, turnErr := al.runTurn(childCtx, childTS, pipeline)
+	childTS.releaseModel()
 
 	// Release the concurrency semaphore immediately after runTurn completes,
 	// before the cleanup defer runs. This prevents a deadlock where:
