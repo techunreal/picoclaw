@@ -279,7 +279,8 @@ func (p *Pipeline) CallLLM(
 		}
 
 		retryReason, isTransientError := transientLLMRetryReason(err)
-		isContextError := !isTransientError && isContextLengthError(err)
+		isContextError := !isTransientError && isContextLengthError(err,
+			ts.agent.promptTokens(exec.messages, exec.providerToolDefs), ts.agent.contextRoom().usable)
 
 		if isTransientError && retry < maxRetries {
 			backoff := time.Duration(retry+1) * time.Duration(backoffSecs) * time.Second
@@ -672,14 +673,6 @@ func providerForFallbackCandidate(
 		return nil, fmt.Errorf("fallback model %q has no active provider", candidate.Model)
 	}
 	return activeProvider, nil
-}
-
-func isContextLengthError(err error) bool {
-	text := strings.ToLower(err.Error())
-	return slices.ContainsFunc([]string{
-		"context_length_exceeded", "context window", "context_window", "maximum context length", "token limit",
-		"too many tokens", "max_tokens", "invalidparameter", "prompt is too long", "request too large",
-	}, func(sign string) bool { return strings.Contains(text, sign) })
 }
 
 func transientLLMRetryReason(err error) (string, bool) {

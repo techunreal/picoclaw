@@ -33,6 +33,8 @@ type stepProvider struct {
 	// summarize answers the requests for a summary, which are not in requests.
 	summarize func(ctx context.Context, request stepRequest) (*providers.LLMResponse, error)
 	summaries []stepRequest
+	// refuse is the provider's answer to a request that it does not take. It gets every request.
+	refuse func(request stepRequest) error
 	// byResults finds the next call by the results that were ever given for the task, not by
 	// those that the model still reads.
 	byResults bool
@@ -75,11 +77,21 @@ func (p *stepProvider) answer(
 		}
 	}
 	request.task = unsent(messages[task].Content)
+	p.mu.Lock()
+	refuse := p.refuse
+	p.mu.Unlock()
+	var refusal error
+	if refuse != nil {
+		refusal = refuse(request)
+	}
 	if strings.Contains(messages[len(messages)-1].Content, summaryHeadings) {
 		p.mu.Lock()
 		p.summaries = append(p.summaries, request)
 		number, summarize := len(p.summaries), p.summarize
 		p.mu.Unlock()
+		if refusal != nil {
+			return nil, refusal
+		}
 		if summarize != nil {
 			return summarize(ctx, request)
 		}
@@ -88,6 +100,9 @@ func (p *stepProvider) answer(
 	p.mu.Lock()
 	p.requests = append(p.requests, request)
 	p.mu.Unlock()
+	if refusal != nil {
+		return nil, refusal
+	}
 
 	if p.byResults {
 		p.mu.Lock()

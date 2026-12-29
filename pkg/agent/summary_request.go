@@ -125,6 +125,8 @@ func summaryProblem(err error) string {
 var (
 	errSummaryToolCall = errors.New("the model called a tool instead of writing a summary")
 	errSummaryEmpty    = errors.New("the model did not write a summary")
+	// errSummaryRefused means that the request failed for another reason than its length.
+	errSummaryRefused = errors.New("the request for the summary failed")
 	// errSummaryTooLarge means that the request itself is too long for the model.
 	errSummaryTooLarge = errors.New("the messages are too long for one request")
 )
@@ -165,10 +167,10 @@ func (j *compactionJob) askModel(
 	defer j.p.al.activeRequestsDec()
 	response, err := chatForSummary(callCtx, agent.Provider, messages, defs, model, opts, modelCfg == nil || modelCfg.Streaming.IsEnabled())
 	if err != nil {
-		if isContextLengthError(err) {
+		if isContextLengthError(err, size, agent.contextRoom().usable) {
 			return "", fmt.Errorf("%w: %w", errSummaryTooLarge, err)
 		}
-		return "", err
+		return "", fmt.Errorf("%w: %w", errSummaryRefused, err)
 	}
 	if response == nil {
 		return "", errSummaryEmpty

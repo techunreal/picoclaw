@@ -158,7 +158,10 @@ func (p *Pipeline) recoverContext(turnCtx context.Context, ts *turnState, exec *
 		p: p, ts: ts, exec: exec, defs: exec.providerToolDefs, reason: ContextCompressReasonRetry,
 	}
 	err := job.run(turnCtx)
-	if err != nil && turnCtx.Err() == nil && !errors.Is(err, errNothingToSummarize) {
+	// Leaving messages out is for good. A request for the summary that failed for another reason,
+	// such as a wrong setting or no connection, does not show that the chat is too long.
+	inDoubt := errors.Is(err, errSummaryRefused) && before <= ts.agent.contextRoom().usable
+	if err != nil && turnCtx.Err() == nil && !errors.Is(err, errNothingToSummarize) && !inDoubt {
 		err = job.leaveOutOldest(turnCtx)
 	}
 	if turnCtx.Err() != nil {
