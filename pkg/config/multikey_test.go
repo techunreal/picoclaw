@@ -1,7 +1,10 @@
 package config
 
 import (
+	"fmt"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -454,5 +457,87 @@ func TestMergeAPIKeys(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Every setting of a model must also count when it has several API keys. The fields are read
+// by reflection, so a field that is added later is covered as well.
+func TestExpandMultiKeyModels_CopiesEveryField(t *testing.T) {
+	model := &ModelConfig{}
+	fields := reflect.ValueOf(model).Elem()
+	for i := range fields.NumField() {
+		name, field := fields.Type().Field(i).Name, fields.Field(i)
+		switch {
+		case !field.CanSet(): // isVirtual, see below
+		case name == "Streaming":
+			model.Streaming = NewModelStreamingConfig(false)
+		case name == "APIKeys":
+			model.APIKeys = SimpleSecureStrings("key0", "key1", "key2")
+		case field.Kind() == reflect.String:
+			field.SetString("text of " + name)
+		case field.Kind() == reflect.Int:
+			field.SetInt(int64(i + 1))
+		case field.Kind() == reflect.Float64:
+			field.SetFloat(float64(i) + 0.5)
+		case field.Kind() == reflect.Bool:
+			field.SetBool(true)
+		case field.Type() == reflect.TypeFor[[]string]():
+			field.Set(reflect.ValueOf([]string{"another model"}))
+		case field.Type() == reflect.TypeFor[map[string]any]():
+			field.Set(reflect.ValueOf(map[string]any{"key": "value"}))
+		case field.Type() == reflect.TypeFor[map[string]string]():
+			field.Set(reflect.ValueOf(map[string]string{"key": "value"}))
+		default:
+			t.Fatalf("this test does not know how to fill the field %s (%s)", name, field.Type())
+		}
+		if field.CanSet() && field.IsZero() {
+			t.Fatalf("the field %s is empty, so the test would prove nothing", name)
+		}
+	}
+
+	result := expandMultiKeyModels([]*ModelConfig{model})
+	if len(result) != 3 {
+		t.Fatalf("got %d models, want 3", len(result))
+	}
+	first, second, primary := result[0], result[1], result[2]
+	for _, expanded := range result {
+		got := reflect.ValueOf(expanded).Elem()
+		for i := range got.NumField() {
+			switch name := got.Type().Field(i).Name; name {
+			case "ModelName", "Fallbacks", "APIKeys", "isVirtual":
+			default:
+				if !reflect.DeepEqual(got.Field(i).Interface(), fields.Field(i).Interface()) {
+					t.Errorf("%s: %s = %v, want %v", expanded.ModelName, name, got.Field(i), fields.Field(i))
+				}
+			}
+		}
+	}
+
+	name := model.ModelName
+	for i, extra := range []*ModelConfig{first, second} {
+		if want := fmt.Sprintf("%s__key_%d", name, i+1); extra.ModelName != want {
+			t.Errorf("name of extra key %d = %q, want %q", i+1, extra.ModelName, want)
+		}
+		if keys := extra.APIKeys.Values(); !slices.Equal(keys, []string{fmt.Sprintf("key%d", i+1)}) {
+			t.Errorf("%s has the keys %v", extra.ModelName, keys)
+		}
+		if len(extra.Fallbacks) != 0 {
+			t.Errorf("%s has fallbacks of its own: %v", extra.ModelName, extra.Fallbacks)
+		}
+		if !extra.isVirtual {
+			t.Errorf("%s is not virtual", extra.ModelName)
+		}
+	}
+	if primary.ModelName != name || primary.isVirtual {
+		t.Errorf("primary = %q, virtual %v", primary.ModelName, primary.isVirtual)
+	}
+	if keys := primary.APIKeys.Values(); !slices.Equal(keys, []string{"key0", "key1", "key2"}) {
+		t.Errorf("primary has the keys %v", keys)
+	}
+	if want := []string{name + "__key_1", name + "__key_2", "another model"}; !slices.Equal(primary.Fallbacks, want) {
+		t.Errorf("primary has the fallbacks %v, want %v", primary.Fallbacks, want)
+	}
+	if !slices.Equal(model.Fallbacks, []string{"another model"}) || len(model.APIKeys) != 3 {
+		t.Error("the model itself was changed")
 	}
 }

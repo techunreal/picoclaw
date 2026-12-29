@@ -2075,77 +2075,27 @@ func expandMultiKeyModels(models []*ModelConfig) []*ModelConfig {
 			suffix := fmt.Sprintf("__key_%d", i)
 			expandedName := originalName + suffix
 
-			// Create a copy for the additional key
-			additionalEntry := &ModelConfig{
-				ModelName:           expandedName,
-				Provider:            m.Provider,
-				Model:               m.Model,
-				APIBase:             m.APIBase,
-				APIKeys:             SimpleSecureStrings(keys[i]),
-				Proxy:               m.Proxy,
-				AuthMethod:          m.AuthMethod,
-				ConnectMode:         m.ConnectMode,
-				Workspace:           m.Workspace,
-				RPM:                 m.RPM,
-				MaxTokensField:      m.MaxTokensField,
-				RequestTimeout:      m.RequestTimeout,
-				ThinkingLevel:       m.ThinkingLevel,
-				ToolSchemaTransform: m.ToolSchemaTransform,
-				Streaming:           m.Streaming,
-				ExtraBody:           m.ExtraBody,
-				CustomHeaders:       m.CustomHeaders,
-				ContextWindow:       m.ContextWindow,
-				UserAgent:           m.UserAgent,
-
-				SummarizeTokenPercent: m.SummarizeTokenPercent,
-
-				Enabled:   m.Enabled,
-				Disabled:  m.Disabled,
-				isVirtual: true,
-			}
-			expanded = append(expanded, additionalEntry)
+			// A copy for the additional key. It only has the key itself, no fallbacks.
+			additionalEntry := *m
+			additionalEntry.ModelName = expandedName
+			additionalEntry.APIKeys = SimpleSecureStrings(keys[i])
+			additionalEntry.Fallbacks = nil
+			additionalEntry.isVirtual = true
+			expanded = append(expanded, &additionalEntry)
 			fallbackNames = append(fallbackNames, expandedName)
 		}
 
 		// Create the primary entry with first key and fallbacks
-		primaryEntry := &ModelConfig{
-			ModelName:           originalName,
-			Provider:            m.Provider,
-			Model:               m.Model,
-			APIBase:             m.APIBase,
-			Proxy:               m.Proxy,
-			AuthMethod:          m.AuthMethod,
-			ConnectMode:         m.ConnectMode,
-			Workspace:           m.Workspace,
-			RPM:                 m.RPM,
-			MaxTokensField:      m.MaxTokensField,
-			RequestTimeout:      m.RequestTimeout,
-			ThinkingLevel:       m.ThinkingLevel,
-			ToolSchemaTransform: m.ToolSchemaTransform,
-			Streaming:           m.Streaming,
-			ExtraBody:           m.ExtraBody,
-			CustomHeaders:       m.CustomHeaders,
-			ContextWindow:       m.ContextWindow,
-			UserAgent:           m.UserAgent,
+		primaryEntry := *m
+		primaryEntry.isVirtual = false
+		// Keep the full key list on the primary entry. Virtual __key_N
+		// entries exist only at runtime, so SaveConfig must still be able to
+		// persist every key. APIKey() continues to return the first key.
+		primaryEntry.APIKeys = SimpleSecureStrings(keys...)
+		// The new fallbacks come before the existing ones.
+		primaryEntry.Fallbacks = append(fallbackNames, m.Fallbacks...)
 
-			SummarizeTokenPercent: m.SummarizeTokenPercent,
-
-			Enabled:  m.Enabled,
-			Disabled: m.Disabled,
-			// Keep the full key list on the primary entry. Virtual __key_N
-			// entries exist only at runtime, so SaveConfig must still be able to
-			// persist every key. APIKey() continues to return the first key.
-			APIKeys: SimpleSecureStrings(keys...),
-		}
-
-		// Prepend new fallbacks to existing ones
-		if len(fallbackNames) > 0 {
-			primaryEntry.Fallbacks = append(fallbackNames, m.Fallbacks...)
-		} else if len(m.Fallbacks) > 0 {
-			primaryEntry.Fallbacks = m.Fallbacks
-		}
-
-		expanded = append(expanded, primaryEntry)
+		expanded = append(expanded, &primaryEntry)
 	}
 
 	return expanded
