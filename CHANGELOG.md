@@ -6,6 +6,26 @@ All notable changes to this fork of PicoClaw. Versions use the
 Earlier versions up to `0.1.27` are recorded as git tags. This file starts
 with the first batch that was built locally before tagging.
 
+## [0.1.75.2] - 2026-12-29
+
+### Fixed
+- **An answer could be in the chat twice** until the page was reloaded: when a stream failed and the answer came
+  without one. Every channel in which answers grow had this, so Telegram and WeCom too. It is sent once now, with
+  the name of the model and the size of the context.
+- **Three answers that got lost** are sent: the next one after the agent had used the tool `message`, the one to a
+  message that was written at the very end of an answer, and the one to the result of a background task when the
+  agent had used `message` just before.
+- **Changing the model while a sub-agent was about to start could block the chat for good.** The turn, its
+  sub-agent and the change waited for each other. The change still waits for the end of the answer.
+- A sub-agent in the background that starts during a change of the model waits for it and uses the new model.
+  Meanwhile its work time stands still, others can work in its place, and it can be stopped.
+- **"Limit 500" in an error was taken for the status 500**, so a busy server got a second request at once. The
+  status of the answer comes first, then a number that is written as a status ("HTTP 503", "error 429"), then the
+  words, and at last any other number that does not count something ("maximum 512 tokens").
+- Antigravity keeps the status of a refused request, also when its message does not have it.
+- After `/compact` with a subject, the summary could say that a decision of the user about that subject is not a
+  lasting rule.
+
 ## [0.1.75.1] - 2026-12-29
 
 ### Added
